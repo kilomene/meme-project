@@ -342,6 +342,7 @@ memecoin:
     POISE: "61Hf6GLdvrtHv7U74NwGP4b1GUjTdQcbsHYyyrJHpump"
     ZAMA: "0xa12cc123ba206d4031d1c7f6223d1c2ec249f4f3"
     ABU: "6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump"
+    GS: "EKJQb4Te8jk7BX4fj7P7nNzAyk3LXAQDUy5m6NkvbsH6"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -667,6 +668,7 @@ symbols:
   - POISE
   - ZAMA
   - ABU
+  - GS
 
 timeframes:
   - H1
