@@ -343,6 +343,22 @@ memecoin:
     ZAMA: "0xa12cc123ba206d4031d1c7f6223d1c2ec249f4f3"
     ABU: "6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump"
     GS: "EKJQb4Te8jk7BX4fj7P7nNzAyk3LXAQDUy5m6NkvbsH6"
+    XCHANGE: "GPvjzJ91XoX4jTv3seyouTvZzq9YXSXjrrp6AJZLpump"
+    STARBUCKS: "BtpUk4oCL372vqYdrLf92fQPMaassaMdLNcQ8bN462jt"
+    TREASURY: "4gqjyWbKM7TRhvxaaztZrBfdcediaQ8Rt5rgJ9DWpump"
+    ATH: "0xbe0ed4138121ecfc5c0e56b40517da27e6c5226b"
+    BASEPAD: "0xaeadc7084bc3c482921a8ad7eadc65f70e06106d"
+    AEON: "0xbf8e8f0e8866a7052f948c16508644347c57aba3"
+    MODERTS: "DLFct6nHYFiWEUHGvE8PozFrRWEmmNM3nUrtcCyPpump"
+    SURE: "285zor2vwNYzURQTmyLqxhYAabwfDP4MpvYJz5tFpump"
+    VERIDIA: "0x255cf35cc469ffa9b5c74a721e899380834e90cf"
+    HAALAND: "QyJEuuWf6SGfd3DBU3r91TLMoH7BiCaFVU8ABkipump"
+    DGENEKB3GK: "Ekb3gk4s815UV6k8pNqhJsjDYyd4yNfmjkTHzas4pump"
+    BONERPILLS: "2G2xxfnaSLBjpjg7uGpTeNLxnBkjh3fRQRL3zZASpump"
+    SENTLY: "EbWbvXDmAFoKidDzEbTpyHixkLybQKmaEE7UzFLxpump"
+    KNIGHTCAT: "3Dgwn5E7H5a8k6iGrz3qirkaJqUaJrKHEZ2xPcLRpump"
+    HUMAN: "2w2K6Yxc5VqTGcrnrkGWETHsjjGEZ83T8TCYwmTBpump"
+    JESTY: "2qf4ScJ1wyEsXYjwE1GM3E4fFbSiqTJawzfL633Vpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -669,6 +685,22 @@ symbols:
   - ZAMA
   - ABU
   - GS
+  - XCHANGE
+  - STARBUCKS
+  - TREASURY
+  - ATH
+  - BASEPAD
+  - AEON
+  - MODERTS
+  - SURE
+  - VERIDIA
+  - HAALAND
+  - DGENEKB3GK
+  - BONERPILLS
+  - SENTLY
+  - KNIGHTCAT
+  - HUMAN
+  - JESTY
 
 timeframes:
   - H1
