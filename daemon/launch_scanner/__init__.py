@@ -82,6 +82,13 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner")
 
 from daemon.launch_scanner import backtest, bundle, deployers, earlywarn, feedback, fingerprints, insiders, latency, logstream, lowcap, milestones, momentum, narratives, recap, runner, safety, scoreboard, secondwave, sentiment, shadow, slowcooker, smartgrade, smartmoney, sniper, sources  # noqa: E402
 
+# Once-per-day scheduled-card flags. Canonical definitions live in their
+# modules (toppicks.SLOT_KEY, recap._STATE_KEY, feedback._REVIEW_STATE_KEY);
+# the literals are repeated here so run_once can snapshot them without
+# importing toppicks at module load (it is imported lazily below).
+_DAILY_SLOT_KEYS = ("toppicks_last_slot", "recap_last_slot",
+                    "review_last_slot")
+
 
 def _testing() -> bool:
     """True when running under the unit-test suite.
@@ -244,6 +251,26 @@ class LaunchScanner(Daemon):
         state.setdefault("degen_positions", {})
         state.setdefault("hl_tokens", [])
         state.setdefault("cycle", 0)
+        # Once-per-day card flags whose in-memory change must persist
+        # immediately (see the write-through in the finally block below).
+        # Canonical names: toppicks.SLOT_KEY, recap._STATE_KEY,
+        # feedback._REVIEW_STATE_KEY.
+        _slots_before = {k: state.get(k) for k in _DAILY_SLOT_KEYS}
+        # Position open/close must persist immediately, like the
+        # daily-slot flags (see the write-through in the finally block
+        # below). run_once() reloads state from disk every cycle while
+        # the full save is throttled to state_save_interval_seconds
+        # (300s): a degen_positions key added or removed in a non-save
+        # cycle was discarded on the next reload — the broker ticket
+        # survived in paper_state.json, so the position could never
+        # close (orphan), and closes popped in-memory were retried every
+        # cycle forever (zombie). The measurement ledgers ride along so
+        # the Oct-9 verdict is built on complete data, not survivors.
+        _pos_before = set((state.get("degen_positions") or {}).keys())
+        _ledger_before = {
+            k: set((state.get(k) or {}).keys())
+            for k in ("proof_checks", "footprint_signals")
+        }
 
         try:
             self._ensure_logstream(config)
@@ -318,6 +345,39 @@ class LaunchScanner(Daemon):
             if now - last_save >= interval:
                 state["_state_saved_ts"] = now
                 save_daemon_state(store, self.name, state)
+            # Daily-slot write-through (2026-10-05 fix): the once-per-day
+            # card flags in _DAILY_SLOT_KEYS are set in the in-memory state
+            # during the cycle, but run_once() reloads state from disk at
+            # the top of every cycle (~15s) while the save above is
+            # throttled to every state_save_interval_seconds (300s
+            # default). Without this write-through the next cycle sees the
+            # stale on-disk state and re-fires the card — on 2026-10-05
+            # that meant 12 copies each of the 08:00 WAT runners recap,
+            # weekly review and Top Picks. The same staleness orphaned
+            # paper positions (entry written in-memory, lost on reload,
+            # broker ticket immortal) and resurrected closed ones every
+            # cycle (zombie close retries) — so degen_positions key
+            # changes and measurement-ledger additions get the same
+            # immediate save. Peak-price-only mutations still wait for
+            # the throttled save; only open/close membership is urgent.
+            try:
+                _slots_after = {k: state.get(k) for k in _DAILY_SLOT_KEYS}
+                _pos_after = set((state.get("degen_positions") or {}).keys())
+                _ledger_after = {
+                    k: set((state.get(k) or {}).keys())
+                    for k in ("proof_checks", "footprint_signals")
+                }
+            except Exception:
+                _slots_after, _pos_after, _ledger_after = {}, set(), {}
+            if (_slots_after != _slots_before
+                    or _pos_after != _pos_before
+                    or _ledger_after != _ledger_before):
+                state["_state_saved_ts"] = now
+                try:
+                    save_daemon_state(store, self.name, state)
+                except Exception:
+                    logger.exception(
+                        "launch_scanner: write-through save failed")
 
     @staticmethod
     def _prune_seen(state: Dict[str, Any], degen, now: float) -> int:
@@ -3384,6 +3444,19 @@ class LaunchScanner(Daemon):
             return
         price_fn = getattr(adapter, "_price_sol_quiet", None)
         now = time.time()
+        # Price pre-pass: a position with no quote is only a dead pool
+        # (as opposed to a market-data outage) when other coins priced
+        # fine in this same cycle — that distinction gates the dead-pool
+        # time stop below.
+        prices: Dict[str, Any] = {}
+        for mint in list(positions):
+            pos = positions[mint]
+            symbol = pos.get("symbol", "")
+            try:
+                prices[mint] = price_fn(symbol) if price_fn else None
+            except Exception:
+                prices[mint] = None
+        market_alive = any(p and p > 0 for p in prices.values())
         for mint in list(positions):
             pos = positions[mint]
             symbol = pos.get("symbol", "")
@@ -3391,28 +3464,35 @@ class LaunchScanner(Daemon):
             # (``second_wave:<mint>``); downstream records key on the
             # real mint so second-wave closes don't fragment datasets.
             real_mint = pos.get("mint") or mint
-            try:
-                price = price_fn(symbol) if price_fn else None
-            except Exception:
-                price = None
-            if not price or price <= 0:
-                continue
+            price = prices.get(mint)
             age_h = (now - float(pos.get("entry_ts", now))) / 3600.0
+            max_hold_h = float(
+                pos.get("max_hold_hours") or float(degen.max_hold_hours))
+            dead_pool_close = False
+            if not price or price <= 0:
+                # Dead pool: the quote is gone. When the feed itself is
+                # healthy (other coins priced this cycle) the pool is
+                # specifically dead — honor the time stop at ~0 instead
+                # of skipping the position forever.
+                if market_alive and age_h >= max_hold_h:
+                    dead_pool_close = True
+                else:
+                    continue
             entry_px = float(pos.get("entry_price_sol") or 0)
             peak = float(pos.get("peak_price_sol") or entry_px or 0)
-            if price > peak:
+            if price and price > peak:
                 peak = price
                 pos["peak_price_sol"] = peak
             reason = None
-            if price <= float(pos.get("sl", 0)):
+            if dead_pool_close:
+                reason = "dead_pool"
+            elif price <= float(pos.get("sl", 0)):
                 reason = "stop_loss"
             elif pos.get("tp") is not None and price >= float(pos["tp"]):
                 # Leg B (runner) carries tp=None: no fixed take-profit,
                 # it exits on stop / trail / max hold only.
                 reason = "take_profit"
-            elif age_h >= float(
-                    pos.get("max_hold_hours")
-                    or float(degen.max_hold_hours)):
+            elif age_h >= max_hold_h:
                 reason = "max_hold"
             else:
                 # Two-stage trailing stop (trail_exit_reason): Leg A
@@ -3431,7 +3511,12 @@ class LaunchScanner(Daemon):
             ticket = pos.get("ticket")
             try:
                 with execution_scope():
-                    close_px = adapter.close_position(ticket)
+                    if dead_pool_close:
+                        # No pool to sell into — confirmed worthless.
+                        close_px = adapter.close_position_at(
+                            ticket, 0.0, reason="dead_pool")
+                    else:
+                        close_px = adapter.close_position(ticket)
             except Exception as exc:
                 logger.warning("degen close failed ticket %s: %s", ticket, exc)
                 # Position may already be gone — drop it so we don't spin.

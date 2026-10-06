@@ -35,6 +35,7 @@ from daemon.common import Daemon, get_daemon_state, get_store, main, save_daemon
 from agent.events import bus as event_bus
 
 from .alerts import format_alert, format_alert_markup
+from . import blink as _blink
 from . import filters as _filters
 from .client import TelegramClient, TelegramError, redact
 from .commands import HandlerContext, handle_callback, handle_message
@@ -197,6 +198,14 @@ class TelegramDaemon(Daemon):
         # Runs even when the update pull above failed.
         self._fan_out(ctx, client, sec, state, store)
 
+        # 3. card pulse ---------------------------------------------------
+        # Blink the live-status line on tracked cards (own try/except so a
+        # pulse failure can never break the alert loop above).
+        try:
+            _blink.maybe_poll(state, client)
+        except Exception:
+            logger.exception("blink maybe_poll crashed")
+
         save_daemon_state(store, self.name, state)
 
     # -- update routing --------------------------------------------------
@@ -295,8 +304,13 @@ class TelegramDaemon(Daemon):
                 advanced = max(advanced, ts)  # never alertable: safe to skip
                 continue
             markup = format_alert_markup(event)
+            # Card pulse: blinkable single-mint cards get a live-status
+            # first line (green while running, red while dumping).
+            blink_line = _blink.initial_line(event)
+            send_text = (blink_line + "\n" + text) if blink_line else text
             try:
-                client.send_message(chat_id, text, reply_markup=markup)
+                result = client.send_message(chat_id, send_text,
+                                             reply_markup=markup)
             except TelegramError as exc:
                 logger.warning("telegram alert send failed: %s", exc)
                 break  # do NOT advance past a failed send; retry next poll
@@ -307,6 +321,12 @@ class TelegramDaemon(Daemon):
             # would silently drop alerts whose send failed.
             if event_id:
                 sec.mark_alert(event_id)
+            if blink_line:
+                try:
+                    _blink.register(state, event, chat_id,
+                                    (result or {}).get("message_id"), send_text)
+                except Exception:
+                    logger.exception("blink register crashed")
             advanced = max(advanced, ts)
         # Quiet-hours flush: one digest card when quiet ends. Runs even
         # when the loop above broke on a failed send — the queue is

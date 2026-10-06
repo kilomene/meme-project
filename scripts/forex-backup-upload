@@ -42,11 +42,48 @@ for archive in $(ls -1t "$BACKUP_DIR"/forex-backup-*.tar.gz 2>/dev/null); do
         echo "$(ts) uploaded $name" >> "$LOG"
         uploaded=$((uploaded + 1))
     else
-        echo "$(ts) FAILED $name: $(echo "$out" | head -3)" >> "$LOG"
+        echo "$(ts) FAILED $name: $(echo "$out" | head -10)" >> "$LOG"
         failed=$((failed + 1))
     fi
 done
 
 echo "$(ts) upload run done: $uploaded uploaded, $failed failed" >> "$LOG"
 echo "upload ok: $uploaded new, $failed failed"
+
+# Drive-side rotation: keep the newest DRIVE_KEEP archives in the Drive
+# folder so hourly uploads never fill the quota again (2026-10-05: a
+# 100-archive pileup hit storageQuotaExceeded and stalled uploads).
+DRIVE_KEEP=24
+if [ "$failed" -eq 0 ] && [ -n "${FOLDER_ID:-}" ]; then
+    pruned=0
+    ids="$(hatch_gws_cli drive files list --page-all \
+            --params "{\"q\":\"'$FOLDER_ID' in parents and trashed=false\",\"fields\":\"files(id,name)\",\"pageSize\":100}" \
+            --format json 2>/dev/null | python3 -c "
+import json,sys
+raw=sys.stdin.read(); docs,buf,depth=[],[],0
+for line in raw.split(chr(10)):
+    s=line.strip()
+    if not s: continue
+    if s.startswith('{') and depth==0 and buf: docs.append(chr(10).join(buf)); buf=[]
+    buf.append(line); depth+=s.count('{')-s.count('}')
+if buf: docs.append(chr(10).join(buf))
+files=[]
+for d in docs:
+    try: files.extend(json.loads(d).get('files',[]))
+    except Exception: pass
+files=sorted(files,key=lambda f:f['name'])
+for f in files[:-24]:
+    if f['name'].startswith('forex-backup-') and f['name'].endswith('.tar.gz'):
+        print(f['id'])
+" 2>/dev/null)"
+    for fid in $ids; do
+        if hatch_gws_cli drive files delete --params "{\"fileId\":\"$fid\"}" >/dev/null 2>&1; then
+            pruned=$((pruned + 1))
+        fi
+    done
+    if [ "$pruned" -gt 0 ]; then
+        echo "$(ts) drive rotation: pruned $pruned old archives, kept newest $DRIVE_KEEP" >> "$LOG"
+    fi
+fi
+
 [ "$failed" -eq 0 ]

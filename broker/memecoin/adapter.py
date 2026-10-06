@@ -818,6 +818,42 @@ class MemecoinAdapter(BrokerAdapter):
                     ticket, p["symbol"], realized)
         return price_sol
 
+    def close_position_at(self, ticket: int, price_sol: float,
+                          reason: str = "") -> float:
+        """Close a paper position at an explicit price. Returns the close
+        price in SOL.
+
+        Only for dead-pool accounting: the market quote is confirmed
+        gone (no pool to sell into, feed healthy for other coins), so
+        the position is worthless. Normal closes must use
+        close_position() (live quote) — paper fills are never priced
+        from stale or missing data.
+        """
+        self._ensure()
+        if self._mode == "live":
+            raise BrokerError(BROKER_UNAVAILABLE,
+                              "live memecoin execution is not implemented")
+        p = self._positions.get(str(ticket))
+        if p is None:
+            raise BrokerError(INVALID_ORDER,
+                              f"no open paper position with ticket {ticket}")
+        price_sol = float(price_sol)
+        del self._positions[str(ticket)]
+        proceeds = p["tokens"] * price_sol
+        realized = (price_sol - p["entry_price_sol"]) * p["tokens"]
+        self._balance_sol += proceeds
+        self._save_state()
+        self._journal_fill({
+            "ticket": ticket, "kind": "CLOSE", "symbol": p["symbol"],
+            "volume_sol": proceeds, "tokens": p["tokens"],
+            "price_sol": price_sol, "realized_pnl_sol": realized,
+            "balance_sol_after": self._balance_sol,
+            "close_reason": reason or "explicit",
+        })
+        logger.info("paper CLOSE@%s ticket %s (%s): %+.9f SOL realized",
+                    price_sol, ticket, p["symbol"], realized)
+        return price_sol
+
     # -- history -----------------------------------------------------------
     def deal_history(self, from_: datetime, to: datetime,
                      position_id: Optional[int] = None) -> List[Deal]:

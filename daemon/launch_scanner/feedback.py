@@ -585,7 +585,7 @@ def analyze_entry(degen: Any, recs: List[Dict[str, Any]], now: float,
 
 
 EXIT_REASONS = ("stop_loss", "take_profit", "max_hold", "trail_stop",
-                "profit_lock")
+                "profit_lock", "dead_pool")
 
 
 def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,

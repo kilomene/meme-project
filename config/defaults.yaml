@@ -359,6 +359,25 @@ memecoin:
     KNIGHTCAT: "3Dgwn5E7H5a8k6iGrz3qirkaJqUaJrKHEZ2xPcLRpump"
     HUMAN: "2w2K6Yxc5VqTGcrnrkGWETHsjjGEZ83T8TCYwmTBpump"
     JESTY: "2qf4ScJ1wyEsXYjwE1GM3E4fFbSiqTJawzfL633Vpump"
+    XMAN: "8vDuxcypxP1W7QzDs537zUqnLbxPbyD6G1i7q49Vpump"
+    ELONHOTDOG: "AyNwpWDTd7uuVttjoRkJkt1aJPbZFXtQ6nwotjc6NVDi"
+    KKK: "6NX2tVJBvAzNeN3bQK295KdUGMjPWP3oKqwCoW9Zpump"
+    NIKE: "9zgW4hxrZPnKBTVie9v3bn2qwJy3duZPn3JtREhodnKh"
+    DGEN2Y8G9C: "2Y8g9Cmf8h4TUEd4VTRUjzd8xwmzw6ZNb3jDnwGzpump"
+    AGENTCAT: "CZJfrAmMs5Cz4H22PWzfqTJu5FkP7Q2Vvx1oPVL9pump"
+    GTA6COIN3: "D41TYrsuAMQyNiFZqGpBN99yaXTbsX9GqyJEuVB19i24"
+    KURA: "C4ru2YKwoa2FCKRQzUoKzzD4jxCtw8sP4WVVo1dRpump"
+    ELON3: "5R9f77WANqCqmMFd27yyqss87UgMXcHu4WTSCWnB8pju"
+    FOMOBURN: "EvtLVetCz56TnooZavQgthVk6VAKDkKxrwdrVLxpump"
+    DREADBORN: "AXQUK2RqUU4ThiMqG7ZAFsb4B2wc1hHJzawH39x4pump"
+    76ERS: "CLs6ktih5hW1521wVBbhjhT2PDYroDYKYUmRSxsNpump"
+    MINTRO: "BrUimx7KncgRNTggAdZdaX2s5XUqQyR6XMRmEg4mpump"
+    IMDSTR: "0x80271ce20184e38f4afe90d4ca134304d197aca2"
+    HIGGS: "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump"
+    CAST: "D5X4EM9nSAWKrFZdChmqHSDQDFqGDcZRsKfJsKUWpump"
+    CLAUS: "0x1b54e762aa34cf6e28e9c082f2848e28e45da6b8"
+    LOANED: "3AJfvAL3ijqZZxhk3L6d5phAoy8LA1npgQfEUbVkpump"
+    GTA6COIN4: "RnmXvLvMEEbVSxMmdzECKhkxFFnNbqXD5pGwWMaHJFe"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -701,6 +720,25 @@ symbols:
   - KNIGHTCAT
   - HUMAN
   - JESTY
+  - XMAN
+  - ELONHOTDOG
+  - KKK
+  - NIKE
+  - DGEN2Y8G9C
+  - AGENTCAT
+  - GTA6COIN3
+  - KURA
+  - ELON3
+  - FOMOBURN
+  - DREADBORN
+  - 76ERS
+  - MINTRO
+  - IMDSTR
+  - HIGGS
+  - CAST
+  - CLAUS
+  - LOANED
+  - GTA6COIN4
 
 timeframes:
   - H1

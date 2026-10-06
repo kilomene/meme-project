@@ -136,3 +136,11 @@ class TelegramClient:
         """Best-effort delete (used to scrub secrets the user sent)."""
         return self._request("deleteMessage",
                              {"chat_id": chat_id, "message_id": message_id})
+
+    def edit_message_text(self, chat_id: Any, message_id: Any,
+                          text: str) -> Dict[str, Any]:
+        """Edit a sent message's text (used by the card pulse). Edits are
+        silent: Telegram never re-notifies on edit."""
+        return self._request("editMessageText",
+                             {"chat_id": chat_id, "message_id": message_id,
+                              "text": text, "disable_web_page_preview": True})
