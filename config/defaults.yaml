@@ -378,6 +378,18 @@ memecoin:
     CLAUS: "0x1b54e762aa34cf6e28e9c082f2848e28e45da6b8"
     LOANED: "3AJfvAL3ijqZZxhk3L6d5phAoy8LA1npgQfEUbVkpump"
     GTA6COIN4: "RnmXvLvMEEbVSxMmdzECKhkxFFnNbqXD5pGwWMaHJFe"
+    SM: "Aqv8Gj8MesSzuEsgigq4kEDWVRFHgPUZq4Po4Q1Mpump"
+    MICKIEY2: "9F3AJPYY6McEJy5YoHrEQKEbJVKWgCXwkAssEhRquxsH"
+    ELON4: "HKswtvbWtYd8k8b7A96aKAZJCPRM4xS8PWbuktizvmJB"
+    ASTEROID: "0xf280b16ef293d8e534e370794ef26bf312694126"
+    XDOG: "4xZeCUZc8k9Hkj614ALxJVibtCSEp1jS43uTtmBfpump"
+    CAT3: "GUocCe61ScWyobd1hK1hTPgStmx2JaxT6gv5VcxRpump"
+    DISCAT: "D9MY25yE86DA3VSgjuoL69KihGWaLXpd1MF8EvXupump"
+    INJECTOR: "3yvK6WWww1moF3qx3UvHngZCHy9kRCVd9Jva8tRrpump"
+    TRUMP3: "DTJH55QeU3wUqMJBpCsi29qCVbJLL95qwRwqCgRrYd9j"
+    TRENCHER: "6UX5Y5cBdMd5oW9WP7WnbCHaZNcFc6FQ9R7q4n9cpump"
+    CATCRAFT: "ADPN2aqzY5RhkBC7bNQWFhTFFEYKY4drHUQG887Cpump"
+    BINDER: "BQxzR4pLkDw46gzbrkRjFuUSsgvN5BhTWHh6EXUwf3F"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -739,6 +751,18 @@ symbols:
   - CLAUS
   - LOANED
   - GTA6COIN4
+  - SM
+  - MICKIEY2
+  - ELON4
+  - ASTEROID
+  - XDOG
+  - CAT3
+  - DISCAT
+  - INJECTOR
+  - TRUMP3
+  - TRENCHER
+  - CATCRAFT
+  - BINDER
 
 timeframes:
   - H1

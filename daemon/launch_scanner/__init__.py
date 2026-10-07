@@ -288,7 +288,7 @@ class LaunchScanner(Daemon):
                 # Smart-money wallet poll + fast-track (#4a): poll_wallets
                 # returns {mint: [wallet_addresses]} of fresh buys.
                 base_poll = float(getattr(
-                    config.degen, "smart_poll_seconds", 60.0) or 60.0)
+                    config.degen, "smart_poll_seconds", 120.0) or 120.0)
                 try:
                     n_wallets = len(smartmoney.load_registry() or {})
                 except Exception:

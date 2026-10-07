@@ -61,6 +61,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from . import helius_ratelimit
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.deployers")
 
 _HOME = Path(os.environ.get("FOREX_AGENT_HOME", Path.home() / ".forex-agent"))
@@ -102,6 +104,8 @@ def api_key() -> Optional[str]:
 def _rpc(method: str, params: List[Any]) -> Any:
     if not api_key():
         return None
+    if helius_ratelimit.cooldown_remaining() > 0:
+        return None  # shared Helius cooldown: fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
@@ -112,11 +116,22 @@ def _rpc(method: str, params: List[Any]) -> Any:
                  "Connection": "close"})
     try:
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-            return json.loads(
+            result = json.loads(
                 resp.read().decode("utf-8", "replace")).get("result")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            wait = helius_ratelimit.report_ratelimited()
+            logger.warning("deployer rpc %s rate-limited (429); shared "
+                           "cooldown %.0fs", method, wait)
+        else:
+            logger.warning("deployer rpc %s failed: HTTP %s",
+                           method, exc.code)
+        return None
     except Exception as exc:
         logger.warning("deployer rpc %s failed: %s", method, exc)
         return None
+    helius_ratelimit.report_success()
+    return result
 
 
 # ----------------------------------------------------------------------
