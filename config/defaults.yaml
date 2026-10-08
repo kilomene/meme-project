@@ -390,6 +390,29 @@ memecoin:
     TRENCHER: "6UX5Y5cBdMd5oW9WP7WnbCHaZNcFc6FQ9R7q4n9cpump"
     CATCRAFT: "ADPN2aqzY5RhkBC7bNQWFhTFFEYKY4drHUQG887Cpump"
     BINDER: "BQxzR4pLkDw46gzbrkRjFuUSsgvN5BhTWHh6EXUwf3F"
+    USDF: "2Jwd9SRVKci3wpN2XBbcGoVRgFPeWEF5J5pPaPoLpump"
+    NMR: "0x1776e1f26f98b1a5df9cd347953a26dd3cb46671"
+    COINBASE: "LSFrX88yZtVPvg6x8uPf8mBCaGbJDcYWXcYfm9Npump"
+    SI27: "8n2BE3HdAEmLgXsWyVt2q5wBygrGmuzH87Xh46kCpump"
+    MARU: "5iBXD3xQDgH6DnLaY9wC4dcXfWfrF6BpVdotFtKWpump"
+    MRBEAST3: "G5ZbukM6pmn3S9gnN4Dzpwt2mZxLB9EBvpMzJAapump"
+    COINBASE2: "CwYWfnHBv5WrzWVRzWssBK8vzhvpzLky6o6Vxhppump"
+    SPCXTSLA: "8WnqhViGhJ8t4i22Kip8QUEuw7nGyqRqUdVhn11pump"
+    TITS: "3PMHcyrh3jRbnG7EcAmdyazoLJu1ZJoYUPUtco2ipump"
+    LLL: "4sshcpAhpCyZe4reg2TUtSninFDv5t1mU5uiXT6rpump"
+    ZEVIO: "0x5df882f8788071b67d0283f958ca3cdc17f1ae2b"
+    ANVL: "0xaeeaa594e7dc112d67b8547fe9767a02c15b5597"
+    EDWARD: "vQkSRkGRSGgR32YzrsZjhUka2BNFd5nQ4jEaLeqpump"
+    UPEG: "0x44b28991b167582f18ba0259e0173176ca125505"
+    LAPTOP: "0xb095274743941e953c746f9c228da9c18bb6ec29"
+    SPEED2: "D9YQCXZ1nEzx6xYPuGGkqrQTcq651ugo3idnztaHiVZ5"
+    A1: "FAopSovS2WFJK5qEAmcuwAVH98CvmBwT6Lpq4EK2pump"
+    SIMD: "0xb6026518463ec80f1cb33e4318e802487c27f995"
+    FORM8: "2WXSo5zKebUyJy7VVHCUQ7vFDf7MDYhfQTBMw9Z5pump"
+    FRANK: "HbPDWSqu8hpVMX6gMjwMDGe5rVgicWo3Qh3Jaojypump"
+    KIVO: "74D4erPF1BvDg3NSy4DooRKrQD78sbhU1EHR2n4wpump"
+    SI276: "HMYd9tosnUXuNHmq7pXmoePRVBLBBjA3JBfydq6upump"
+    WPRL: "0x07696dcab55e62cfef953666b29fe1970518cb00"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -763,6 +786,29 @@ symbols:
   - TRENCHER
   - CATCRAFT
   - BINDER
+  - USDF
+  - NMR
+  - COINBASE
+  - SI27
+  - MARU
+  - MRBEAST3
+  - COINBASE2
+  - SPCXTSLA
+  - TITS
+  - LLL
+  - ZEVIO
+  - ANVL
+  - EDWARD
+  - UPEG
+  - LAPTOP
+  - SPEED2
+  - A1
+  - SIMD
+  - FORM8
+  - FRANK
+  - KIVO
+  - SI276
+  - WPRL
 
 timeframes:
   - H1
