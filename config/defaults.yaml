@@ -413,6 +413,27 @@ memecoin:
     KIVO: "74D4erPF1BvDg3NSy4DooRKrQD78sbhU1EHR2n4wpump"
     SI276: "HMYd9tosnUXuNHmq7pXmoePRVBLBBjA3JBfydq6upump"
     WPRL: "0x07696dcab55e62cfef953666b29fe1970518cb00"
+    DGEN3PE6GB: "3PE6gBmCYrkKfzupjM4rexqDGE64ZR33VSxwFUpApoS3"
+    SWORDINU: "2BVfJ4AHMvHdKtEZNHaBr48dQzTfZvYkjaaxbM6bpump"
+    TIKTOK: "4SebowjnWyHmsgVWKRi3wjynxtoVa7rsbYJDXgXN7bgt"
+    GUNNER: "xsyrZHSQhhzPVydHvKZwz5NtjMYGpGaiK4L1qfapump"
+    NASA2: "BzGGcKBppByKXfRc8vX16WMtuyAEQAMnfvtGBfx9pump"
+    1F916: "0x9e00fc92493451eba1c63dd3880d68b622037ba3"
+    DRV: "0x9d0e8f5b25384c7310cb8c6ae32c8fbeb645d083"
+    LIVEPAD: "8z17L5WBEnWJ1EHAYj6BrBeH2vjdTMci3gCBtRBpump"
+    DGUY: "0xe34356dcd3d7bb991248f322e4ec31b5d60bc54e"
+    OGN: "0x8207c1ffc5b6804f6024322ccf34f29c3541ae26"
+    COURT: "6H2w7aFMVNuAVt8VbHUiFhosydiZVjC9QEGgkmodpump"
+    ULTRAFAST: "CME4tRWxTziDsQWCKNuvdFSme3MTjiPDcV4CRk1Hpump"
+    KOTH: "EM5oiqCacm6PvakBb2TTGAKeHaqkzUeSfGZGPH4BYv9X"
+    PUMPWHEEL: "HqHrrtafZmo5RCmbod4K9ExUnDgs85obetMukyQ3pump"
+    PUTER: "FgnSJwFoote99diZUhtRV9Ajcfwzjj6hDx82TDhVpump"
+    DEGENT: "F5VPPwhd2ouNhMjEjsMiShS3xTLyqqouaa1au5CHpump"
+    FATTY: "6fxp6A1sX41HdFdbkGeGiSPPVLGxQkXEVCRoaoDQpump"
+    BARRON3: "FooCz3fLixgU7u3tGBKyoU3uBsmhzJHMuKuPgMdbWsm9"
+    ZKDARK: "HXqxTwCzREUXNK4CbNDgNEUEh2jLzFKdC4tvTuojpump"
+    TARIFFSDON: "DEZ8t15WgTFrEdnbRdr58kGUUYqGfgLE6UVyrAUY5wTw"
+    OPENAI: "9r4m7oo74fuoMRbKzaJjXLvTvDWr15qXbGvNL7c8pump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -809,6 +830,27 @@ symbols:
   - KIVO
   - SI276
   - WPRL
+  - DGEN3PE6GB
+  - SWORDINU
+  - TIKTOK
+  - GUNNER
+  - NASA2
+  - 1F916
+  - DRV
+  - LIVEPAD
+  - DGUY
+  - OGN
+  - COURT
+  - ULTRAFAST
+  - KOTH
+  - PUMPWHEEL
+  - PUTER
+  - DEGENT
+  - FATTY
+  - BARRON3
+  - ZKDARK
+  - TARIFFSDON
+  - OPENAI
 
 timeframes:
   - H1
