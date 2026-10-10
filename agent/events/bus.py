@@ -86,7 +86,12 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
                      "unvetted", "smart_money", "plan",
                      "narratives", "narrative_heat", "sentiment",
                      "latency_min", "winner_score", "winner_factors",
-                     "holder_score", "holder_factors"],
+                     "holder_score", "holder_factors",
+                     "deployer_reputation_line",
+                     "social_heat_line", "crowd_line", "last_buyer_line",
+                     "second_wallet_line", "dust_line", "mirage_line",
+                     "spoof_line", "copiers_line",
+                     "narrative_cluster_line"],
     },
     "launch.runners_recap": {
         "required": ["count"],
@@ -100,6 +105,10 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
         "required": ["count"],
         "optional": ["runners_mined", "note"],
     },
+    "deployer.proposals": {
+        "required": ["count"],
+        "optional": ["clusters", "clustered_deployers", "note"],
+    },
     "launch.sustained": {
         "required": ["symbol"],
         "optional": ["mint", "chain", "name", "url", "usd_market_cap",
@@ -109,6 +118,34 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
     "launch.top_picks": {
         "required": ["date", "count"],
         "optional": ["picks", "yesterday", "note"],
+    },
+    # Intraday proof-gated Top 3 (Phase 4). Registered 2026-10-09: the
+    # schema was missing, so every production publish raised ValueError
+    # and pick cards NEVER fired (the failure hid inside maybe_pick's
+    # try/except). Registering it revives the approved pick lane.
+    "launch.intraday_top3": {
+        "required": ["symbol", "mint"],
+        "optional": ["chain", "score", "why", "safety", "proof",
+                     "usd_market_cap", "unvetted", "note"],
+    },
+    # Lifecycle cards (2026-10-09, user-approved): thesis-break and
+    # plan-level alerts for 🎯 PICKs. Descriptive (the plan firing),
+    # never commanding. Display-layer only.
+    "launch.thesis_break": {
+        "required": ["symbol", "mint"],
+        "optional": ["chain", "name", "url", "card_mcap", "break_mcap",
+                     "break_pct", "invalidation_level", "plan_text",
+                     "minutes_since_pick", "polls_below", "note"],
+    },
+    "launch.plan_level_hit": {
+        "required": ["symbol", "mint", "level_kind"],
+        "optional": ["chain", "name", "url", "card_mcap", "level_mcap",
+                     "mcap_now", "plan_text", "minutes_since_pick",
+                     "polls_at_level", "note"],
+    },
+    "launch.thesis_break_digest": {
+        "required": ["count"],
+        "optional": ["items", "note"],
     },
     "tuning.weekly_review": {
         "required": ["week"],
@@ -122,7 +159,12 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
                      "safety_score", "narratives", "narrative_heat",
                      "sentiment", "plan", "latency_min", "smart_money",
                      "smart_wallets", "fasttrack", "deployer",
-                     "deployer_line", "sniper", "sniper_line",
+                     "deployer_line", "deployer_reputation_line",
+                     "social_heat_line", "crowd_line", "last_buyer_line",
+                     "second_wallet_line", "dust_line", "mirage_line",
+                     "spoof_line", "copiers_line",
+                     "narrative_cluster_line",
+                     "sniper", "sniper_line",
                      "sniper_signals"],
     },
     "launch.early_digest": {
@@ -190,7 +232,12 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
     },
     "position.closed": {
         "required": ["ticket", "symbol", "reason"],
-        "optional": ["close_price", "profit", "commission", "swap", "degen_tier"],
+        "optional": ["close_price", "profit", "commission", "swap",
+                     "degen_tier", "label", "leg", "exit_version", "orphan"],
+    },
+    "graduation.blocked": {
+        "required": ["reason"],
+        "optional": ["mint", "symbol", "tag", "graduation_state", "detail"],
     },
     "position.modified": {
         "required": ["ticket"],
@@ -279,6 +326,10 @@ SEVERITIES = ("INFO", "NOTICE", "WARNING", "CRITICAL")
 DEFAULT_SEVERITY: Dict[str, str] = {
     # Market intelligence -------------------------------------------------
     "signal.detected": "NOTICE",
+    "launch.intraday_top3": "NOTICE",
+    "launch.thesis_break": "WARNING",
+    "launch.plan_level_hit": "NOTICE",
+    "launch.thesis_break_digest": "WARNING",
     "signal.approved": "NOTICE",
     "signal.rejected": "NOTICE",
     "market.data_stale": "WARNING",
@@ -288,6 +339,7 @@ DEFAULT_SEVERITY: Dict[str, str] = {
     "trade.executed": "NOTICE",
     "trade.rejected": "WARNING",
     "position.closed": "NOTICE",
+    "graduation.blocked": "INFO",  # routine filter hold — journal only, never an alert
     "position.modified": "NOTICE",
     "position.external_close": "WARNING",
     # Risk / safety -------------------------------------------------------

@@ -118,6 +118,20 @@ class TestSchemaValidation(unittest.TestCase):
                               "close_price": 1.5, "profit": 0.25})
         self.assertEqual(evt["degen_tier"], "early")
 
+    def test_position_closed_leg_exit_version_orphan_validate(self):
+        # Regression (2026-10-09, phase 1b): _manage_exits publishes leg +
+        # exit_version on every degen close and _reconcile_orphans adds
+        # orphan=True; the strict validator rejected all three, so every
+        # close raised ValueError, the event never reached the journal,
+        # and the exception aborted the rest of the scanner cycle.
+        evt = validate_event({"event": "position.closed", "ticket": "t2",
+                              "symbol": "TKN", "reason": "degen_pool_gone",
+                              "degen_tier": "?", "leg": "A",
+                              "close_price": 0.0, "profit": -0.05,
+                              "exit_version": "v2", "orphan": True})
+        self.assertTrue(evt["orphan"])
+        self.assertEqual(evt["exit_version"], "v2")
+
     def test_all_schema_types_have_field_lists(self):
         for name, schema in EVENT_SCHEMAS.items():
             self.assertIsInstance(schema["required"], list, name)

@@ -41,6 +41,10 @@ SIGNAL_EVENTS = (
     "momentum.alert",
     "degen.warning",
     "launch.early_digest",
+    "launch.intraday_top3",
+    "launch.thesis_break",
+    "launch.plan_level_hit",
+    "launch.thesis_break_digest",
 )
 
 LANES = ("lowcap", "established", "both")
@@ -57,6 +61,10 @@ _KIND_LABELS = {
     "momentum.alert": "📈 momentum",
     "degen.warning": "⚠️ warning",
     "launch.early_digest": "🗞 digest",
+    "launch.intraday_top3": "🎯 top 3",
+    "launch.thesis_break": "📉 thesis break",
+    "launch.plan_level_hit": "📋 plan level",
+    "launch.thesis_break_digest": "📉 breaks digest",
 }
 
 

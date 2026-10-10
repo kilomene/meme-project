@@ -266,7 +266,7 @@ class LowcapEventTests(unittest.TestCase):
 
     def test_telegram_card(self):
         text = tg_alerts.format_alert(self._event())
-        self.assertIn("LOWCAP RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("CA: MINT", text)
         self.assertIn("+75%", text)
         self.assertIn("UNCONFIRMED", text)

@@ -434,6 +434,17 @@ memecoin:
     ZKDARK: "HXqxTwCzREUXNK4CbNDgNEUEh2jLzFKdC4tvTuojpump"
     TARIFFSDON: "DEZ8t15WgTFrEdnbRdr58kGUUYqGfgLE6UVyrAUY5wTw"
     OPENAI: "9r4m7oo74fuoMRbKzaJjXLvTvDWr15qXbGvNL7c8pump"
+    OCTOBUL: "DsgtDh4kgo5BZjaeC8b8DRir9eHFpbDdwB8aioyDpump"
+    ASENSE: "0xc552b5706baa14c1f0104e95380ea3dc102a481f"
+    ARKUM: "hashB5SmxsD5zu5mKGuLGjsY1mkPEAUeLXk4pMtFEjq"
+    MRBEAST4: "2EnxZbf1UYuviHua3sg2dNHrweZaMGqjjHK1EaZyV17E"
+    RIBT: "CBx1aHehTH6JSV8uqmLiegpwcLMDHrs3JMVLqKL5pump"
+    GROKBOT: "GvmVohN3NwkdaBKeP1W4F1miSSQD7xM4NoPTdq1zpump"
+    CONDOM: "BfFyJjCQikVMeG335GEHPrkYXvyv25EQhM7kUVnVWEzb"
+    STRK: "0xca14007eff0db1f8135f4c25b34de49ab0d42766"
+    MAGICLAMP: "BgTMjtfbo2aSfFRguJ8CVX4g8c4zBRVosZjJcCuDFzjD"
+    ARCADE: "GsYyeRX5nqh3KqgoWikjRzheTXYZgenNngrHdYZDpump"
+    BUNKER: "BunkeRhcyfJ7dXXNA3kDi421tLijrqudb9ARytKrVbFa"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -851,6 +862,17 @@ symbols:
   - ZKDARK
   - TARIFFSDON
   - OPENAI
+  - OCTOBUL
+  - ASENSE
+  - ARKUM
+  - MRBEAST4
+  - RIBT
+  - GROKBOT
+  - CONDOM
+  - STRK
+  - MAGICLAMP
+  - ARCADE
+  - BUNKER
 
 timeframes:
   - H1
@@ -911,6 +933,12 @@ exits:
 degen:
   enabled: true
   poll_interval_seconds: 15
+  # Cycle wall-clock budget (2026-10-09): when the network degrades,
+  # individually timeout-bounded calls accumulate into multi-minute
+  # cycles, stalling saves/re-scores/alerts. Past this budget the
+  # candidate loops defer remaining work to the next cycle (nothing is
+  # decided or dropped). Generous: normal cycles take seconds.
+  scan_cycle_budget_s: 240.0
   entry_sol: 0.05            # fixed paper size per launch
   max_positions: 5           # max concurrent degen paper positions
   min_usd_market_cap: 10000  # early-traction bar for fresh launches
@@ -950,6 +978,17 @@ degen:
   fp_velocity_min_window_min: 5.0 # min span between holder observations
   fp_accum_vol_accel: 2.0         # vol spike multiple vs earlier polls
   fp_accum_price_flat_pct: 10.0   # |price change| at/under = "flat"
+  # Scout engine (2026-10-09, Phase 3): tiny paper entries on
+  # proof-passing early coins. First entry-behavior change.
+  scout_enabled: true             # master switch for scout entries
+  scout_size_sol: 0.01            # tiny stake per scout (two-tier split)
+  scout_max_open: 10              # max concurrent open scout positions
+  scout_daily_loss_budget_sol: 0.05  # halt NEW scouts when today's scout losses pass this
+  scout_cooldown_hours: 6.0       # per-coin cooldown between scouts
+  # Graduation filter (2026-10-09, Phase 5): full-size paper entries
+  # open ONLY on graduated coins. Scouts bypass at tiny size; unknown
+  # graduation fails CLOSED for full-size entries.
+  graduation_filter_enabled: true  # master switch for the graduation filter
   auto_enter: true           # paper BUY on confirm (alert always sent either way)
   # --- strict runner confirmation (stage 2) ---
   # A candidate only becomes an alerted runner when ALL of these hold:
@@ -959,7 +998,7 @@ degen:
   confirm_min_liquidity_usd: 12000.0
   confirm_min_buys_m5: 5
   confirm_min_buy_sell_ratio: 1.5   # demand, not distribution
-  confirm_window_minutes: 30        # drop silently if never confirms
+  confirm_window_minutes: 120       # drop silently if never confirms (miss-catch rebuild 2026-10-09: 30min rejected slow starters like QUBIT on the clock, not on quality — same bar, more time)
   # --- pre-entry safety gate (rug / honeypot screening) ---
   safety_gate: true              # RugCheck (sol) / GoPlus (base, eth)
   safety_fail_closed: false      # retained for compatibility; the confirm gate
@@ -988,6 +1027,44 @@ degen:
   deployer_hot_hit_rate: 0.30  # hot deployer: >= min launches AND >= this 2x-hit rate
   deployer_min_launches: 3     # minimum launches before a deployer can be hot
   deployer_resolve_ttl_s: 21600.0 # deployer cache TTL (6h); negative results cached too
+  # --- Phase 6 intelligence layer (measurement only; proposal-only) ---
+  deployer_reputation_line_enabled: true # quiet 🧬 deployer tier line on cards (display only, never gates)
+  deployer_rug_blacklist_bar: 0.5 # rug rate >= this (>= min launches) -> blacklist PROPOSAL (never auto-block)
+  deployer_blacklist_min_launches: 3 # min launches before a deployer can be proposed for the blacklist
+  deployer_serial_window_s: 86400.0 # serial-launcher fingerprint window (24h)
+  deployer_serial_min_launches: 5 # launches inside the window to flag ⚡serial
+  deployer_intel_enabled: true # daily funder-clustering + blacklist-proposal pass (measurement only)
+  deployer_intel_max_funders_per_day: 5 # max new first-funder resolutions per day (Helius budget)
+  # --- Safe batch (2026-10-09): measurement/display only, ZERO behavior change ---
+  exit_clock_enabled: true    # exit-liquidity clock: per-close run-shape dataset (measurement only)
+  social_radar_enabled: true  # social attention radar: DexScreener boost proxies, display only
+  social_radar_cache_min: 10.0 # boost-list cache minutes (one list fetch per window)
+  anticrowd_enabled: true     # anti-crowd display line (never gates)
+  exit_copy_enabled: true      # smart-wallet exit measurement (never auto-copies)
+  exit_copy_max_tx_per_day: 40 # Helius tx-parse budget per daily pass
+  last_buyer_enabled: true     # buying-pressure dry-up warning line (display only)
+  last_buyer_dry_ratio: 0.25   # recent buys/min <= this x baseline = collapse
+  last_buyer_flat_pct: 5.0     # ...while making no new highs within this % = drying up
+  # --- Safe batch 2 (2026-10-09): measurement/display only, ZERO behavior change ---
+  second_wallet_enabled: true  # second-wallet trick detection (shared first-funder), display only
+  second_wallet_max_funders_per_day: 5 # Helius first-funder resolution budget/day (cached hits are free)
+  dust_holders_enabled: true   # dust-holder inflation detection, display only
+  dust_holder_pct: 0.01        # holder owning less than this % of supply counts as dust
+  dust_holder_min_count: 50    # ...>= this many dust holders...
+  dust_holder_share: 0.5       # ...and >= this share of seen holders = inflated
+  liquidity_mirage_enabled: true # spike-and-vanish liquidity detection, display only
+  liquidity_mirage_min_snaps: 6  # min liquidity snapshots before assessing
+  liquidity_mirage_spike_mult: 3.0 # spike >= this x trailing median...
+  liquidity_mirage_collapse_min: 30.0 # ...collapsing back within this many minutes = mirage
+  spoof_walls_enabled: true    # vanishing buy-wall detection, display only
+  spoof_walls_min_snaps: 6     # min liquidity snapshots before assessing
+  spoof_walls_wall_mult: 4.0   # wall >= this x trailing median...
+  spoof_walls_wall_min: 15.0   # ...vanishing within this many minutes = spoof
+  copy_copiers_enabled: true   # copier pile-in without smart wallet (contrarian), display only
+  copy_copiers_min_buyers: 30  # >= this many buyers with 0 smart buys = pile-in
+  narrative_cluster_enabled: true # narrative cluster heating tracker, display only
+  narrative_cluster_window_h: 24.0 # heating window in hours
+  narrative_cluster_min_coins: 5   # >= this many coins sharing a tag = heating
   early_safety_flash: true     # flash RugCheck/GoPlus before instant CA
   early_flash_timeout_s: 4.0   # flash check HTTP budget
   early_min_score: 1.0         # quality gate: min safety score (standing bar 1/100, user decision 2026-09-27)
@@ -1007,6 +1084,24 @@ degen:
   # safety gates never self-tune and are untouched by this module.
   sniper_enabled: true
   sniper_tier_threshold: 50.0
+  # --- sniper re-score (miss-catch rebuild, user decision 2026-10-09) ---
+  # The birth-time rank runs on ~zero signals, so fresh launches always
+  # score ~0. Re-score quality-passed sub-threshold coins at +5/+15 min
+  # on LIVE signals: same 50.0 bar, fairer trial. >= bar re-gates safety
+  # and stages a tier-1 card (4/hour cap); >= sniper_digest_min_score
+  # joins the digest; below is honestly dropped (logged + measured).
+  sniper_rescore_enabled: true
+  sniper_rescore_at_s: [300, 900]
+  sniper_digest_min_score: 25.0
+  # --- grade-weighted smart wallets (2026-10-09) ---
+  # The sniper's 35pt smart-wallet signal used to count every tracked
+  # wallet equally. Now each buying wallet is weighted by its reconciled
+  # grade (median peak multiple, shrunk toward 1.0, clamped [0.5, 1.5]):
+  # proven pickers count for more, unproven for less. Score-only — the
+  # 50.0 bar, safety gate and caps are untouched.
+  sniper_smart_grade_enabled: true
+  smart_grade_min_graded: 5      # min graded buys before a wallet earns a non-neutral weight
+  smart_grade_shrink_k: 10.0     # shrinkage toward 1.0 (higher = more conservative)
   sniper_weight_fp: 30.0
   sniper_weight_smart: 35.0
   sniper_weight_velocity: 20.0
@@ -1035,6 +1130,7 @@ degen:
   discovery_max_sigs: 30
   discovery_max_new: 5
   discovery_interval_s: 86400
+  discovery_proposal_ttl_days: 30.0 # open wallet proposals expire after this long unreviewed (kept for audit)
   # --- winner-likeness ranker, idea #5 (user decision 2026-10-01) ---
   # Every confirmed/lowcap runner is scored 0-100 against the bot's own
   # 10x+ history (the score rides on the card). winner_min_score is OFF
@@ -1065,6 +1161,19 @@ degen:
   toppicks_enabled: true
   toppicks_count: 5
   toppicks_time: "08:00"         # WAT slot for the daily picks card
+  # Intraday proof-gated Top 3 (Phase 4, user decision 2026-10-09):
+  # event-driven single-coin pick cards when a confirmed runner passes
+  # all gates. Alert-only, never auto-traded.
+  intraday_top3_enabled: true
+  intraday_top3_max_per_day: 5   # ~5 picks/day max, zero forced picks
+  intraday_top3_cooldown_hours: 6.0  # per-coin pick cooldown
+  # Lifecycle cards (2026-10-09, user-approved): path-to-pick line on
+  # WATCH cards + thesis-break / plan-level alerts for PICKs.
+  # Display-layer only — no entry/exit/gate changes.
+  thesis_break_enabled: true
+  thesis_break_confirm_polls: 3  # consecutive 60s polls a level must hold broken (no hair-triggers)
+  thesis_break_plan_levels_enabled: true  # also surface leg-A TP / stop touches as plan info
+  thesis_break_ttl_hours: 24.0  # a pick is watched this long, then released
   # Weekly learner review (user decision 2026-09-28): one card every
   # Monday 08:00 WAT summarizing new proposals, applied changes and
   # their grades, and the week's win rate. Informational only.
@@ -1084,15 +1193,12 @@ degen:
   # never paper entries. Hard fails, safety errors, below-bar scores stay
   # held silently. User decision 2026-09-28; not a learning knob.
   digest_include_unknown_safety: true
-  # Early-digest pause switch (user decision 2026-10-02): the hourly
-  # digest was batching ~1,300 early/unvetted coins a day into 70+
-  # Telegram cards — a firehose nobody reads. Paused: the queue is
-  # dropped silently at flush time (milestone tracking already ran at
-  # enqueue, so runners-recap coverage is preserved). Confirmed
-  # runners, warnings, recaps, and Top Picks are untouched. Planned
-  # return: a rebuilt digest showing ONLY coins passing the 3
-  # proof-of-demand checks, once their measurement week concludes.
-  early_digest_enabled: false
+  # Early digest (miss-catch rebuild, user decision 2026-10-09): the
+  # 2026-10-02 pause turned the queue into a silent graveyard (see QUBIT).
+  # Rebuilt: the digest now only receives re-scored >= 25 coins,
+  # cap-tripped tier-1 cards, and the existing strict lanes — a compact
+  # WATCH card ("not a pick"), never a firehose. Unvetted labeling intact.
+  early_digest_enabled: true
   # --- runners recap (user decision 2026-09-28) ---
   # Twice-daily card listing only the coins that actually ran (>=
   # recap_min_mult from their card-time anchor) since the last recap.
@@ -1127,6 +1233,22 @@ degen:
   fp_holder_per_cycle: 3         # max fresh holder lookups per cycle
   logstream_enabled: true      # sub-second program-log detection thread
   usdc_pools_enabled: true     # USDC-quoted new pools (GeckoTerminal, ~1/min)
+  # --- PumpPortal WebSocket discovery (free streams only: new tokens + migrations) ---
+  pumpportal_enabled: true       # PumpPortal WS discovery thread on/off (fail-soft: a dead feed never affects the rest of the cycle)
+  pumpportal_ws_url: "wss://pumpportal.fun/api/data"
+  pumpportal_backoff_base_s: 10.0   # reconnect backoff base (doubles to the max; strict one-connection rule — never reconnect-spam)
+  pumpportal_backoff_max_s: 600.0   # reconnect backoff cap
+  # --- quiet-coin breakout trigger: attention signal, data only ---
+  breakout_enabled: true          # quiet -> breakout attention signal on/off (never a paper entry)
+  breakout_quiet_polls: 4         # baseline polls before the latest that must be quiet
+  breakout_quiet_vol_max_usd: 500.0  # quiet baseline: mean 5m vol at/below this
+  breakout_quiet_buys_max: 5.0    # quiet baseline: mean 5m buys at/below this
+  breakout_vol_mult: 5.0          # breakout: latest 5m vol >= this x the quiet baseline mean
+  breakout_vol_floor_usd: 2000.0  # breakout: latest 5m vol must also clear this (real-money reality check)
+  breakout_holder_pct: 20.0       # breakout: holder growth % from quiet baseline (enforced when holder data covers the window)
+  breakout_require_holders: false # true = no trigger without holder data; false = volume-only triggers logged as holder_evidence=unknown
+  breakout_cooldown_hours: 6.0    # per-coin breakout cooldown (on top of the warn lane's own cooldown/cap)
+  breakout_log_max: 200           # bounded measurement log of breakout triggers
   # --- established-coin momentum scanner (trending pools) ---
   momentum_enabled: true         # scan GeckoTerminal trending pools for runners
   momentum_scan_seconds: 300     # poll interval (~5 min)
@@ -1183,7 +1305,7 @@ degen:
   second_wave_cooldown_hours: 6.0  # one second-wave card per coin per this many hours (independent of the main duplicate-card cooldown)
   # --- slow-cooker late runners (ACTIONABLE: card + paper entry on a late 2x) ---
   slow_cooker_enabled: true        # late-runner watch on/off (reuses the milestone watch records; never builds its own pool)
-  slow_cooker_window_hours: 3.0    # watch carded-but-quiet coins this long past their card for a late 2x
+  slow_cooker_window_hours: 6.0    # watch carded-but-quiet coins this long past their card for a late 2x (miss-catch rebuild 2026-10-09: 3.0 -> 6.0, same cheap batch poll)
   slow_cooker_trigger_pct: 100.0   # late-runner trigger: gain >= this % from the card-time anchor (100 = 2x)
 
 performance:

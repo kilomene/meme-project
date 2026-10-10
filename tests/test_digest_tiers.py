@@ -290,7 +290,14 @@ class CapCadenceTests(unittest.TestCase):
 
 
 class DigestPauseSwitchTests(unittest.TestCase):
-    """early_digest_enabled pause switch (user decision 2026-10-02)."""
+    """early_digest_enabled switch.
+
+    2026-10-02: user paused the digest (firehose).
+    2026-10-09: user decision (miss-catch rebuild) — the digest is back
+    as the honest WATCH lane: only re-scored >= 25 coins, cap-tripped
+    tier-1 cards, and the strict lanes. The switch itself still works;
+    only the YAML default flipped.
+    """
 
     def _flush_quiet(self, state, degen):
         sc = LaunchScanner.__new__(LaunchScanner)
@@ -335,12 +342,16 @@ class DigestPauseSwitchTests(unittest.TestCase):
         names = {f.name for f in dataclasses.fields(DegenConfig)}
         self.assertIn("early_digest_enabled", names)
 
-    def test_yaml_default_is_paused(self):
+    def test_yaml_default_is_enabled_after_rebuild(self):
+        # Miss-catch rebuild (user decision 2026-10-09): the digest is
+        # the honest WATCH lane again — strict re-score bar, compact,
+        # never a firehose. The pause switch still works (see
+        # test_disabled_drops_queue_silently); only the default flipped.
         import yaml
         with open("config/defaults.yaml") as fh:
             y = yaml.safe_load(fh)
         self.assertIs((y.get("degen") or {}).get(
-            "early_digest_enabled"), False)
+            "early_digest_enabled"), True)
 
 
 if __name__ == "__main__":

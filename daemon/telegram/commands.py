@@ -127,6 +127,7 @@ HELP_TEXT = (
     "/smartremove <wallet> — stop tracking a wallet\n"
     "/smartlist — tracked wallets & hit rates\n"
     "/smartgrade — smart-wallet PnL grades (trailing 30d)\n"
+    "/vet <mint> — tip-line: cross-check a rumor against the chain\n"
     "/deployers — top deployers by 2x hit rate\n"
     "/skipped — runners the gates blocked + why\n"
     "/shadow — how the blocked coins would have performed\n"
@@ -142,7 +143,8 @@ HELP_TEXT = (
     "/filters — show your current filters\n"
     "⚠️ warnings — the early-warning lane sends UNCONFIRMED cards itself\n"
     "(held coins showing run signals; never trades, you decide)\n"
-    "/heliuskey <key> — wire in your Helius API key (checks it first)\n\n"
+    "/heliuskey <key> — wire in your Helius API key (checks it first)\n"
+    "/sethelius2 <key> — second Helius key, research-only (wallet discovery)\n\n"
     "Immediate safety:\n"
     "/halt [reason] — engage kill switch now\n\n"
     "Live trading can never be enabled from here."
@@ -394,6 +396,14 @@ def _cmd_smartadd(ctx, chat_id, user_id, update_id, args):
         return
     ok, msg = smartmoney.add_wallet(
         args[0], " ".join(args[1:]) if len(args) > 1 else "")
+    if ok:
+        # Phase 6: a tracked wallet's open discovery proposal is
+        # "accepted" — it leaves the review queue without being deleted.
+        try:
+            from daemon.launch_scanner import wallet_discovery
+            wallet_discovery.mark_proposal_accepted(args[0])
+        except Exception:
+            pass
     extra = ""
     if ok and not smartmoney.api_key():
         extra = ("\n\n⚠️ Helius key not set yet — the wallet is saved but "
@@ -464,6 +474,82 @@ def _verify_helius_key(key: str, timeout: float = 15.0) -> Tuple[bool, str]:
     err = payload.get("error", {}) if isinstance(payload, dict) else {}
     msg = err.get("message", "unexpected response") if isinstance(err, dict) else "unexpected response"
     return False, str(msg)[:120]
+
+
+def _helius_discovery_key_file() -> Path:
+    home = Path(os.environ.get("FOREX_AGENT_HOME", Path.home() / ".forex-agent"))
+    return home / "helius" / "api_key_discovery"
+
+
+def _write_helius_discovery_key(key: str) -> None:
+    """Atomically write the research key with 0600 perms; never logs it."""
+    path = _helius_discovery_key_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(key.strip() + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+    # reset this process's cached discovery key so verification uses it
+    try:
+        from daemon.launch_scanner import smartmoney
+        smartmoney._discovery_key_cache = key.strip()
+        smartmoney._discovery_key_checked = True
+    except Exception:
+        logger.warning("sethelius2: smartmoney cache reset failed",
+                       exc_info=True)
+
+
+def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
+    """/sethelius2 <key> — wire in a second Helius key for research.
+
+    The research key funds the wallet-discovery sweep and other heavy
+    one-off research on its own rate-limit budget, so they never
+    contend with (or starve) the live signals on the main key.
+    Same handling as /sethelius: straight to a 0600 file, verified
+    with getSlot, command message scrubbed, never logged.
+    """
+    if not args or not args[0].strip():
+        ctx.send(chat_id,
+                 "Usage: /sethelius2 <your-second-helius-api-key>\n"
+                 "A free key from helius.dev is enough — it only funds "
+                 "research (wallet discovery), never live trading signals.\n"
+                 "Paste only the key itself, nothing else.", None)
+        return
+    key = args[0].strip()
+    if len(key) < 16 or any(ch.isspace() for ch in key):
+        ctx.send(chat_id,
+                 "⛔ That doesn't look like an API key — "
+                 "paste only the key itself.", None)
+        _audit(ctx, chat_id, user_id, update_id, "sethelius2",
+               "rejected: malformed", False)
+        return
+    try:
+        _write_helius_discovery_key(key)
+    except Exception as exc:
+        logger.exception("sethelius2: key file write failed")
+        ctx.send(chat_id, "⚠️ Couldn't save the key: %s" % exc, None)
+        _audit(ctx, chat_id, user_id, update_id, "sethelius2",
+               "write failed", False)
+        return
+    ok, detail = _verify_helius_key(key)
+    if ok:
+        ctx.send(chat_id,
+                 "✅ Research key saved and verified (chain slot %s).\n"
+                 "Wallet discovery can now run on its own budget — "
+                 "say the word and I'll start the hunt." % detail, None)
+    else:
+        ctx.send(chat_id,
+                 "⚠️ Key saved, but verification failed: %s\n"
+                 "Check the key on helius.dev and run /sethelius2 again."
+                 % detail, None)
+    _audit(ctx, chat_id, user_id, update_id, "sethelius2", "saved", ok)
+    # scrub the command message so the key doesn't sit in chat history
+    if ctx.delete_message and ctx.message_id:
+        try:
+            ctx.delete_message(chat_id, ctx.message_id)
+        except Exception:
+            pass
 
 
 def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
@@ -659,6 +745,20 @@ def _cmd_smartgrade(ctx, chat_id, user_id, update_id, args):
     """
     from daemon.telegram import commands_smart
     ctx.send(chat_id, commands_smart.cmd_smartgrade(ctx, args), None)
+
+
+def _cmd_vet(ctx, chat_id, user_id, update_id, args):
+    """/vet <mint> — the tip-line.
+
+    Read-only: the user drops a mint they heard noise about; the bot
+    cross-checks safety, smart money, deployer, and market on-chain and
+    reports whether the chain agrees. Never enters, alerts, or tracks.
+    Defined in daemon/telegram/commands_vet.py; the adapter matches
+    this daemon's handler convention.
+    """
+    from daemon.telegram import commands_vet
+    commands_vet.cmd_vet_handler(
+        ctx, chat_id, user_id, update_id, args)
 
 
 def _cmd_deployers(ctx, chat_id, user_id, update_id, args):
@@ -1505,6 +1605,7 @@ _COMMANDS: Dict[str, Callable] = {
     "smartremove": _cmd_smartremove,
     "smartlist": _cmd_smartlist,
     "smartgrade": _cmd_smartgrade,
+    "vet": _cmd_vet,
     "deployers": _cmd_deployers,
     "skipped": _cmd_skipped,
     "shadow": _cmd_shadow,
@@ -1515,6 +1616,7 @@ _COMMANDS: Dict[str, Callable] = {
     "review": _cmd_review,
     "digestfull": _cmd_digestfull,
     "sethelius": _cmd_sethelius,
+    "sethelius2": _cmd_sethelius2,
     "heliuskey": _cmd_heliuskey,
     "minscore": _cmd_minscore,
     "lane": _cmd_lane,

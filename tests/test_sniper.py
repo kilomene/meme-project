@@ -3,7 +3,8 @@
 Covers the pure scoring math (threshold boundary, weights, every
 signal, fail-safe on missing inputs) and the scanner wiring:
 
-  * quality-passed + below threshold -> digest queue (never silent,
+  * quality-passed + below threshold -> re-score registry (+5/+15 min
+    fair trial); re-score disabled -> digest queue fallback (never silent,
     even with instant cap room)
   * quality-passed + tier-1 -> staged; the end-of-cycle flush emits
     highest-rank-first through the standing instant cap
@@ -257,22 +258,36 @@ class SniperWiringTest(unittest.TestCase):
 
     # -- routing --------------------------------------------------------
 
-    def test_below_threshold_goes_to_digest_even_with_cap_room(self):
-        # Zero signals -> score 0 < 50 -> digest queue, NOT instant,
-        # even though the 4/hour cap is wide open.
+    def test_below_threshold_goes_to_rescore_registry(self):
+        # Miss-catch rebuild (2026-10-09): zero signals -> score 0 < 50
+        # at birth is structural (no data yet), so the coin registers
+        # for re-score at +5/+15 min instead of the digest queue — same
+        # bar, fairer trial. NOT instant, even with cap room.
         cfg = self._cfg()
         state = self._state()
         self._consider(cfg, state, self._coin("MINTLOW1"), self._pass())
         self.assertEqual(self.published, [])
         self.assertEqual(state.get("sniper_pending") or [], [])
-        digest = state.get("early_digest") or []
-        self.assertEqual(len(digest), 1)
-        item = digest[0]
-        self.assertEqual(item["mint"], "MINTLOW1")
-        self.assertEqual(item["sniper_score"], 0.0)
-        self.assertEqual(item["sniper_tier"], "standard")
+        self.assertEqual(state.get("early_digest") or [], [])
+        reg = state.get("sniper_rescore") or {}
+        self.assertIn("MINTLOW1", reg)
+        rec = reg["MINTLOW1"]
+        self.assertEqual(rec["payload"]["mint"], "MINTLOW1")
+        self.assertEqual(rec["payload"]["chain"], "solana")
+        self.assertEqual(rec["fired"], [])
         # Nothing quality-passed is silently discarded.
         self.assertIn("MINTLOW1", state["candidates"])
+
+    def test_rescore_disabled_falls_back_to_digest(self):
+        # Belt-and-braces: if the re-score knob is off, the old digest
+        # path is the fallback — still never silent.
+        cfg = self._cfg(sniper_rescore_enabled=False)
+        state = self._state()
+        self._consider(cfg, state, self._coin("MINTLOW2"), self._pass())
+        self.assertEqual(state.get("sniper_rescore") or {}, {})
+        digest = state.get("early_digest") or []
+        self.assertEqual(len(digest), 1)
+        self.assertEqual(digest[0]["mint"], "MINTLOW2")
 
     def test_tier1_stages_then_flush_publishes(self):
         cfg = self._cfg(sniper_tier_threshold=0.0)  # everything tiers
@@ -296,7 +311,9 @@ class SniperWiringTest(unittest.TestCase):
         self.assertIn("🎯 sniper", card)
 
     def test_digest_item_carries_sniper_score(self):
-        cfg = self._cfg()
+        # With the re-score disabled the fallback digest path still
+        # carries the birth sniper score on the item.
+        cfg = self._cfg(sniper_rescore_enabled=False)
         state = self._state()
         self._consider(cfg, state, self._coin("MINTDIG1"), self._pass())
         item = (state.get("early_digest") or [])[0]

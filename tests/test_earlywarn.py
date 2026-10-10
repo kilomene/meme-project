@@ -353,7 +353,7 @@ class WarningCardTest(unittest.TestCase):
             "trigger": "hot_fingerprint",
             "insider_line": "🧠 Insiders: 20% → 20% (holding steady)",
         })
-        self.assertIn("UNCONFIRMED", text)
+        self.assertIn("⚠️ AVOID", text)
         self.assertIn("1/100", text)
         self.assertIn("BELOW the safety bar", text)
         self.assertIn("10 graph insiders (limit 5)", text)

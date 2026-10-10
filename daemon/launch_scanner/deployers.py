@@ -253,7 +253,7 @@ def save_registry(hist: Dict[str, Dict[str, Any]]) -> bool:
 
 def _new_entry(now: float) -> Dict[str, Any]:
     return {"launches_seen": 0, "hits_2x": 0, "rugs": 0, "dead": 0,
-            "first_seen": now, "last_seen": now}
+            "first_seen": now, "last_seen": now, "launch_ts": []}
 
 
 def record_launch(deployer: str) -> Optional[Dict[str, Any]]:
@@ -266,6 +266,7 @@ def record_launch(deployer: str) -> Optional[Dict[str, Any]]:
     entry = hist.get(deployer) or _new_entry(now)
     entry["launches_seen"] = int(entry.get("launches_seen") or 0) + 1
     entry["last_seen"] = now
+    _record_launch_ts(entry, now)  # bounded serial-launcher history
     hist[deployer] = entry
     if len(hist) > _MAX_REGISTRY:
         # Evict least-recently-seen, never hot deployers.
@@ -421,3 +422,454 @@ def hot_deployers(degen: Any, limit: int = 12) -> List[Dict[str, Any]]:
     rows.sort(key=lambda r: (r["hit_rate"], r["launches_seen"]),
               reverse=True)
     return rows[:limit]
+
+
+# ----------------------------------------------------------------------
+# Phase 6 — intelligence layer: reputation tiers, serial-launcher flag,
+# funder clustering, blacklist PROPOSALS (measurement only).
+#
+# Guarded-learning rule: everything here is DISPLAY + MEASUREMENT.
+# Nothing in this section gates entries, changes alerts, or auto-adds
+# to any registry. The blacklist file is human-managed; proposals are
+# review-only. Hard gates stay exactly as they are.
+# ----------------------------------------------------------------------
+
+_MAX_LAUNCH_TS = 30          # bounded per-deployer launch timestamps
+_FUNDER_CACHE_TTL_DAYS = 36500  # a wallet's first funder never changes
+
+_FUNDERS_FILE = _HOME / "launch_scanner" / "deployer_funders.json"
+_BLACKLIST_FILE = _HOME / "launch_scanner" / "deployer_blacklist.json"
+_BL_PROPOSALS_FILE = _HOME / "launch_scanner" / "deployer_blacklist_proposals.json"
+_INTEL_KEY = "deployer_intel"  # state ledger key for the daily pass
+
+
+def _cfg(degen: Any, name: str, default: Any) -> Any:
+    try:
+        v = getattr(degen, name, default)
+        return default if v is None else v
+    except Exception:
+        return default
+
+
+def rug_rate(entry: Optional[Dict[str, Any]]) -> float:
+    """Share of graded launches that rugged (0.0 when ungraded)."""
+    if not entry:
+        return 0.0
+    launches = int(entry.get("launches_seen") or 0)
+    if launches <= 0:
+        return 0.0
+    return float(entry.get("rugs") or 0) / launches
+
+
+def tier_of(entry: Optional[Dict[str, Any]], degen: Any = None) -> str:
+    """Reputation tier: hot | risky | cold | new | unknown.
+
+    Display order is safety-first: a deployer that is BOTH hot and
+    rug-heavy shows as risky — the rug rate is the louder fact.
+    Unknown/first-time deployers are NEUTRAL ("new"/"unknown"), never
+    penalized.
+    """
+    if not entry:
+        return "unknown"
+    min_launches = max(1, int(_cfg(degen, "deployer_min_launches", 3)))
+    launches = int(entry.get("launches_seen") or 0)
+    if launches < min_launches:
+        return "new"
+    rug_bar = float(_cfg(degen, "deployer_rug_blacklist_bar", 0.5) or 0.5)
+    if rug_rate(entry) >= rug_bar:
+        return "risky"
+    hot_bar = float(_cfg(degen, "deployer_hot_hit_rate", 0.30) or 0.30)
+    if hit_rate(entry) >= hot_bar:
+        return "hot"
+    return "cold"
+
+
+def is_serial_launcher(entry: Optional[Dict[str, Any]],
+                       now: Optional[float] = None,
+                       window_s: float = 86400.0,
+                       min_launches: int = 5) -> bool:
+    """True when the deployer launched >= min_launches inside window_s.
+
+    Serial launchers (many coins in a short window) are a classic
+    low-effort/rug-farm fingerprint. Measurement only — flags, never
+    gates.
+    """
+    if not entry:
+        return False
+    now = now if now is not None else time.time()
+    stamps = entry.get("launch_ts") or []
+    try:
+        recent = sum(1 for t in stamps
+                     if now - float(t) <= max(60.0, window_s))
+    except (TypeError, ValueError):
+        return False
+    return recent >= max(2, min_launches)
+
+
+def reputation_line(deployer: Optional[str], degen: Any = None,
+                    now: Optional[float] = None) -> str:
+    """Quiet measurement line for the card.
+
+    Always honest: shows the tier + launches + rug rate when data
+    exists, "unknown" when it doesn't. Never raises.
+    """
+    try:
+        if not deployer:
+            return "🧬 deployer: unknown"
+        entry = load_registry().get(deployer)
+        if not entry:
+            return "🧬 deployer: unknown"
+        tier = tier_of(entry, degen)
+        launches = int(entry.get("launches_seen") or 0)
+        rug_pct = int(round(rug_rate(entry) * 100))
+        if tier == "new":
+            line = "🧬 deployer new — %d launch%s" % (
+                launches, "" if launches == 1 else "es")
+        elif tier == "unknown":
+            line = "🧬 deployer: unknown"
+        else:
+            line = "🧬 deployer %s — %d launches, %d%% rug" % (
+                tier.upper(), launches, rug_pct)
+        window_s = float(_cfg(degen, "deployer_serial_window_s", 86400.0)
+                         or 86400.0)
+        min_ser = int(_cfg(degen, "deployer_serial_min_launches", 5) or 5)
+        if is_serial_launcher(entry, now=now, window_s=window_s,
+                              min_launches=min_ser):
+            line += " ⚡serial"
+        return line
+    except Exception:
+        return "🧬 deployer: unknown"
+
+
+def _record_launch_ts(entry: Dict[str, Any], now: float) -> None:
+    """Append a launch timestamp, bounded. Never raises."""
+    try:
+        stamps = entry.get("launch_ts")
+        if not isinstance(stamps, list):
+            stamps = []
+        stamps.append(now)
+        entry["launch_ts"] = stamps[-_MAX_LAUNCH_TS:]
+    except Exception:
+        pass
+
+
+# ----------------------------------------------------------------------
+# Funder clustering (shared first-funder)
+# ----------------------------------------------------------------------
+
+def _load_json_0600(path: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_json_0600(path: Path, data: Dict[str, Any]) -> bool:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        os.chmod(tmp, 0o600)
+        tmp.replace(path)
+        return True
+    except OSError as exc:
+        logger.warning("could not save %s: %s", path.name, exc)
+        return False
+
+
+def load_funders() -> Dict[str, Dict[str, Any]]:
+    """{deployer: {"funder": <addr|None>, "ts": <float>}} — 0600 file."""
+    return _load_json_0600(_FUNDERS_FILE)
+
+
+def _extract_funder(tx: Optional[Dict[str, Any]],
+                    deployer: str) -> Optional[str]:
+    """Heuristic first-funder from one transaction. Fail-soft."""
+    try:
+        if not isinstance(tx, dict):
+            return None
+        msg = ((tx.get("transaction") or {}).get("message") or {})
+        keys = msg.get("accountKeys") or []
+        addrs: List[str] = []
+        for k in keys:
+            if isinstance(k, dict):
+                addrs.append(str(k.get("pubkey") or ""))
+            else:
+                addrs.append(str(k or ""))
+        payer = addrs[0] if addrs else ""
+        if payer and payer != deployer:
+            return payer
+        # Fee payer is the deployer itself: look for the first incoming
+        # system transfer to the deployer.
+        for ix in (msg.get("instructions") or []):
+            if not isinstance(ix, dict):
+                continue
+            parsed = ix.get("parsed") or {}
+            info = parsed.get("info") or {}
+            if (str(ix.get("program") or parsed.get("type") or "")
+                    .lower().find("system") < 0
+                    and parsed.get("type") != "transfer"):
+                continue
+            if str(info.get("destination") or "") == deployer:
+                src = str(info.get("source") or "")
+                if src and src != deployer:
+                    return src
+        return None
+    except Exception:
+        return None
+
+
+def _oldest_signature(deployer: str, rpc: Callable[[str, List[Any]], Any],
+                     max_pages: int = 3) -> Optional[str]:
+    """Oldest signature for a wallet, walking `before` cursors.
+
+    Bounded: at most max_pages getSignaturesForAddress calls. Fail-soft.
+    """
+    try:
+        before: Optional[str] = None
+        oldest: Optional[str] = None
+        for _ in range(max(1, max_pages)):
+            params: List[Any] = [deployer, {"limit": 100}]
+            if before:
+                params[1]["before"] = before
+            batch = rpc("getSignaturesForAddress", params) or []
+            if not isinstance(batch, list) or not batch:
+                break
+            sig = batch[-1].get("signature") if isinstance(
+                batch[-1], dict) else None
+            if sig:
+                oldest = sig
+                before = sig
+            if len(batch) < 100:
+                break  # reached the end of history
+        return oldest
+    except Exception:
+        return None
+
+
+def funder_for(deployer: str,
+               rpc: Optional[Callable[[str, List[Any]], Any]] = None,
+               now: Optional[float] = None) -> Optional[str]:
+    """First funder of a deployer wallet, cached forever (0600 file).
+
+    A wallet's first funder never changes, so one resolution per
+    deployer for all time. Returns None on any miss — never raises.
+    """
+    try:
+        deployer = (deployer or "").strip()
+        if not deployer or rpc is None:
+            return None
+        now = now if now is not None else time.time()
+        funders = load_funders()
+        hit = funders.get(deployer)
+        if isinstance(hit, dict) and "funder" in hit:
+            return hit.get("funder")
+        sig = _oldest_signature(deployer, rpc)
+        funder = None
+        if sig:
+            tx = rpc("getTransaction",
+                     [sig, {"maxSupportedTransactionVersion": 0}])
+            funder = _extract_funder(tx, deployer)
+        funders[deployer] = {"funder": funder, "ts": now}
+        _save_json_0600(_FUNDERS_FILE, funders)
+        return funder
+    except Exception:
+        return None
+
+
+def funder_clusters(hist: Optional[Dict[str, Any]] = None,
+                    funders: Optional[Dict[str, Dict[str, Any]]] = None
+                    ) -> Dict[str, List[str]]:
+    """{funder: [deployers]} for funders shared by >= 2 deployers.
+
+    A shared first-funder across deployer wallets is the simplest
+    bundle-farm fingerprint: one operator, many launch wallets.
+    Measurement only.
+    """
+    try:
+        hist = hist if hist is not None else load_registry()
+        funders = funders if funders is not None else load_funders()
+        by_funder: Dict[str, List[str]] = {}
+        for dep in (hist or {}):
+            f = (funders.get(dep) or {}).get("funder")
+            if f:
+                by_funder.setdefault(f, []).append(dep)
+        return {f: deps for f, deps in by_funder.items() if len(deps) >= 2}
+    except Exception:
+        return {}
+
+
+# ----------------------------------------------------------------------
+# Blacklist — PROPOSAL ONLY. The blacklist file is human-managed;
+# proposals are review-only. Nothing here gates, blocks, or auto-adds.
+# ----------------------------------------------------------------------
+
+def load_blacklist() -> List[str]:
+    data = _load_json_0600(_BLACKLIST_FILE)
+    deps = data.get("deployers")
+    return [str(d) for d in deps] if isinstance(deps, list) else []
+
+
+def is_blacklisted(deployer: Optional[str]) -> bool:
+    return bool(deployer) and deployer in set(load_blacklist())
+
+
+def load_bl_proposals() -> List[Dict[str, Any]]:
+    data = _load_json_0600(_BL_PROPOSALS_FILE)
+    items = data.get("proposals")
+    return [x for x in (items or []) if isinstance(x, dict)]
+
+
+def propose_blacklist(hist: Optional[Dict[str, Any]] = None,
+                      now: Optional[float] = None,
+                      degen: Any = None) -> List[Dict[str, Any]]:
+    """Propose rug-heavy deployers for the human-managed blacklist.
+
+    Criteria: >= deployer_blacklist_min_launches (default 3) launches
+    AND rug rate >= deployer_rug_blacklist_bar (default 0.5), not
+    already blacklisted. Returns NEW proposals only (never raises).
+    """
+    out: List[Dict[str, Any]] = []
+    try:
+        now = now if now is not None else time.time()
+        hist = hist if hist is not None else load_registry()
+        min_l = max(1, int(_cfg(degen, "deployer_blacklist_min_launches", 3)
+                           or 3))
+        rug_bar = float(_cfg(degen, "deployer_rug_blacklist_bar", 0.5)
+                        or 0.5)
+        blacklisted = set(load_blacklist())
+        for dep, entry in (hist or {}).items():
+            if not isinstance(entry, dict) or dep in blacklisted:
+                continue
+            if int(entry.get("launches_seen") or 0) < min_l:
+                continue
+            if rug_rate(entry) < rug_bar:
+                continue
+            out.append({
+                "id": "bl-%s-%d" % (dep[:8], int(now)),
+                "kind": "deployer_blacklist_add",
+                "deployer": dep,
+                "launches_seen": int(entry.get("launches_seen") or 0),
+                "rugs": int(entry.get("rugs") or 0),
+                "rug_rate": round(rug_rate(entry), 3),
+                "hit_rate": round(hit_rate(entry), 3),
+                "rationale": ("%d launches, %d rugs (%.0f%% rug rate). "
+                              "Review before blacklisting — proposal "
+                              "only, nothing auto-blocked."
+                              % (int(entry.get("launches_seen") or 0),
+                                 int(entry.get("rugs") or 0),
+                                 rug_rate(entry) * 100)),
+                "status": "open",
+                "created_ts": now,
+            })
+    except Exception as exc:
+        logger.warning("deployer blacklist proposals failed: %s", exc)
+    return out
+
+
+def save_bl_proposals(new: List[Dict[str, Any]],
+                      now: Optional[float] = None,
+                      ttl_days: float = 30.0) -> List[Dict[str, Any]]:
+    """Merge new blacklist proposals; dedupe open ones; expire stale.
+
+    Open proposals older than ttl_days are marked "expired" (kept for
+    audit). Bounded to the newest 50. Returns proposals actually added.
+    """
+    now = now if now is not None else time.time()
+    existing = load_bl_proposals()
+    open_deps = {x.get("deployer") for x in existing
+                 if x.get("status") == "open"}
+    cutoff = now - max(1.0, ttl_days) * 86400.0
+    kept: List[Dict[str, Any]] = []
+    expired = 0
+    for x in existing:
+        if x.get("status") == "open" and float(
+                x.get("created_ts") or 0) < cutoff:
+            x["status"] = "expired"
+            expired += 1
+        kept.append(x)
+    added: List[Dict[str, Any]] = []
+    for prop in new or []:
+        if not isinstance(prop, dict) or not prop.get("deployer"):
+            continue
+        if prop["deployer"] in open_deps:
+            continue
+        kept.append(prop)
+        open_deps.add(prop["deployer"])
+        added.append(prop)
+    if expired:
+        logger.warning("deployer blacklist: %d stale proposals expired",
+                       expired)
+    _save_json_0600(_BL_PROPOSALS_FILE, {"version": 1,
+                                        "proposals": kept[-50:]})
+    return added
+
+
+# ----------------------------------------------------------------------
+# Daily orchestrator (wiring only — called from the daemon's daily pass)
+# ----------------------------------------------------------------------
+
+def daily_intel(state: Dict[str, Any],
+                degen: Any,
+                rpc: Optional[Callable[[str, List[Any]], Any]] = None,
+                now: Optional[float] = None) -> Dict[str, Any]:
+    """One Phase-6 intelligence pass. Measurement only — never raises.
+
+    Resolves first-funders for recently-seen deployers missing a cached
+    funder (bounded per day), recomputes funder clusters, and generates
+    blacklist proposals. Writes only its own ledger key and the 0600
+    runtime files — never registries, never trading state.
+    """
+    now = now if now is not None else time.time()
+    summary: Dict[str, Any] = {"ran": False, "funders_resolved": 0,
+                               "clusters": 0, "new_bl_proposals": 0}
+    try:
+        if not bool(_cfg(degen, "deployer_intel_enabled", True)):
+            summary["reason"] = "disabled"
+            return summary
+        ledger = state.setdefault(_INTEL_KEY, {})
+        if not isinstance(ledger, dict):
+            state[_INTEL_KEY] = ledger = {}
+        interval = 86400.0
+        if now - float(ledger.get("last_run_ts") or 0) < interval:
+            summary["reason"] = "throttled"
+            return summary
+        ledger["last_run_ts"] = now
+        summary["ran"] = True
+        if rpc is None:
+            try:
+                rpc = _rpc
+            except Exception:
+                rpc = None
+        hist = load_registry()
+        max_new = max(1, int(_cfg(degen, "deployer_intel_max_funders_per_day",
+                                  5) or 5))
+        if rpc is not None:
+            funders = load_funders()
+            recent = sorted(
+                ((d, e) for d, e in hist.items()
+                 if isinstance(e, dict)
+                 and now - float(e.get("last_seen") or 0) < 7 * 86400.0
+                 and d not in funders),
+                key=lambda de: float((de[1] or {}).get("last_seen") or 0),
+                reverse=True)[:max_new]
+            for dep, _e in recent:
+                if helius_ratelimit.cooldown_remaining() > 0:
+                    summary["rate_limited"] = True
+                    break  # shared Helius cooldown: stop, retry tomorrow
+                if funder_for(dep, rpc, now=now) is not None:
+                    summary["funders_resolved"] += 1
+        clusters = funder_clusters(hist)
+        summary["clusters"] = len(clusters)
+        summary["clustered_deployers"] = sum(len(v)
+                                             for v in clusters.values())
+        new_props = propose_blacklist(hist, now=now, degen=degen)
+        added = save_bl_proposals(new_props, now=now)
+        summary["new_bl_proposals"] = len(added)
+        summary["open_bl_proposals"] = sum(
+            1 for x in load_bl_proposals() if x.get("status") == "open")
+        return summary
+    except Exception as exc:
+        logger.warning("deployer daily intel failed: %s", exc)
+        return summary

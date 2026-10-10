@@ -80,7 +80,7 @@ from daemon.common import (
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner")
 
-from daemon.launch_scanner import backtest, bundle, deployers, earlywarn, feedback, fingerprints, insiders, latency, logstream, lowcap, milestones, momentum, narratives, recap, runner, safety, scoreboard, secondwave, sentiment, shadow, slowcooker, smartgrade, smartmoney, sniper, sources  # noqa: E402
+from daemon.launch_scanner import anticrowd, backtest, breakouts, bundle, copy_copiers, deployers, dust_holders, earlywarn, exit_copy, exit_liquidity_clock, feedback, fingerprints, insiders, last_buyer, latency, liquidity_mirage, logstream, lowcap, milestones, momentum, narratives, narrative_cluster, proof, pumpportal, recap, runner, safety, scoreboard, scouts, second_wallet, secondwave, sentiment, shadow, slowcooker, smartgrade, smartmoney, sniper, social_radar, sources, spoof_walls  # noqa: E402
 
 # Once-per-day scheduled-card flags. Canonical definitions live in their
 # modules (toppicks.SLOT_KEY, recap._STATE_KEY, feedback._REVIEW_STATE_KEY);
@@ -162,6 +162,14 @@ EXIT_POLICY_VERSION = "v2"
 # 0.19999999999999996 in floating point, so an exact +20% peak would
 # otherwise miss an exact +20% trigger by one ulp.
 _EPS = 1e-9
+
+# Orphan pool-gone grace (2026-10-09, phase 1b): a broker ticket created
+# moments ago may have no quote yet simply because the pair isn't
+# indexed (the entry path creates the broker ticket BEFORE recording
+# scanner state, so a crash in that window strands a young orphan).
+# Never pool-gone-close an orphan younger than this — a truly dead pool
+# is still dead an hour later.
+_ORPHAN_POOL_GONE_MIN_AGE_H = 1.0
 
 
 def _gte(a: float, b: float) -> bool:
@@ -251,6 +259,34 @@ class LaunchScanner(Daemon):
         state.setdefault("degen_positions", {})
         state.setdefault("hl_tokens", [])
         state.setdefault("cycle", 0)
+        # Measurement-ledger restore (2026-10-09, phase 1a): the journal
+        # read above can come back empty on a restart (get_daemon_state
+        # returns {} on any read error); the throttled save below would
+        # then persist the empty blob and the keep=10 prune would age
+        # the populated rows out, wiping the proof/footprint ledgers.
+        # The durable JSON store is the backstop: when the blob's
+        # ledgers are missing/empty but the store has records, merge
+        # them in (per-mint newest-ts-wins). Runs before the
+        # _ledger_before snapshot below so restored records don't
+        # trigger a spurious write-through.
+        try:
+            from daemon.launch_scanner import measure_store  # noqa: PLC0415
+            measure_store.restore(state)
+        except Exception:
+            logger.exception("launch_scanner: measurement restore failed")
+        # Milestone-watch restore (miss-catch rebuild, 2026-10-09): the
+        # journal blob is reloaded every cycle while the full save is
+        # throttled to 300s, so watch records added between saves were
+        # dropped on the next reload (verified: 3 mints tracked 21:42–
+        # 21:48 absent from the 22:41 save). The durable per-mint
+        # backstop merges them back — newest-card_ts-wins, expired never
+        # resurrected. Without this the slow-cooker's observation pool
+        # silently bleeds (the QUBIT miss).
+        try:
+            from daemon.launch_scanner import watch_store  # noqa: PLC0415
+            watch_store.restore(state)
+        except Exception:
+            logger.exception("launch_scanner: watch restore failed")
         # Once-per-day card flags whose in-memory change must persist
         # immediately (see the write-through in the finally block below).
         # Canonical names: toppicks.SLOT_KEY, recap._STATE_KEY,
@@ -271,11 +307,34 @@ class LaunchScanner(Daemon):
             k: set((state.get(k) or {}).keys())
             for k in ("proof_checks", "footprint_signals")
         }
+        # Miss-catch rebuild (2026-10-09): the milestone watch and the
+        # re-score registry/ledger are membership-compared like the
+        # positions/ledgers above. Watch records added between throttled
+        # saves were silently dropped on the next reload (verified loss);
+        # the re-score registry has the identical exposure. The watch
+        # itself persists to the small watch_store JSON (not the 6MB
+        # blob); the tiny re-score keys ride the normal write-through.
+        try:
+            from daemon.launch_scanner import watch_store  # noqa: PLC0415
+            _watch_before = watch_store.membership(state)
+        except Exception:
+            _watch_before = set()
+        _rescore_before = {
+            k: set((state.get(k) or {}).keys())
+            for k in ("sniper_rescore", "sniper_rescore_ledger")
+        }
 
         try:
             self._ensure_logstream(config)
         except Exception:
             logger.exception("launch_scanner: logstream start failed")
+        try:
+            # PumpPortal WebSocket discovery (free streams only: new
+            # tokens + migrations). Fail-soft by design — a dead feed
+            # never touches the rest of the cycle.
+            self._ensure_pumpportal(config)
+        except Exception:
+            logger.exception("launch_scanner: pumpportal start failed")
         try:
             adapter = self._fresh_adapter()
         except Exception:
@@ -311,6 +370,10 @@ class LaunchScanner(Daemon):
                 self._drain_logstream(config, adapter, state)
             except Exception:
                 logger.exception("logstream drain failed")
+            try:
+                self._drain_pumpportal(config, adapter, state)
+            except Exception:
+                logger.exception("pumpportal drain failed")
             self._scan(config, adapter, state)
             try:
                 shadow.update(state, config.degen)
@@ -344,6 +407,17 @@ class LaunchScanner(Daemon):
             # map, so writing it every cycle is pure write amplification.
             if now - last_save >= interval:
                 state["_state_saved_ts"] = now
+                # Phase 1a anti-clobber: never persist an empty
+                # measurement ledger over a populated durable store —
+                # refill from the store first if the in-memory ledgers
+                # came back empty (e.g. transient journal read error).
+                try:
+                    from daemon.launch_scanner import (  # noqa: PLC0415
+                        measure_store)
+                    measure_store.restore(state)
+                except Exception:
+                    logger.exception(
+                        "launch_scanner: pre-save measurement guard failed")
                 save_daemon_state(store, self.name, state)
             # Daily-slot write-through (2026-10-05 fix): the once-per-day
             # card flags in _DAILY_SLOT_KEYS are set in the in-memory state
@@ -367,17 +441,42 @@ class LaunchScanner(Daemon):
                     k: set((state.get(k) or {}).keys())
                     for k in ("proof_checks", "footprint_signals")
                 }
+                _rescore_after = {
+                    k: set((state.get(k) or {}).keys())
+                    for k in ("sniper_rescore", "sniper_rescore_ledger")
+                }
             except Exception:
                 _slots_after, _pos_after, _ledger_after = {}, set(), {}
+                _rescore_after = {}
             if (_slots_after != _slots_before
                     or _pos_after != _pos_before
-                    or _ledger_after != _ledger_before):
+                    or _ledger_after != _ledger_before
+                    or _rescore_after != _rescore_before):
                 state["_state_saved_ts"] = now
+                # Phase 1a anti-clobber (see throttled save above).
+                try:
+                    from daemon.launch_scanner import (  # noqa: PLC0415
+                        measure_store)
+                    measure_store.restore(state)
+                except Exception:
+                    logger.exception(
+                        "launch_scanner: pre-save measurement guard failed")
                 try:
                     save_daemon_state(store, self.name, state)
                 except Exception:
                     logger.exception(
                         "launch_scanner: write-through save failed")
+            # Miss-catch rebuild (2026-10-09): the milestone watch is too
+            # big for the blob write-through (6MB) but too important to
+            # lose between throttled saves — persist membership changes
+            # to the small watch_store JSON immediately. Same-cycle
+            # durability; the top-of-cycle restore() merges it back.
+            try:
+                from daemon.launch_scanner import watch_store  # noqa: PLC0415
+                if watch_store.membership(state) != _watch_before:
+                    watch_store.persist(state)
+            except Exception:
+                logger.exception("launch_scanner: watch persist failed")
 
     @staticmethod
     def _prune_seen(state: Dict[str, Any], degen, now: float) -> int:
@@ -600,6 +699,183 @@ class LaunchScanner(Daemon):
             return None
 
     @staticmethod
+    def _deployer_reputation_line(config, state: Dict[str, Any],
+                                  mint: Optional[str], chain: str,
+                                  c: Dict[str, Any]) -> Optional[str]:
+        """Phase 6: quiet deployer-reputation line for the card.
+
+        Measurement only — informational, never gates. Resolves via
+        ``cached_deployer`` (the earlier ``_deployer_card_line`` call
+        already warmed the 6h cache, so this is free on the card path).
+        """
+        try:
+            degen = config.degen
+            if not getattr(degen, "deployer_reputation_line_enabled",
+                           True):
+                return None
+            if not mint:
+                return None
+            deployer = deployers.cached_deployer(
+                state, mint, chain or "", c, degen)
+            return deployers.reputation_line(deployer, degen)
+        except Exception:
+            logger.warning("deployer reputation line failed for %s",
+                           mint, exc_info=True)
+            return None
+
+    def _safe_batch_card_lines(self, config, state: Dict[str, Any],
+                               mint: Optional[str], chain: str,
+                               c: Dict[str, Any]) -> Dict[str, str]:
+        """Safe batch (2026-10-09): measurement/display-only card lines.
+
+        Returns the subset of {"social_heat_line", "crowd_line",
+        "last_buyer_line"} that rendered. Every module is fail-soft;
+        nothing here gates, scores, filters, or trades. The anticrowd
+        card counter is bumped as pure observation.
+        """
+        lines: Dict[str, str] = {}
+        try:
+            degen = config.degen
+            if not mint:
+                return lines
+            mint_s = str(mint)
+            try:
+                sh = social_radar.card_line(degen, mint_s)
+                if sh:
+                    lines["social_heat_line"] = sh
+            except Exception:
+                logger.warning("safe-batch social line failed for %s",
+                               mint_s, exc_info=True)
+            # Crowd tier reuses the radar's 10-min cache — heat() here
+            # costs no extra HTTP beyond what the line above did.
+            boosted: Optional[bool] = None
+            try:
+                tier = social_radar.heat(degen, mint_s).get("tier")
+                boosted = {"high": True, "med": True,
+                           "low": False}.get(tier)
+            except Exception:
+                pass
+            try:
+                cl = anticrowd.card_line(degen, mint_s, boosted=boosted)
+                if cl:
+                    lines["crowd_line"] = cl
+            except Exception:
+                logger.warning("safe-batch crowd line failed for %s",
+                               mint_s, exc_info=True)
+            try:
+                anticrowd.note_card(mint_s)
+            except Exception:
+                pass
+            try:
+                tr = getattr(self, "_fp_tracker", None)
+                if tr is not None:
+                    lb = last_buyer.card_line(
+                        last_buyer.verdict(tr.observations(mint_s), degen))
+                    if lb:
+                        lines["last_buyer_line"] = lb
+            except Exception:
+                logger.warning("safe-batch last-buyer line failed for %s",
+                               mint_s, exc_info=True)
+        except Exception:
+            logger.exception("safe-batch card lines failed")
+        return lines
+
+    def _safe_batch2_card_lines(self, config, state: Dict[str, Any],
+                                mint: Optional[str], chain: str,
+                                c: Dict[str, Any]) -> Dict[str, str]:
+        """Safe batch 2 (2026-10-09): measurement/display-only card lines.
+
+        Returns the subset of {"second_wallet_line", "dust_line",
+        "mirage_line", "spoof_line", "copiers_line",
+        "narrative_cluster_line"} that rendered. Every module is
+        fail-soft; nothing here gates, scores, filters, or trades.
+        """
+        lines: Dict[str, str] = {}
+        try:
+            degen = config.degen
+            if not mint:
+                return lines
+            mint_s = str(mint)
+            tr = getattr(self, "_fp_tracker", None)
+            obs = tr.observations(mint_s) if tr is not None else []
+            # Second-wallet: deployer + top holders from the safety
+            # report already on the candidate (no new fetch here).
+            try:
+                wallets: List[str] = []
+                dep = c.get("deployer") or ""
+                if dep:
+                    wallets.append(str(dep))
+                for key in ("safety_report", "report"):
+                    rep = c.get(key) or {}
+                    th = rep.get("topHolders") or []
+                    for h in th:
+                        if isinstance(h, dict) and h.get("address"):
+                            wallets.append(str(h["address"]))
+                    if th:
+                        break
+                sw = second_wallet.card_line(degen, mint_s,
+                                             wallets or None)
+                if sw:
+                    lines["second_wallet_line"] = sw
+            except Exception:
+                logger.warning("safe-batch2 second-wallet failed for %s",
+                               mint_s, exc_info=True)
+            # Dust holders: same safety report.
+            try:
+                rep = None
+                for key in ("safety_report", "report"):
+                    if isinstance(c.get(key), dict):
+                        rep = c.get(key)
+                        break
+                dl = dust_holders.card_line(degen, rep)
+                if dl:
+                    lines["dust_line"] = dl
+            except Exception:
+                logger.warning("safe-batch2 dust failed for %s",
+                               mint_s, exc_info=True)
+            # Liquidity mirage + spoof walls: fingerprint series.
+            try:
+                ml = liquidity_mirage.card_line(degen, obs)
+                if ml:
+                    lines["mirage_line"] = ml
+            except Exception:
+                logger.warning("safe-batch2 mirage failed for %s",
+                               mint_s, exc_info=True)
+            try:
+                sl = spoof_walls.card_line(degen, obs)
+                if sl:
+                    lines["spoof_line"] = sl
+            except Exception:
+                logger.warning("safe-batch2 spoof failed for %s",
+                               mint_s, exc_info=True)
+            # Copy-the-copiers: buy series + tracked smart buys.
+            try:
+                smart_buys = 0
+                try:
+                    smart_buys = smartmoney.smart_buys_for(state, mint_s)
+                except Exception:
+                    pass
+                cl = copy_copiers.card_line(degen, mint_s, obs,
+                                            smart_buys)
+                if cl:
+                    lines["copiers_line"] = cl
+            except Exception:
+                logger.warning("safe-batch2 copiers failed for %s",
+                               mint_s, exc_info=True)
+            # Narrative cluster: symbol/name from the candidate.
+            try:
+                nl = narrative_cluster.card_line(
+                    degen, mint_s, c.get("symbol"), c.get("name"))
+                if nl:
+                    lines["narrative_cluster_line"] = nl
+            except Exception:
+                logger.warning("safe-batch2 narrative failed for %s",
+                               mint_s, exc_info=True)
+        except Exception:
+            logger.exception("safe-batch2 card lines failed")
+        return lines
+
+    @staticmethod
     def _log_scoreboard(store) -> None:
         try:
             db_path = str(getattr(store, "path", ""))
@@ -660,9 +936,109 @@ class LaunchScanner(Daemon):
             except Exception:
                 logger.exception("logstream consider failed for %s", mint)
 
+    # -- PumpPortal WebSocket discovery --------------------------------
+    def _ensure_pumpportal(self, config) -> None:
+        """Start the PumpPortal WS discovery thread once per daemon life.
+
+        Free streams only (new tokens + migrations). A failure here is
+        absorbed — the scanner's existing discovery keeps working.
+        """
+        if not getattr(config.degen, "pumpportal_enabled", True):
+            return
+        pp = getattr(self, "_pumpportal", None)
+        if pp is None:
+            degen = config.degen
+            pp = pumpportal.PumpPortalFeed(
+                ws_url=(getattr(degen, "pumpportal_ws_url", None)
+                        or pumpportal.PUMPPORTAL_WS_URL),
+                backoff_base_s=float(getattr(
+                    degen, "pumpportal_backoff_base_s", 10.0) or 10.0),
+                backoff_max_s=float(getattr(
+                    degen, "pumpportal_backoff_max_s", 600.0) or 600.0))
+            self._pumpportal = pp
+            pp.start()
+            logger.warning("pumpportal: discovery thread started")
+
+    def _drain_pumpportal(self, config, adapter,
+                          state: Dict[str, Any]) -> None:
+        """Feed PumpPortal detections into the normal candidate pipeline.
+
+        New tokens and migration events both enter ``_consider`` exactly
+        like every other source — same safety gates, same scoring. A
+        dead feed yields nothing and the existing sources are
+        untouched. Never raises.
+        """
+        pp = getattr(self, "_pumpportal", None)
+        if pp is None:
+            return
+        for c in pp.drain():
+            mint = c.get("mint")
+            if not mint:
+                continue
+            if c.get("source") == "pumpportal-migration":
+                # PumpSwap graduation coverage: annotate existing
+                # tracking so a coin that graduates keeps being
+                # tracked (price/milestones) after migration — and the
+                # venue is on the record. Never re-alerts: _consider
+                # skips already-seen/alerted mints on its own.
+                self._note_migration(state, mint, c.get("extra") or {})
+            try:
+                self._consider(config, adapter, state, c)
+            except Exception:
+                logger.exception("pumpportal consider failed for %s",
+                                 mint)
+
+    @staticmethod
+    def _note_migration(state: Dict[str, Any], mint: str,
+                        extra: Dict[str, Any]) -> None:
+        """Record a migration event on existing tracking (2b).
+
+        Modern pump.fun graduations land on PumpSwap (not Raydium), so
+        knowing the venue keeps post-graduation tracking honest. This
+        is annotation only — no card, no entry, no gate change.
+        """
+        try:
+            pool = (extra or {}).get("migration_pool")
+            entry = (state.get("seen") or {}).get(mint)
+            if isinstance(entry, dict):
+                entry.setdefault("extra", {})["migration"] = {
+                    "pool": pool,
+                    "market_id": (extra or {}).get("market_id"),
+                    "ts": time.time(),
+                }
+            rec = (milestones.tracked(state) or {}).get(mint)
+            if isinstance(rec, dict) and pool:
+                rec["migration_pool"] = pool
+        except Exception:
+            logger.exception("migration note failed for %s", mint)
+
+    def _cycle_over_budget(self) -> bool:
+        """True when the current scan cycle has exceeded its wall-clock
+        budget (set at the top of _scan). Loops check this and skip
+        remaining work for the cycle — candidates stay in state for the
+        next cycle, nothing is decided or dropped on a skipped pass."""
+        try:
+            return time.time() > float(self._cycle_deadline)
+        except (TypeError, ValueError, AttributeError):
+            return False
+
     # -- scanning -------------------------------------------------------
     def _scan(self, config, adapter, state: Dict[str, Any]) -> None:
         state["cycle"] = int(state.get("cycle", 0)) + 1
+        # Cycle wall-clock budget (2026-10-09): when the network degrades,
+        # individually timeout-bounded calls accumulate into multi-minute
+        # cycles (observed: a degraded-egress night stalled full cycles,
+        # delaying saves, re-scores and alerts). The deadline is checked
+        # in the candidate loops below — when it passes, remaining work
+        # is SKIPPED for this cycle (candidates stay in state for the
+        # next cycle). Nothing is decided, dropped, or alerted on a
+        # skipped pass. Generous default: normal cycles take seconds.
+        try:
+            _budget = float(getattr(config.degen, "scan_cycle_budget_s",
+                                    240.0) or 240.0)
+        except (TypeError, ValueError):
+            _budget = 240.0
+        self._cycle_deadline = time.time() + max(60.0, _budget)
         cands = sources.pumpfun_new() + sources.dexscreener_boosts()
         if state["cycle"] % 20 == 1:  # ~every 5 min at 15s cadence
             cands += sources.hyperliquid_listings()
@@ -687,7 +1063,12 @@ class LaunchScanner(Daemon):
             logger.warning("hyperliquid baseline seeded silently (%d "
                            "markets) — no alerts for the existing book",
                            len(known))
-        for c in cands:
+        for _ci, c in enumerate(cands):
+            if self._cycle_over_budget():
+                logger.warning("scan cycle over budget — deferring %d "
+                               "remaining candidates to next cycle",
+                               len(cands) - _ci)
+                break
             try:
                 self._consider(config, adapter, state, c)
             except Exception:
@@ -696,7 +1077,7 @@ class LaunchScanner(Daemon):
             # Sniper tier: emit staged tier-1 cards highest-rank-first
             # through the standing instant cap; cap-tripped cards join
             # the digest queue, never dropped.
-            self._flush_sniper_pending(config, state)
+            self._flush_sniper_pending(config, state, adapter=adapter)
         except Exception:
             logger.exception("sniper flush failed")
         try:
@@ -769,6 +1150,13 @@ class LaunchScanner(Daemon):
         except Exception:
             logger.exception("feedback scan failed")
         try:
+            # Safe batch: exit-copying daily pass (measurement only).
+            # Looks for smart-wallet exits on our recent closes; never
+            # copies, signals, or gates anything.
+            exit_copy.daily_pass(state, config.degen, time.time())
+        except Exception:
+            logger.exception("exit-copy daily pass failed")
+        try:
             # Smart-wallet auto-discovery (idea #2, user decision
             # 2026-10-01): once a day, mine early buyers of past 5x+
             # runners and store wallet proposals for review. Proposals
@@ -793,7 +1181,28 @@ class LaunchScanner(Daemon):
                     "first_seen_ts": float(r.get("card_ts") or 0),
                 })
             disc = wallet_discovery.run_discovery(
-                state, config.degen, runners, rpc=smartmoney._rpc)
+                state, config.degen, runners, rpc=smartmoney._rpc,
+                registry=smartmoney.load_registry() or {})
+            # Phase 6 deployer intel: funder clustering + blacklist
+            # PROPOSALS. Measurement only — nothing here gates, blocks,
+            # or auto-adds.
+            try:
+                dep_intel = deployers.daily_intel(
+                    state, config.degen, rpc=deployers._rpc)
+                new_bl = int(dep_intel.get("new_bl_proposals") or 0)
+                if new_bl:
+                    event_bus.publish({
+                        "event": "deployer.proposals",
+                        "count": new_bl,
+                        "clusters": dep_intel.get("clusters"),
+                        "clustered_deployers":
+                            dep_intel.get("clustered_deployers"),
+                        "note": ("New deployer-blacklist candidates "
+                                 "awaiting review — proposal only, "
+                                 "nothing auto-blocked."),
+                    })
+            except Exception:
+                logger.exception("deployer intel failed")
             if disc.get("proposals"):
                 event_bus.publish({
                     "event": "discovery.proposals",
@@ -854,6 +1263,16 @@ class LaunchScanner(Daemon):
                                        leevt)
         except Exception:
             logger.exception("slow-cooker poll failed")
+        try:
+            # Sniper re-score (miss-catch rebuild, 2026-10-09):
+            # quality-passed coins that scored ~0 at birth get a fair
+            # trial at +5/+15 min on live signals. Promotions flow
+            # through the normal tier-1 staging (4/hour cap); the
+            # safety floor is re-gated at fire time inside rescore.
+            from daemon.launch_scanner import rescore  # noqa: PLC0415
+            rescore.poll(self, config, state, time.time())
+        except Exception:
+            logger.exception("rescore poll failed")
         try:
             # Milestone tracking: follow every carded coin; celebrate the
             # runs from OUR card. Throttled inside milestones.poll.
@@ -1417,6 +1836,18 @@ class LaunchScanner(Daemon):
                         config, state, degen, c, entry, new_cand, mcap,
                         tier, reason, report, now)
                 else:
+                    # Stash a compact copy of the live safety verdict for
+                    # measurement-only lanes (breakout trigger) so they
+                    # can enforce the same floor without a second safety
+                    # HTTP call. Data only — gates unchanged.
+                    try:
+                        new_cand["instant_safety"] = {
+                            "score": float((report or {}).get("score") or 0),
+                            "passed": True,
+                            "ts": now,
+                        }
+                    except Exception:
+                        pass
                     res = self._sniper_rank(config, state, c, entry,
                                             new_cand)
                     if res["tier"] == "sniper":
@@ -1428,14 +1859,37 @@ class LaunchScanner(Daemon):
                                            new_cand, entry, mcap, tier,
                                            reason, report, res, now)
                     else:
+                        # Sub-threshold at birth: the sniper rank ran on
+                        # ~zero signals (no fingerprint, no smart buys,
+                        # no velocity yet) — 0.0 is guaranteed, not
+                        # informative. Register for re-score at +5/+15
+                        # min (rescore.py) instead of the digest queue:
+                        # same bar, fairer trial. The re-score routes to
+                        # tier-1 / digest / honest drop.
                         logger.warning(
                             "EARLY STANDARD (sniper %.1f < %.1f) %s %s "
-                            "tier=%s -> digest queue",
+                            "tier=%s -> rescore registry",
                             res["score"], res["threshold"],
                             c.get("symbol"), mint, tier)
-                        self._enqueue_early_digest(
-                            config, state, degen, c, new_cand, mcap,
-                            tier, reason, report, res, now)
+                        try:
+                            from daemon.launch_scanner import (  # noqa: PLC0415
+                                rescore)
+                            _registered = rescore.register(
+                                state, degen, now, mint,
+                                rescore._compact_payload(
+                                    c, new_cand, entry, mcap, tier,
+                                    reason, report))
+                        except Exception:
+                            logger.exception(
+                                "rescore register failed for %s", mint)
+                            _registered = False
+                        if not _registered:
+                            # Re-score disabled or registration refused —
+                            # the old digest path is the fallback. A
+                            # quality-passed coin is never silent.
+                            self._enqueue_early_digest(
+                                config, state, degen, c, new_cand, mcap,
+                                tier, reason, report, res, now)
 
 
     # -- instant-alert helpers ------------------------------------------
@@ -1567,6 +2021,20 @@ class LaunchScanner(Daemon):
         if dtrig:
             evt["deployer"] = dtrig["deployer"]
             evt["deployer_line"] = dtrig["deployer_line"]
+        # Phase 6: quiet deployer-reputation line (measurement only).
+        rep = self._deployer_reputation_line(
+            config, state, mint, c.get("chain") or "", c)
+        if rep:
+            evt["deployer_reputation_line"] = rep
+        # Safe batch (2026-10-09): measurement/display-only lines.
+        # Fail-soft; never gates, scores, or trades.
+        for _k, _v in self._safe_batch_card_lines(
+                config, state, mint, c.get("chain") or "", c).items():
+            evt[_k] = _v
+        # Safe batch 2 (2026-10-09): same contract.
+        for _k, _v in self._safe_batch2_card_lines(
+                config, state, mint, c.get("chain") or "", c).items():
+            evt[_k] = _v
         if extra:
             evt.update(extra)
         return evt, dtrig
@@ -1634,6 +2102,14 @@ class LaunchScanner(Daemon):
             "reason": reason,
             "safety_score": ((report or {}).get("score")),
             "deployer_line": (dtrig or {}).get("deployer_line"),
+            "deployer_reputation_line": self._deployer_reputation_line(
+                config, state, mint, c.get("chain") or "", c),
+            # Safe batch (2026-10-09): measurement/display-only lines.
+            **self._safe_batch_card_lines(
+                config, state, mint, c.get("chain") or "", c),
+            # Safe batch 2 (2026-10-09): same contract.
+            **self._safe_batch2_card_lines(
+                config, state, mint, c.get("chain") or "", c),
             "narratives": (new_cand.get("narratives") or ["other"]),
             "narrative_heat": (new_cand.get("narrative_heat") or 1.0),
             "sentiment": (new_cand.get("sentiment") or {}).get("verdict"),
@@ -1656,7 +2132,8 @@ class LaunchScanner(Daemon):
         logger.warning("EARLY DIGEST-QUEUED (quality-passed) %s %s "
                        "tier=%s", c.get("symbol"), mint, tier)
 
-    def _flush_sniper_pending(self, config, state: Dict[str, Any]) -> None:
+    def _flush_sniper_pending(self, config, state: Dict[str, Any],
+                              adapter: Any = None) -> None:
         """Emit staged tier-1 cards, highest rank first.
 
         Runs at the end of each scan cycle. Each staged card goes
@@ -1664,6 +2141,11 @@ class LaunchScanner(Daemon):
         cap trips, the card joins the SAME digest queue as ever — never
         dropped. Cap is consumed at publish time, so the counter counts
         cards actually sent.
+
+        ``adapter`` is threaded through for the scout engine: scouts
+        only fire after a card is actually published, so they compose
+        with (never bypass) the 4/hour instant cap. May be None in
+        tests — then no scouts fire.
         """
         pending = state.pop("sniper_pending", None) or []
         if not pending:
@@ -1710,6 +2192,18 @@ class LaunchScanner(Daemon):
                                evt.get("symbol"), mint,
                                float(p.get("score") or 0),
                                evt.get("tier"))
+                # Scout engine (Phase 3): a published early card means
+                # the coin passed _instant_verdict (known report, no
+                # hard fails, score >= 1/100). The scout is the tiny
+                # pre-confirmation entry on proof-passing coins.
+                if adapter is not None:
+                    try:
+                        self._maybe_scout(
+                            config, adapter, state, degen, evt,
+                            (p.get("digest_args") or {}).get("report"),
+                            now)
+                    except Exception:
+                        logger.exception("scout hook failed for %s", mint)
             else:
                 d = p.get("digest_args") or {}
                 logger.warning(
@@ -1721,6 +2215,87 @@ class LaunchScanner(Daemon):
                     d.get("mcap"), d.get("tier"), d.get("reason"),
                     d.get("report"), d.get("res"), now,
                     dtrig=p.get("dtrig"), extra=d.get("extra"))
+
+    def _maybe_scout(self, config, adapter, state: Dict[str, Any],
+                     degen, evt: Dict[str, Any],
+                     report: Optional[Dict[str, Any]],
+                     now: float) -> None:
+        """Scout engine hook (Phase 3, judgment mode).
+
+        Fires only after a ``launch.early`` card was actually published
+        (quality-passed: known safety report, no hard fails, score >=
+        1/100). On top of that bar the scout demands the
+        holder-concentration proof check not FAIL (unknown allowed at
+        scout size). A qualifying coin takes ONE tiny paper entry
+        (tag="scout") through the proven two-tier exit machinery.
+
+        Never raises. All caps/budget/cooldown logic lives in
+        ``scouts.qualify``; the kill switch is respected inside the
+        broker's ``submit_order`` (raises -> entry refused, logged).
+        """
+        mint = evt.get("mint")
+        symbol = evt.get("symbol") or ""
+        chain = (evt.get("chain") or "solana").lower()
+        if not mint or chain != "solana":
+            return
+        if not getattr(degen, "auto_enter", True):
+            return
+        # Idempotency: never stack a second scout on an open one — the
+        # per-coin cooldown covers the normal case, this covers restarts.
+        try:
+            for key, pos in (state.get("degen_positions") or {}).items():
+                if not isinstance(pos, dict):
+                    continue
+                if (str(pos.get("label") or "") == "scout"
+                        and str(pos.get("mint") or "") == str(mint)):
+                    logger.info("SCOUT SKIP %s %s: scout already open",
+                                symbol, mint)
+                    return
+        except Exception:
+            pass
+        ok, reason, proof_rec = scouts.qualify(
+            state, degen, str(mint), chain, report=report, now=now)
+        if not ok:
+            logger.info("SCOUT SKIP %s %s: %s", symbol, mint, reason)
+            return
+        if count_base_positions(state.get("degen_positions")) >= int(
+                getattr(degen, "max_positions", 5) or 5):
+            logger.warning("SCOUT HELD (max positions) %s %s",
+                           symbol, mint)
+            return
+        size = float(getattr(degen, "scout_size_sol", 0.01) or 0.01)
+        card = {
+            "event": "scout.entry",
+            "tier": "scout",
+            "confirmed": False,
+            "plan": self._trade_plan(degen),
+            "source": evt.get("source"),
+            "chain": chain,
+            "mint": mint,
+            "symbol": symbol,
+            "narratives": evt.get("narratives") or ["other"],
+            "narrative_heat": evt.get("narrative_heat") or 1.0,
+            "sentiment": evt.get("sentiment"),
+            "sniper": evt.get("sniper"),
+            "sniper_signals": evt.get("sniper_signals"),
+            "proof_snapshot": scouts.proof_snapshot(proof_rec),
+            "note": "scout %.3f SOL pre-confirmation (%s)" % (size, reason),
+        }
+        intel = {"sentiment": None,
+                 "safety": {"score": (report or {}).get("score"),
+                            "fails": (report or {}).get("fails") or []}}
+        entered = self._paper_enter(
+            config, adapter, state, card, degen, str(mint), symbol,
+            intel=intel, tag="scout", volume_sol=size)
+        if entered:
+            scouts.record_scout(state, str(mint), proof_rec, size, now=now)
+            logger.warning("SCOUT ENTERED %s %s %.3f SOL proof=%s",
+                           symbol, mint, size,
+                           scouts.proof_snapshot(proof_rec))
+        # A refused entry (kill switch, no quote, broker error) simply
+        # doesn't record — the next published early card retries after
+        # the per-coin cooldown only if one was recorded, so a refused
+        # scout does NOT burn the cooldown.
 
     @staticmethod
     def _instant_verdict(degen, c: Dict[str, Any]):
@@ -1848,6 +2423,11 @@ class LaunchScanner(Daemon):
                 "safety_score": d.get("safety_score"),
                 "unvetted": bool(d.get("unvetted")),
                 "deployer_line": d.get("deployer_line"),
+                "deployer_reputation_line":
+                    d.get("deployer_reputation_line"),
+                "social_heat_line": d.get("social_heat_line"),
+                "crowd_line": d.get("crowd_line"),
+                "last_buyer_line": d.get("last_buyer_line"),
                 "smart_money": d.get("smart_money"),
                 "fasttrack": d.get("fasttrack"),
                 "sniper_score": d.get("sniper_score"),
@@ -2189,6 +2769,76 @@ class LaunchScanner(Daemon):
             entry["holders"] = holders
         return entry.get("holders")
 
+    def _breakout_track(self, config, state: Dict[str, Any],
+                        cand: Dict[str, Any], now: float,
+                        fp_score: Optional[Dict[str, Any]] = None
+                        ) -> None:
+        """Quiet-coin breakout attention signal (data only).
+
+        Runs after the fingerprint observation each judge cycle. A coin
+        that sat quiet (low volume/buys for several polls) and suddenly
+        accelerates in volume AND holder count raises a ``degen.warning``
+        (door="breakout") through the EXISTING warn lane — the lane's
+        own per-coin cooldown and 4/hour global cap apply unchanged,
+        plus a breakout-specific per-coin cooldown. The card additionally
+        requires the same known-score floor as the warn lane
+        (``warn_min_score``); anything below/unknown is measurement-logged
+        only. NEVER opens a position; never touches entry logic. Never
+        raises.
+        """
+        degen = config.degen
+        if not getattr(degen, "breakout_enabled", True):
+            return
+        mint = cand.get("mint")
+        tracker = getattr(self, "_fp_tracker", None)
+        if not mint or tracker is None:
+            return
+        det = getattr(self, "_breakout_det", None)
+        if det is None or getattr(det, "cfg", None) is not degen:
+            det = breakouts.BreakoutDetector(degen)
+            self._breakout_det = det
+        trig = det.update(mint, tracker.observations(mint),
+                          symbol=cand.get("symbol") or "",
+                          chain=cand.get("chain") or "solana", now=now,
+                          fp_verdict=(fp_score or {}).get("verdict"))
+        if trig is None:
+            return
+        # Safety floor (same as the warn lane): a warning card needs a
+        # KNOWN score at/above warn_min_score. Below/unknown -> the
+        # trigger is still measured, but no card goes out.
+        try:
+            score = float((cand.get("instant_safety") or {}).get("score")
+                          or 0)
+        except (TypeError, ValueError):
+            score = 0.0
+        floor = float(getattr(degen, "warn_min_score", 1.0) or 1.0)
+        trig["safety_score"] = round(score, 1)
+        card_fired = False
+        suppressed: Optional[str] = None
+        if score > 0 and score >= floor:
+            if not det.cooldown_ok(state, mint, now):
+                suppressed = "breakout-cooldown"
+            elif earlywarn.maybe_warn(
+                    state, degen, "breakout",
+                    trig.get("symbol") or "", mint,
+                    trig.get("chain") or "solana",
+                    float(trig.get("mcap") or 0), score, [],
+                    trig.get("trigger") or "volume_breakout",
+                    {"tier": "breakout", "url": cand.get("url") or "",
+                     "name": cand.get("name") or ""}):
+                card_fired = True
+                det.stamp_cooldown(state, mint, now)
+            else:
+                suppressed = "warn-lane-cooldown-or-cap"
+        else:
+            suppressed = "below-safety-floor"
+        breakouts.log_trigger(state, degen, trig, card_fired=card_fired,
+                              suppressed=suppressed)
+        logger.warning("BREAKOUT %s %s vol x%.1f holders %s -> card=%s%s",
+                       trig.get("symbol"), mint, trig.get("vol_mult"),
+                       trig.get("holder_evidence"), card_fired,
+                       (" (%s)" % suppressed) if suppressed else "")
+
     # -- intel layer: sentiment + narratives + backtest recorder --------
     def _narr_heat_tracker(self):
         """Lazy narrative-heat tracker, loaded from disk once.
@@ -2478,6 +3128,10 @@ class LaunchScanner(Daemon):
             getattr(degen, "sentiment_per_cycle", 2))
         batch = self._batch_refresh(candidates, now)
         for key in list(candidates):
+            if self._cycle_over_budget():
+                logger.warning("scan cycle over budget in judge — "
+                               "deferring remaining candidates")
+                break
             cand = candidates[key]
             # Smart-money accelerant: candidates that tracked wallets
             # bought need fewer rising polls to confirm.
@@ -2502,6 +3156,11 @@ class LaunchScanner(Daemon):
             except Exception:
                 logger.exception("fingerprint track failed for %s", key)
                 fp_sc = None
+            try:
+                self._breakout_track(config, state, cand, now,
+                                     fp_score=fp_sc)
+            except Exception:
+                logger.exception("breakout track failed for %s", key)
             try:
                 self._sentiment_track(config, state, cand, now)
             except Exception:
@@ -2725,6 +3384,22 @@ class LaunchScanner(Daemon):
             # Sub-second program-log detection: market cap is unknown at this
             # point, so the instant alert is the whole point. Confirmation
             # still needs real pair data from the judge.
+            return "logstream"
+        if src == "pumpportal-new":
+            # PumpPortal WebSocket new-token stream (free): same
+            # sub-second detection shape as the program log — the WS
+            # carries no USD market cap, so the instant verdict is the
+            # whole point; the judge confirms from DexScreener pair
+            # stats. Nothing bypasses the safety gates or the 1/100 bar.
+            return "logstream"
+        if src == "pumpportal-migration":
+            # PumpPortal WebSocket migration stream (free): the coin
+            # graduated the pump.fun bonding curve and now trades on a
+            # real venue — modern graduations land on PumpSwap, not
+            # Raydium. Enters like any other sub-second detection: the
+            # judge prices it from DexScreener stats of the new pool.
+            # Already-seen/alerted coins just get their migration
+            # annotated (_drain_pumpportal), never re-alerted.
             return "logstream"
         if src == "gecko-usdc-pool":
             # USDC-quoted DEX launches (Raydium/Meteora/Orca on Solana,
@@ -2991,6 +3666,12 @@ class LaunchScanner(Daemon):
             if not _testing():
                 proof.measure(state, degen, mint or "", chain,
                               now=time.time())
+                # Phase 1a: durable write-through of the measurement
+                # ledgers (throttled to ~60s inside measure_store), so a
+                # restart can never wipe more than minutes of records.
+                from daemon.launch_scanner import (  # noqa: PLC0415
+                    measure_store)
+                measure_store.maybe_persist(state)
         except Exception:
             logger.exception("proof measure failed for %s", mint)
         # Footprint signals (user decision 2026-10-02): measure holder
@@ -3007,6 +3688,10 @@ class LaunchScanner(Daemon):
                     state,
                     getattr(_tr, "_series", {}) if _tr else {},
                     degen, mint or "", now=time.time())
+                # Phase 1a: durable write-through (see proof site above).
+                from daemon.launch_scanner import (  # noqa: PLC0415
+                    measure_store)
+                measure_store.maybe_persist(state)
         except Exception:
             logger.exception("footprints measure failed for %s", mint)
 
@@ -3048,6 +3733,30 @@ class LaunchScanner(Daemon):
         event_bus.publish(card)
         logger.warning("LAUNCH [%s] %s %s mcap=$%.0f",
                        tier, symbol, mint, card["usd_market_cap"])
+        # Intraday proof-gated Top 3 (Phase 4, user decision 2026-10-09):
+        # event-driven single-coin pick card the moment a confirmed
+        # runner passes all gates. Placed AFTER the confirmed card it
+        # derives from. ~5/day max, per-coin 6h cooldown, zero forced
+        # picks. Alert-only — never opens positions.
+        try:
+            from daemon.launch_scanner import intraday_top3  # noqa: PLC0415
+            fp = (state.get("fingerprints") or {}).get(mint or "") or {}
+            intraday_top3.maybe_pick(
+                lambda: self._early_allowed(degen, state, time.time()),
+                config, state, {
+                    "mint": mint or "", "symbol": symbol,
+                    "chain": chain,
+                    "sniper": float(sres.get("score") or 0),
+                    "winner": float(wscore or 0),
+                    "holder": float(hscore or 0),
+                    "smart_buys": int(c.get("smart_buys") or 0),
+                    "fp": str(fp.get("verdict") or ""),
+                    "mcap": card["usd_market_cap"],
+                    "report": c.get("safety"),
+                    "unvetted": card.get("unvetted"),
+                }, now=time.time())
+        except Exception:
+            logger.exception("intraday_top3 pick failed for %s", mint)
         # Sustained-velocity tier (idea #4, user decision 2026-10-01):
         # seed the delayed re-check. The first alert above is unchanged;
         # sustained_delay_min later a still-running coin earns ONE louder
@@ -3197,6 +3906,10 @@ class LaunchScanner(Daemon):
             # (which signals actually predicted runners). None for
             # lanes that never ran the sniper ranker.
             "entry_signals": card.get("sniper_signals"),
+            # Proof-check snapshot at entry (scout lane sets this; None
+            # elsewhere) — lets the verdict join entries with the
+            # checks that qualified them.
+            "proof_snapshot": card.get("proof_snapshot"),
             "safety_score": saf.get("score"),
             "safety_fails": saf.get("fails") or [],
             "deployer": deployer,
@@ -3206,7 +3919,8 @@ class LaunchScanner(Daemon):
                      card: Dict[str, Any], degen, mint: str,
                      symbol: str,
                      intel: Optional[Dict[str, Any]] = None,
-                     wave: int = 1, tag: Optional[str] = None) -> bool:
+                     wave: int = 1, tag: Optional[str] = None,
+                     volume_sol: Optional[float] = None) -> bool:
         """Paper-enter one confirmed runner.
 
         ``intel`` (full sentiment dict + raw safety dict) is stashed on
@@ -3254,6 +3968,29 @@ class LaunchScanner(Daemon):
         tp = entry_price * (1 + float(degen.take_profit_pct) / 100.0)
         w = max(1, int(wave or 1))
         tag = tag or ("launch" if w == 1 else "second_wave")
+        # Graduation filter (Phase 5, user decision 2026-10-09): full-size
+        # paper entries open ONLY on graduated coins. Scouts bypass at
+        # tiny size; a scouted coin that later chart-confirms re-enters
+        # here with a non-scout tag, so the scale-up path is filtered
+        # exactly like any other full-size entry. Unknown graduation
+        # fails CLOSED (not proven graduated = no full-size entry); a
+        # filter-code exception fails OPEN with a loud log so a bug can
+        # never silently halt entries.
+        try:
+            from daemon.launch_scanner import graduation  # noqa: PLC0415
+            g_ok, g_why, g_state = graduation.check(
+                state, degen, mint, card, tag,
+                _live_dex=None if _testing() else "sentinel")
+            if not g_ok:
+                card["note"] = ("graduation filter held: %s — alert only"
+                                % g_why)
+                logger.warning("GRADUATION HELD %s %s (%s)",
+                               symbol, mint, g_why)
+                graduation.record_block(mint, symbol, tag, g_state, g_why)
+                return False
+        except Exception:
+            logger.exception("graduation filter error for %s; allowing entry",
+                             mint)
         comment = {"launch": "degen-launch",
                    "second_wave": "degen-second-wave"}.get(
             tag, "degen-" + str(tag).replace("_", "-"))
@@ -3263,7 +4000,10 @@ class LaunchScanner(Daemon):
         # tier_b_max_hold_hours with the same stop and trail. With
         # two_tier_enabled=false this is exactly one full-size leg.
         two_tier = bool(getattr(degen, "two_tier_enabled", True))
-        full_vol = float(degen.entry_sol)
+        # Scouts (Phase 3) pass an explicit tiny size; everyone else
+        # uses the standard entry size. The override flows into both
+        # legs untouched — exits stay the proven two-tier machinery.
+        full_vol = float(volume_sol) if volume_sol else float(degen.entry_sol)
         leg_vol = full_vol / 2.0 if two_tier else full_vol
         req = OrderRequest(
             symbol=symbol, direction="BUY",
@@ -3440,14 +4180,12 @@ class LaunchScanner(Daemon):
 
         degen = config.degen
         positions = state.get("degen_positions") or {}
-        if not positions:
-            return
         price_fn = getattr(adapter, "_price_sol_quiet", None)
         now = time.time()
-        # Price pre-pass: a position with no quote is only a dead pool
-        # (as opposed to a market-data outage) when other coins priced
-        # fine in this same cycle — that distinction gates the dead-pool
-        # time stop below.
+        # Price pre-pass: quotes for the exit checks below. A position
+        # with no quote is only a dead pool (as opposed to a market-data
+        # outage) when the feed is otherwise healthy — that distinction
+        # gates the pool-gone time stop below.
         prices: Dict[str, Any] = {}
         for mint in list(positions):
             pos = positions[mint]
@@ -3457,6 +4195,18 @@ class LaunchScanner(Daemon):
             except Exception:
                 prices[mint] = None
         market_alive = any(p and p > 0 for p in prices.values())
+        # Feed health (2026-10-09, phase 1b): market_alive alone cannot
+        # tell "all my tracked pools are dead" from "the feed is down" —
+        # either way no tracked position prices. SOL is always registered
+        # on a fresh adapter, so its quote is an independent feed check.
+        # Feed down => outage => never mass-close positions at ~0.
+        feed_healthy = market_alive
+        if not feed_healthy and price_fn is not None:
+            try:
+                sol_px = price_fn("SOL")
+            except Exception:
+                sol_px = None
+            feed_healthy = bool(sol_px and sol_px > 0)
         for mint in list(positions):
             pos = positions[mint]
             symbol = pos.get("symbol", "")
@@ -3468,24 +4218,39 @@ class LaunchScanner(Daemon):
             age_h = (now - float(pos.get("entry_ts", now))) / 3600.0
             max_hold_h = float(
                 pos.get("max_hold_hours") or float(degen.max_hold_hours))
-            dead_pool_close = False
-            if not price or price <= 0:
-                # Dead pool: the quote is gone. When the feed itself is
-                # healthy (other coins priced this cycle) the pool is
-                # specifically dead — honor the time stop at ~0 instead
-                # of skipping the position forever.
-                if market_alive and age_h >= max_hold_h:
-                    dead_pool_close = True
+            # TIME EXITS FIRST (2026-10-09, phase 1b): a position past
+            # its time stop closes even when its own quote is gone — the
+            # price pre-pass can no longer gate the time stop. No usable
+            # quote while the feed is otherwise healthy means the pool
+            # is specifically dead: honor the time stop at ~0
+            # ("pool_gone"). On a feed outage the position waits — an
+            # outage must never mass-close the book at ~0.
+            time_exit_due = age_h >= max_hold_h
+            pool_gone_close = False
+            if time_exit_due and (not price or price <= 0):
+                if feed_healthy:
+                    pool_gone_close = True
                 else:
                     continue
+            elif not price or price <= 0:
+                # Dead pool but the time stop isn't due yet: keep
+                # waiting for it (unchanged behavior).
+                continue
             entry_px = float(pos.get("entry_price_sol") or 0)
             peak = float(pos.get("peak_price_sol") or entry_px or 0)
             if price and price > peak:
                 peak = price
                 pos["peak_price_sol"] = peak
+            # Safe batch: exit-liquidity clock observes the open
+            # position's price for time-to-peak (pure observation —
+            # this line cannot change any exit decision).
+            try:
+                exit_liquidity_clock.note_price(real_mint, price, now)
+            except Exception:
+                pass
             reason = None
-            if dead_pool_close:
-                reason = "dead_pool"
+            if pool_gone_close:
+                reason = "pool_gone"
             elif price <= float(pos.get("sl", 0)):
                 reason = "stop_loss"
             elif pos.get("tp") is not None and price >= float(pos["tp"]):
@@ -3511,10 +4276,10 @@ class LaunchScanner(Daemon):
             ticket = pos.get("ticket")
             try:
                 with execution_scope():
-                    if dead_pool_close:
+                    if pool_gone_close:
                         # No pool to sell into — confirmed worthless.
                         close_px = adapter.close_position_at(
-                            ticket, 0.0, reason="dead_pool")
+                            ticket, 0.0, reason="pool_gone")
                     else:
                         close_px = adapter.close_position(ticket)
             except Exception as exc:
@@ -3555,12 +4320,31 @@ class LaunchScanner(Daemon):
             self._backtest_record_paper_close(
                 config, state, real_mint, symbol, pos, entry_px, close_px,
                 reason, pnl, time.time())
+            # Safe batch (2026-10-09): exit-liquidity clock + exit-copy
+            # observations. Measurement only — these calls cannot
+            # change the close that just happened.
+            try:
+                exit_liquidity_clock.record_close(
+                    degen, real_mint, float(pos.get("entry_ts") or now),
+                    entry_px, time.time(), close_px, peak, reason, pnl,
+                    pos.get("label") or "")
+            except Exception:
+                logger.warning("exit-clock record failed", exc_info=True)
+            try:
+                exit_copy.record_close(
+                    degen, real_mint, float(pos.get("entry_ts") or now),
+                    time.time(),
+                    close_px / entry_px if entry_px > 0 else 0.0,
+                    reason, pnl)
+            except Exception:
+                logger.warning("exit-copy record failed", exc_info=True)
             event_bus.publish({
                 "event": "position.closed",
                 "ticket": ticket,
                 "symbol": symbol,
                 "reason": "degen_%s" % reason,
                 "degen_tier": pos.get("tier") or "?",
+                "label": pos.get("label") or "",
                 "leg": pos.get("leg") or "A",
                 "close_price": close_px,
                 "profit": round(pnl, 6),
@@ -3568,6 +4352,146 @@ class LaunchScanner(Daemon):
             })
             logger.warning("DEGEN CLOSE %s #%s %s: %+.6f SOL",
                            symbol, ticket, reason, pnl)
+
+        # Orphan reconciliation (2026-10-09, phase 1b): broker-held paper
+        # tickets the scanner no longer tracks could never close — the
+        # loop above only iterates tracked positions. A stuck ticket
+        # flatters the reported win rate because it never enters close
+        # statistics. Runs even when degen_positions is empty.
+        try:
+            self._reconcile_orphans(config, adapter, state, feed_healthy,
+                                    now)
+        except Exception:
+            logger.exception("launch_scanner: orphan reconciliation failed")
+
+    def _reconcile_orphans(self, config, adapter, state: Dict[str, Any],
+                           feed_healthy: bool, now: float) -> int:
+        """Close broker-held paper tickets the scanner no longer tracks.
+
+        Orphan tickets (present in the broker's paper book, absent from
+        every ``degen_positions`` entry) could never close: the exit loop
+        only iterates tracked positions, so the broker ticket survived
+        in paper_state.json forever.
+
+        Conservative by construction:
+          - a ticket referenced by ANY degen_positions entry — including
+            wave-suffixed keys like ``second_wave:<mint>`` — is never
+            touched;
+          - an orphan closes only when it is past its time stop (using
+            the longest configured hold, since the orphan's tier is
+            unknown) or when its pool is gone while the feed is healthy;
+          - a feed outage never closes anything (no mass-close at ~0).
+
+        Paper-only (adapter.close_position_at at 0.0 for pool-gone,
+        market close for a past-hold orphan with a live quote). Never
+        raises. Returns the number of tickets closed.
+        """
+        from datetime import timezone  # noqa: PLC0415 (lazy: stdlib)
+        from agent import events as event_bus  # noqa: PLC0415
+        from core.execution.broker_guard import execution_scope  # noqa: PLC0415
+
+        degen = config.degen
+        tracked = set()
+        for _key, pos in (state.get("degen_positions") or {}).items():
+            try:
+                if isinstance(pos, dict) and pos.get("ticket") is not None:
+                    tracked.add(int(pos["ticket"]))
+            except (TypeError, ValueError):
+                continue
+        list_open = getattr(adapter, "positions", None)
+        if not callable(list_open):
+            return 0
+        try:
+            broker_positions = list_open() or []
+        except Exception:
+            logger.warning("orphan reconcile: broker positions() failed",
+                           exc_info=True)
+            return 0
+        price_fn = getattr(adapter, "_price_sol_quiet", None)
+        try:
+            max_hold_h = max(
+                float(getattr(degen, "max_hold_hours", 4.0) or 4.0),
+                float(getattr(degen, "tier_b_max_hold_hours", 24.0)
+                      or 24.0),
+            )
+        except (TypeError, ValueError):
+            max_hold_h = 24.0
+        closed = 0
+        for bp in broker_positions:
+            try:
+                ticket = int(getattr(bp, "ticket", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if not ticket or ticket in tracked:
+                continue
+            symbol = str(getattr(bp, "symbol", "") or "")
+            try:
+                t_open = getattr(bp, "time_open", None)
+                if t_open is not None and t_open.tzinfo is None:
+                    t_open = t_open.replace(tzinfo=timezone.utc)
+                age_h = ((now - t_open.timestamp()) / 3600.0
+                         if t_open is not None else 0.0)
+            except Exception:
+                age_h = 0.0
+            past_hold = age_h >= max_hold_h
+            try:
+                px = price_fn(symbol) if price_fn and symbol else None
+            except Exception:
+                px = None
+            no_quote = not px or px <= 0
+            if no_quote and not feed_healthy:
+                # Feed outage: wait, never mass-close.
+                continue
+            if no_quote and age_h >= _ORPHAN_POOL_GONE_MIN_AGE_H:
+                # Pool gone while the feed is healthy — worthless. The
+                # minimum-age grace protects a just-opened orphan whose
+                # pair simply isn't indexed yet.
+                reason = "pool_gone"
+            elif past_hold:
+                reason = "max_hold"
+            else:
+                # Healthy quote and the (longest) hold isn't due, or a
+                # quoteless orphan still inside its grace period: leave
+                # it alone.
+                continue
+            try:
+                with execution_scope():
+                    if reason == "pool_gone":
+                        close_px = adapter.close_position_at(
+                            ticket, 0.0, reason="pool_gone")
+                    else:
+                        close_px = adapter.close_position(ticket)
+            except Exception as exc:
+                logger.warning("orphan close failed ticket %s: %s",
+                               ticket, exc)
+                continue
+            entry_px = float(getattr(bp, "price_open", 0) or 0) or close_px
+            vol = float(getattr(bp, "volume", 0) or 0)
+            pnl = (vol * (close_px / entry_px - 1)
+                   if entry_px > 0 else 0.0)
+            closed += 1
+            logger.warning("DEGEN ORPHAN CLOSE %s #%s %s: %+.6f SOL",
+                           symbol, ticket, reason, pnl)
+            event_bus.publish({
+                "event": "position.closed",
+                "ticket": ticket,
+                "symbol": symbol,
+                "reason": "degen_%s" % reason,
+                "degen_tier": "?",
+                "leg": "?",
+                "close_price": close_px,
+                "profit": round(pnl, 6),
+                "exit_version": EXIT_POLICY_VERSION,
+                "orphan": True,
+            })
+            try:
+                self._backtest_record_paper_close(
+                    config, state, "", symbol,
+                    {"peak_price_sol": entry_px}, entry_px, close_px,
+                    reason, pnl, now)
+            except Exception:
+                logger.warning("orphan backtest record failed", exc_info=True)
+        return closed
 
 
 def state_hl(state: Dict[str, Any]):

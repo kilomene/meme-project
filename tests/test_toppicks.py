@@ -213,7 +213,7 @@ class TestRenderer(unittest.TestCase):
              "note": "Paper-tracked."}
         bus.validate_event(dict(e))
         text = alerts._top_picks(e)
-        self.assertIn("🎯 TOP 2 PICKS", text)
+        self.assertIn("🎯 PICK", text)
         self.assertIn("CA1", text)
         self.assertIn("CA2", text)
         self.assertIn("1/5 hit 2x+", text)
@@ -225,7 +225,7 @@ class TestRenderer(unittest.TestCase):
         e = {"event": "launch.top_picks", "date": "2026-10-01",
              "count": 0, "picks": []}
         text = alerts._top_picks(e)
-        self.assertIn("TOP 0 PICKS", text)
+        self.assertIn("🎯 PICK", text)
 
 
 class TestConfigKnobs(unittest.TestCase):

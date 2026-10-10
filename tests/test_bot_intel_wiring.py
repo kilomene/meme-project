@@ -424,7 +424,9 @@ class IntelEndToEndTest(unittest.TestCase):
         state = {"degen_positions": {}}
         card = {"tier": "pump", "source": "pumpfun",
                 "narratives": ["dog"], "narrative_heat": 1.3,
-                "sentiment": "WARM"}
+                "sentiment": "WARM",
+                # Graduation evidence for the Phase 5 filter.
+                "extra": {"complete": True}}
         with patch.object(bg, "execution_scope", _scope), \
              patch.object(broker_mod, "OrderRequest",
                           lambda **kw: SimpleNamespace(**kw)), \

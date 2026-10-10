@@ -554,7 +554,7 @@ class SchemaAndCardTest(unittest.TestCase):
              "url": "https://www.geckoterminal.com/solana/pools/pool1"}
         text = alerts.format_alert(e)
         self.assertIsNotNone(text)
-        self.assertIn("MOMENTUM RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("FWOG", text)
         self.assertIn("MINT1", text)
         self.assertIn("80/100", text)  # score line never omitted
@@ -574,14 +574,14 @@ class SchemaAndCardTest(unittest.TestCase):
         e = {"event": "momentum.alert", "symbol": "FWOG", "lane": "lowcap",
              "safety_score": 80}
         text = alerts.format_alert(e)
-        self.assertIn("LOWCAP MOMENTUM", text)
-        self.assertNotIn("MOMENTUM RUNNER", text)
+        self.assertIn("lowcap momentum", text)
+        self.assertNotIn("🎯 PICK", text)
 
     def test_established_card_title_unchanged(self):
         e = {"event": "momentum.alert", "symbol": "FWOG",
              "safety_score": 80}
         text = alerts.format_alert(e)
-        self.assertIn("MOMENTUM RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         self.assertNotIn("LOWCAP", text)
 
     def test_copy_ca_markup(self):

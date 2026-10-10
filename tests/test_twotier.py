@@ -44,8 +44,10 @@ class _Adapter:
 
 def _enter(sc, d, state=None, price=0.001):
     state = state if state is not None else {"degen_positions": {}}
+    # Graduation evidence so the Phase 5 filter lets the entry through —
+    # these tests are about the two-tier leg split, not graduation.
     card = {"entry": None, "note": "", "tier": "early",
-            "source": "pumpfun"}
+            "source": "pumpfun", "extra": {"complete": True}}
     ad = _Adapter(price=price)
     ok = sc._paper_enter(None, ad, state, card, d, "MINT1", "TKN")
     return ok, state, card, ad
@@ -107,7 +109,9 @@ class TwoTierEntryTest(unittest.TestCase):
         sc = self.sc
         state = {"degen_positions": {}}
         card = {"entry": None, "note": "", "tier": "early",
-                "source": "pumpfun"}
+                "source": "pumpfun",
+                # Graduation evidence for the Phase 5 filter.
+                "extra": {"complete": True}}
         ad = _Adapter(price=0.001)
         real_submit = ad.submit_order
         calls = []

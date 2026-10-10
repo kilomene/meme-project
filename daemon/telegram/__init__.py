@@ -37,6 +37,7 @@ from agent.events import bus as event_bus
 from .alerts import format_alert, format_alert_markup
 from . import blink as _blink
 from . import filters as _filters
+from . import thesis_watch as _thesis_watch
 from .client import TelegramClient, TelegramError, redact
 from .commands import HandlerContext, handle_callback, handle_message
 from .security import SecurityContext
@@ -206,6 +207,14 @@ class TelegramDaemon(Daemon):
         except Exception:
             logger.exception("blink maybe_poll crashed")
 
+        # 4. lifecycle cards: thesis-break watcher -------------------------
+        # Re-prices watched 🎯 PICKs and fires thesis-break / plan-level
+        # alerts on confirmation. Display-only; own try/except.
+        try:
+            _thesis_watch.maybe_check(state, ctx.publish)
+        except Exception:
+            logger.exception("thesis_watch maybe_check crashed")
+
         save_daemon_state(store, self.name, state)
 
     # -- update routing --------------------------------------------------
@@ -327,6 +336,14 @@ class TelegramDaemon(Daemon):
                                     (result or {}).get("message_id"), send_text)
                 except Exception:
                     logger.exception("blink register crashed")
+            # Lifecycle cards (2026-10-09): track freshly sent 🎯 PICKs
+            # for thesis-break watching. Registration happens only
+            # AFTER a successful send — no card, no watcher.
+            if event.get("event") == "launch.intraday_top3":
+                try:
+                    _thesis_watch.register_pick(state, event)
+                except Exception:
+                    logger.exception("thesis_watch register crashed")
             advanced = max(advanced, ts)
         # Quiet-hours flush: one digest card when quiet ends. Runs even
         # when the loop above broke on a failed send — the queue is

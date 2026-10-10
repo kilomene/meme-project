@@ -175,7 +175,7 @@ class RenderReviewTests(unittest.TestCase):
                            "mood": "hot", "detail": "x"}],
              "note": "The bot proposes, you decide."}
         text = tg_alerts._tuning_weekly_review(e)
-        self.assertIn("WEEKLY LEARNER REVIEW", text)
+        self.assertIn("📰 DIGEST", text)
         self.assertIn("stop_loss_pct", text)
         self.assertIn("SL-1", text)
         self.assertIn("grade: pending", text)

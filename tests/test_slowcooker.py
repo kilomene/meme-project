@@ -107,8 +107,13 @@ def _handle(state, degen, payload, safety_ok=True, early_allowed=True,
     state["degen_positions"] = {}
     ad = _adapter()
     published = []
+    # Graduation filter bypassed: these tests are about the slow-cooker
+    # lane, not graduation (covered in test_graduation.py).
+    _allow = (True, "test-bypass", True)
     with unittest.mock.patch("agent.events.publish",
-                             side_effect=published.append):
+                             side_effect=published.append), \
+         unittest.mock.patch("daemon.launch_scanner.graduation.check",
+                             return_value=_allow):
         ok = slowcooker.handle_late(sc, cfg, ad, state, payload)
     return ok, published, ad
 
@@ -447,7 +452,7 @@ class CardTests(unittest.TestCase):
 
     def test_card_renders(self):
         text = tg_alerts._launch_late_runner(self._card())
-        self.assertIn("🐢 LATE RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("2.0h after first card", text)
         self.assertIn("+150%", text)
         self.assertIn("2.5x of card mcap", text)
@@ -462,7 +467,7 @@ class CardTests(unittest.TestCase):
         card = self._card()
         event_bus.validate_event(dict(card))
         text = tg_alerts.format_alert(card)
-        self.assertIn("🐢 LATE RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         # one-tap Copy CA button, like the other runner cards
         markup = tg_alerts.format_alert_markup(card)
         self.assertIn("MINTL", str(markup))

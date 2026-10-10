@@ -25,34 +25,68 @@ import time
 _BASE_BACKOFF_S = 60.0
 _MAX_BACKOFF_S = 600.0
 
-_cooldown_until = 0.0
-_backoff_s = _BASE_BACKOFF_S
+
+class RateGuard:
+    """One rate-limit bucket: one guard per API key.
+
+    The original module-level functions all shared a single bucket
+    because ``smartmoney`` and ``deployers`` used one key. A second
+    (discovery) key gets its own guard so research traffic never
+    contends with the live signals' budget.
+    """
+
+    def __init__(self) -> None:
+        self._cooldown_until = 0.0
+        self._backoff_s = _BASE_BACKOFF_S
+
+    def cooldown_remaining(self, now: float | None = None) -> float:
+        """Seconds left on this guard's cooldown, 0 when clear."""
+        t = time.time() if now is None else now
+        return max(0.0, self._cooldown_until - t)
+
+    def report_ratelimited(self, now: float | None = None) -> float:
+        """Engage/extend the cooldown. Returns the seconds set."""
+        t = time.time() if now is None else now
+        self._cooldown_until = t + self._backoff_s
+        set_for = self._backoff_s
+        self._backoff_s = min(_MAX_BACKOFF_S, self._backoff_s * 2.0)
+        return set_for
+
+    def report_success(self) -> None:
+        """A call got through — reset the backoff ladder."""
+        self._backoff_s = _BASE_BACKOFF_S
+
+    def reset(self) -> None:
+        """Clear cooldown and backoff state."""
+        self._cooldown_until = 0.0
+        self._backoff_s = _BASE_BACKOFF_S
+
+
+# The original shared bucket: smartmoney + deployers on the main key.
+# Kept as module-level functions for backward compatibility.
+_SHARED = RateGuard()
 
 
 def cooldown_remaining(now: Optional[float] = None) -> float:
     """Seconds left on the shared cooldown, 0 when clear."""
-    t = time.time() if now is None else now
-    return max(0.0, _cooldown_until - t)
+    return _SHARED.cooldown_remaining(now)
 
 
 def report_ratelimited(now: Optional[float] = None) -> float:
     """Engage/extend the cooldown. Returns the cooldown seconds set."""
-    global _cooldown_until, _backoff_s
-    t = time.time() if now is None else now
-    _cooldown_until = t + _backoff_s
-    set_for = _backoff_s
-    _backoff_s = min(_MAX_BACKOFF_S, _backoff_s * 2.0)
-    return set_for
+    return _SHARED.report_ratelimited(now)
 
 
 def report_success() -> None:
     """A call got through — reset the backoff ladder."""
-    global _backoff_s
-    _backoff_s = _BASE_BACKOFF_S
+    _SHARED.report_success()
 
 
 def reset_for_tests() -> None:
     """Test hook: clear cooldown and backoff state."""
-    global _cooldown_until, _backoff_s
-    _cooldown_until = 0.0
-    _backoff_s = _BASE_BACKOFF_S
+    _SHARED.reset()
+
+
+def new_guard() -> RateGuard:
+    """A fresh, independent rate-limit bucket (e.g. a second API key)."""
+    return RateGuard()

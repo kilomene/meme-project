@@ -295,6 +295,9 @@ class CooldownTests(unittest.TestCase):
 
     def test_cooldown_independent_of_main_lanes(self):
         state, degen = {}, _degen()
+        # The position book must exist for the entry path to run (without
+        # it _paper_enter raises KeyError and the test passes vacuously).
+        state["degen_positions"] = {}
         t0 = time.time()
         _track(state, degen, peak=8.0)
         _poll(state, degen, 470000.0, t0)
@@ -308,7 +311,13 @@ class CooldownTests(unittest.TestCase):
         sc = _scanner_with(safety_ok=True)
         cfg = SimpleNamespace(degen=degen)
         before = set(state.keys())
-        with unittest.mock.patch("agent.events.publish"):
+        # Graduation filter bypassed: this test is about cooldown-lane
+        # independence, not graduation (covered in test_graduation.py).
+        _allow = (True, "test-bypass", True)
+        with unittest.mock.patch("agent.events.publish"), \
+             unittest.mock.patch(
+                 "daemon.launch_scanner.graduation.check",
+                 return_value=_allow):
             secondwave.handle_wave(sc, cfg, _adapter(), state, fired)
         # only the second-wave lane and the position book changed;
         # nothing the main duplicate-card / spam-guard lanes use.
@@ -318,7 +327,7 @@ class CooldownTests(unittest.TestCase):
         new_keys = set(state.keys()) - before
         self.assertLessEqual(new_keys,
                              {"second_wave", "second_wave_stats",
-                              "degen_positions"})
+                              "degen_positions", "wavefront"})
 
     def test_cooldown_not_burned_on_safety_hold(self):
         state, degen = {}, _degen()
@@ -380,8 +389,14 @@ class SafetyTests(unittest.TestCase):
         state["degen_positions"] = {}
         ad = _adapter()
         published = []
+        # Graduation filter bypassed: this test is about the safety
+        # re-check and card shape, not graduation (test_graduation.py).
+        _allow = (True, "test-bypass", True)
         with unittest.mock.patch("agent.events.publish",
-                                        side_effect=published.append):
+                                        side_effect=published.append), \
+             unittest.mock.patch(
+                 "daemon.launch_scanner.graduation.check",
+                 return_value=_allow):
             ok = secondwave.handle_wave(sc, cfg, ad, state, fired)
         self.assertTrue(ok)
         self.assertEqual(len(published), 1)
@@ -434,7 +449,9 @@ class PaperEnterWaveTests(unittest.TestCase):
         d = _degen()
         state = {"degen_positions": {}}
         ad = _adapter()
-        card = {"entry": None, "note": ""}
+        # Graduation evidence for the Phase 5 filter (this test is about
+        # wave labeling, not graduation).
+        card = {"entry": None, "note": "", "extra": {"complete": True}}
         ok = self.sc._paper_enter(None, ad, state, card, d,
                                   "MINT1", "TKN")
         self.assertTrue(ok)
@@ -452,7 +469,9 @@ class PaperEnterWaveTests(unittest.TestCase):
         d = _degen()
         state = {"degen_positions": {}}
         ad = _adapter()
-        card = {"entry": None, "note": ""}
+        # Graduation evidence for the Phase 5 filter (this test is about
+        # wave labeling, not graduation).
+        card = {"entry": None, "note": "", "extra": {"complete": True}}
         ok = self.sc._paper_enter(None, ad, state, card, d,
                                   "MINT2", "TKN2", wave=2)
         self.assertTrue(ok)
@@ -472,7 +491,9 @@ class PaperEnterWaveTests(unittest.TestCase):
     def test_second_wave_coexists_with_first_wave(self):
         d = _degen()
         state = {"degen_positions": {}}
-        card = {"entry": None, "note": ""}
+        # Graduation evidence for the Phase 5 filter (this test is about
+        # wave labeling, not graduation).
+        card = {"entry": None, "note": "", "extra": {"complete": True}}
         self.assertTrue(self.sc._paper_enter(
             None, _adapter(), state, card, d, "MINT3", "TKN3"))
         self.assertTrue(self.sc._paper_enter(
@@ -521,7 +542,7 @@ class CardTests(unittest.TestCase):
         card = self._card()
         event_bus.validate_event(dict(card))
         text = tg_alerts.format_alert(card)
-        self.assertIn("🔁 SECOND WAVE", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("wave #2", text)
         self.assertIn("MINTW", text)
         self.assertIn("📋 Plan", text)

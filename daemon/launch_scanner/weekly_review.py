@@ -122,6 +122,121 @@ def _paper_section(papers: List[Dict[str, Any]]) -> List[str]:
     return out
 
 
+def _scout_section() -> List[str]:
+    """Scout engine ledger (Phase 3): closes / winners / avg multiple.
+
+    Measurement only — the kill criterion (~14.5x avg winner) is
+    reported, never enforced. A missing journal just yields zeros.
+    """
+    out = ["== SCOUT LEDGER (last 7 days) =="]
+    try:
+        from storage.store import DEFAULT_DB_PATH  # noqa: PLC0415
+        from daemon.launch_scanner import scouts  # noqa: PLC0415
+        home = os.environ.get("FOREX_AGENT_HOME") or os.path.expanduser(
+            "~/.forex-agent")
+        fills = os.path.join(home, "data", "memecoin", "fills.jsonl")
+        s = scouts.weekly_summary(str(DEFAULT_DB_PATH), fills, days=7.0)
+    except Exception:
+        out.append("scout ledger unavailable (read failed).")
+        return out
+    n = int(s.get("closes") or 0)
+    if not n:
+        out.append("no scout closes this week.")
+        return out
+    out.append(f"closes: {n} | wins: {s.get('wins')} | "
+               f"losses: {s.get('losses')} | pnl: {s.get('pnl_sol'):+.6f} SOL")
+    aw = s.get("avg_winner_mult")
+    am = s.get("avg_mult")
+    out.append("avg winner multiple: %s | avg multiple: %s | kill bar: %.1fx"
+               % ("%.2fx" % aw if aw else "n/a",
+                  "%.2fx" % am if am else "n/a",
+                  float(s.get("kill_bar_mult") or 14.5)))
+    out.append("scouts live or die on the ledger — no auto-kill.")
+    return out
+
+
+def _graduation_section() -> List[str]:
+    """Graduation filter holds (Phase 5): full-size entries blocked.
+
+    Reads graduation.blocked journal events — the counter the filter
+    promises. A missing journal just yields zeros.
+    """
+    out = ["== GRADUATION FILTER (last 7 days) =="]
+    try:
+        from storage.store import DEFAULT_DB_PATH  # noqa: PLC0415
+        from daemon.launch_scanner import graduation  # noqa: PLC0415
+        s = graduation.block_summary(str(DEFAULT_DB_PATH), days=7.0)
+    except Exception:
+        out.append("graduation block count unavailable (read failed).")
+        return out
+    n = int(s.get("blocks") or 0)
+    if not n:
+        out.append("no full-size entries held by the filter this week.")
+        return out
+    out.append("full-size entries held: %d (scouts unaffected — tiny size bypasses)" % n)
+    mints = s.get("mints") or []
+    if mints:
+        out.append("held mints: %s" % ", ".join(m[:12] for m in mints[:10]))
+    return out
+
+
+def _exit_clock_section() -> List[str]:
+    """Exit-liquidity clock (safe batch): run-shape stats.
+
+    Measurement only — median time-to-peak, round-trip rate, median
+    dump speed. Honest zeros on an empty dataset.
+    """
+    out = ["== EXIT-LIQUIDITY CLOCK (last 7 days) =="]
+    try:
+        from daemon.launch_scanner import exit_liquidity_clock  # noqa: PLC0415
+        out.extend(exit_liquidity_clock.weekly_section()[1:])
+    except Exception:
+        out.append("exit-clock data unavailable (read failed).")
+    return out
+
+
+def _exit_copy_section() -> List[str]:
+    """Exit-copying (safe batch): who exited first, us or the wallets.
+
+    Measurement only — ordering + our realized pnl, never fabricated
+    counterfactual profits.
+    """
+    out = ["== EXIT-COPYING (last 7 days) =="]
+    try:
+        from daemon.launch_scanner import exit_copy  # noqa: PLC0415
+        out.extend(exit_copy.weekly_section()[1:])
+    except Exception:
+        out.append("exit-copy data unavailable (read failed).")
+    return out
+
+
+def _safe_batch2_section() -> List[str]:
+    """Safe batch 2 (2026-10-09): second-wallet, copiers, narratives.
+
+    Measurement only — honest zeros until the datasets accumulate.
+    """
+    out: List[str] = []
+    try:
+        from daemon.launch_scanner import (  # noqa: PLC0415
+            copy_copiers, narrative_cluster, second_wallet)
+        out.append("== SECOND-WALLET CLUSTERS (last 7 days) ==")
+        out.extend(second_wallet.weekly_section()[1:])
+        out.append("")
+        out.append("== COPY-THE-COPIERS (last 7 days) ==")
+        out.extend(copy_copiers.weekly_section()[1:])
+        out.append("")
+        from config.config import load_config  # noqa: PLC0415
+        try:
+            degen = load_config().degen
+        except Exception:
+            degen = None
+        out.append("== NARRATIVE CLUSTERS (heating now) ==")
+        out.extend(narrative_cluster.weekly_section(degen)[1:])
+    except Exception:
+        out.append("safe-batch-2 data unavailable (read failed).")
+    return out
+
+
 def _judge_section(recs: List[Dict[str, Any]]) -> List[str]:
     out = ["== JUDGE REPLAYS (last 7 days, simulated) =="]
     judge = [r for r in recs if r.get("outcome_kind") == "judge"
@@ -163,6 +278,16 @@ def main(argv: List[str]) -> int:
                                time.localtime(now)))
     lines.append("")
     lines.extend(_paper_section(papers_week))
+    lines.append("")
+    lines.extend(_scout_section())
+    lines.append("")
+    lines.extend(_graduation_section())
+    lines.append("")
+    lines.extend(_exit_clock_section())
+    lines.append("")
+    lines.extend(_exit_copy_section())
+    lines.append("")
+    lines.extend(_safe_batch2_section())
     lines.append("")
     lines.extend(_judge_section(week))
     lines.append("")

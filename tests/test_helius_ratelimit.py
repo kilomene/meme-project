@@ -73,7 +73,7 @@ def test_smartmoney_rpc_success_clears_backoff(monkeypatch):
     monkeypatch.setattr(sm, "api_key", lambda: "k")
     rl.report_ratelimited()  # 60s ladder
     rl.report_ratelimited()  # 120s ladder
-    rl._cooldown_until = time.time() - 1  # let the cooldown lapse
+    rl._SHARED._cooldown_until = time.time() - 1  # let the cooldown lapse
     monkeypatch.setattr(sm.urllib.request, "urlopen",
                         lambda *a, **k: _fake_ok())
     assert sm._rpc("getSignaturesForAddress", []) == {"ok": True}

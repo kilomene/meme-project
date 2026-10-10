@@ -5,10 +5,15 @@
 #   storage/local.db   SQLite DB, copied via the sqlite3 backup API so the
 #                      snapshot is consistent even while daemons are writing
 #   data/              broker paper state (virtual balances, fills)
+#   launch_scanner/    private moat: wallet registry + grades, deployer
+#                      history/fingerprints/blacklist proposals, proof/
+#                      footprint measurement, exit-clock + safe-batch datasets
+#                      (no secrets live here — verified 2026-10-09)
 #   agent.env          non-secret config
 #   install-result.json / install-state.json / run/heartbeat.json
 #
-# What NEVER gets backed up: secrets.env (private keys / tokens stay local).
+# What NEVER gets backed up: secrets.env (private keys / tokens stay local),
+#   telegram/ (bot token), helius/ (API key).
 #
 # Layout: $FOREX_AGENT_HOME/backups/forex-backup-<UTC timestamp>.tar.gz
 # plus a sha256 sidecar and a manifest.jsonl entry.
@@ -79,6 +84,7 @@ STAGE="$WORK/stage"
 mkdir -p "$STAGE"
 [ -f "$WORK/local.db" ] && cp "$WORK/local.db" "$STAGE/local.db"
 [ -d "$HOME_DIR/data" ] && cp -r "$HOME_DIR/data" "$STAGE/data"
+[ -d "$HOME_DIR/launch_scanner" ] && cp -r "$HOME_DIR/launch_scanner" "$STAGE/launch_scanner"
 for f in agent.env install-result.json install-state.json; do
     [ -f "$HOME_DIR/$f" ] && cp "$HOME_DIR/$f" "$STAGE/$f"
 done

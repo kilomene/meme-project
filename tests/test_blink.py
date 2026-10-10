@@ -126,12 +126,13 @@ def test_poll_live_toggles_phase_and_edits():
     import time
     state = {}
     _reg_with(state)
+    _orig_fetch_stats = blink.fetch_stats
     blink.fetch_stats = lambda mint, chain="solana", timeout=15.0: (26000.0, 8.0, 40.0)
     try:
         client = _FakeClient()
         done = blink.poll(state, client, now=time.time())
     finally:
-        del blink.fetch_stats
+        blink.fetch_stats = _orig_fetch_stats
     assert done["live"] == 1
     assert len(client.edits) == 1
     chat, mid, text = client.edits[0]
@@ -142,6 +143,7 @@ def test_poll_live_toggles_phase_and_edits():
 
 def test_poll_dump_and_dead():
     import time
+    _orig_fetch_stats = blink.fetch_stats
     blink.fetch_stats = lambda mint, chain="solana", timeout=15.0: (6000.0, -5.0, -70.0)
     try:
         state = {}
@@ -164,7 +166,7 @@ def test_poll_dump_and_dead():
         assert "b" not in state["blink"]  # dropped after final edit
         assert client.edits[0][2].split("\n")[0].startswith("\u26AB ENDED")
     finally:
-        del blink.fetch_stats
+        blink.fetch_stats = _orig_fetch_stats
 
 
 def test_poll_expiry_drops():
@@ -179,6 +181,7 @@ def test_poll_expiry_drops():
 
 def test_poll_price_failure_keeps_state():
     import time
+    _orig_fetch_stats = blink.fetch_stats
     blink.fetch_stats = lambda mint, chain="solana", timeout=15.0: (0.0, None, None)
     try:
         state = {}
@@ -189,4 +192,4 @@ def test_poll_price_failure_keeps_state():
         assert "evt1" in state["blink"]  # kept for next poll
         assert client.edits == []
     finally:
-        del blink.fetch_stats
+        blink.fetch_stats = _orig_fetch_stats

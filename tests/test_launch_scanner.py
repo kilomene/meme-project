@@ -290,7 +290,8 @@ class PaperEntryTest(unittest.TestCase):
     def test_entry_records_position_and_card(self):
         d = _degen()
         state = {"degen_positions": {}}
-        card = {"entry": None, "note": ""}
+        # Graduation evidence so the Phase 5 filter lets the entry through.
+        card = {"entry": None, "note": "", "extra": {"complete": True}}
         ok = self.sc._paper_enter(None, self._adapter(), state, card, d,
                                   "MINT1", "TKN")
         self.assertTrue(ok)
@@ -365,7 +366,7 @@ class LaunchCardTest(unittest.TestCase):
              "note": ""}
         text = alerts.format_alert(e)
         self.assertIn("MINTABC123", text)
-        self.assertIn("🚀", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("paper entry", text)
 
     def test_card_alert_only(self):
@@ -686,7 +687,7 @@ class TwoStageFlowTest(unittest.TestCase):
                           "buys_m5": 30, "sells_m5": 6},
              "upside": "micro-cap — 10x = $300k", "url": "u"}
         text = alerts._launch(e)
-        self.assertIn("CONFIRMED RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("CA: MINT1", text)
         self.assertIn("x2.5", text)
         self.assertIn("10x", text)
@@ -1502,10 +1503,10 @@ class EarlyAlertCardTest(unittest.TestCase):
              "mint": "MINT1", "usd_market_cap": 15000, "age_minutes": 0.5,
              "url": "u"}
         text = alerts.format_alert(e)
-        self.assertIn("EARLY DETECT", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("CA: MINT1", text)
         self.assertIn("UNCONFIRMED", text)
-        self.assertNotIn("CONFIRMED RUNNER", text)
+        self.assertNotIn("🎯 PICK", text)
 
     def test_early_card_without_mint(self):
         e = {"event": "launch.early", "tier": "listing", "symbol": "HYPE",

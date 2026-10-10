@@ -768,7 +768,7 @@ class FanOutResilienceTests(unittest.TestCase):
              tg_mod.save_daemon_state, tg_mod.event_bus.configure,
              tg_mod.event_bus.poll) = real
         self.assertTrue(
-            any("EARLY DETECT" in t and "CA: MINT1" in t
+            any("👀 WATCH" in t and "CA: MINT1" in t
                 for _, t, _ in client.sent),
             "early alert was not fanned out during getUpdates failure")
 
@@ -800,7 +800,7 @@ class CopyButtonTests(unittest.TestCase):
             {"symbol": "A", "mint": "MINT_A", "tier": "early"},
             {"symbol": "B", "mint": "MINT_B", "tier": "velocity"}]}
         text = tg_alerts.format_alert(e)
-        self.assertIn("EARLY DIGEST", text)
+        self.assertIn("📰 DIGEST", text)
         self.assertIn("CA: MINT_A", text)
         self.assertIn("CA: MINT_B", text)
         self.assertIn("UNCONFIRMED", text)

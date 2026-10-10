@@ -106,6 +106,16 @@ class FingerprintTracker:
                   _f(stats.get("usd_liquidity")),
                   float(holders) if holders else None))
 
+    def observations(self, mint: str) -> List[Tuple[float, ...]]:
+        """Read-only copy of the raw per-mint observation series.
+
+        Consumed by the breakout detector (breakouts.py) so it reuses
+        this time series instead of inventing a parallel one. The
+        returned list is a copy — mutating it never affects the tracker.
+        """
+        q = self._series.get(mint)
+        return list(q) if q else []
+
     def score(self, mint: str) -> Optional[Dict[str, Any]]:
         """Composite fingerprint for a mint, or None when too early."""
         q = self._series.get(mint)

@@ -183,7 +183,7 @@ class RecapEventTests(unittest.TestCase):
         e = recap.build_event(runners, "2026-09-28 20:00")
         event_bus.validate_event(dict(e))  # raises on schema violation
         text = tg_alerts._runners_recap(e)
-        self.assertIn("RUNNERS RECAP", text)
+        self.assertIn("📰 DIGEST", text)
         self.assertIn("x12.0", text)
         self.assertIn("MINTB", text)
         self.assertIn("unvetted", text)  # no-score coin labeled

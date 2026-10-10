@@ -78,18 +78,29 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
         elif verdict == "WARMING":
             reasons.append("warming fingerprint")
 
-    # Tracked smart-wallet buys: the strongest single edge we have.
-    # 2+ wallets -> full weight; 1 wallet -> half.
+    # Tracked smart-wallet buys: effective (grade-weighted) buys.
+    # Continuous share of the weight: 2.0 effective buys earn it all —
+    # exactly the old "2+ wallets -> full, 1 -> half" when every weight
+    # is 1.0, but a proven picker now counts for more (and an unproven
+    # one for less) than a raw headcount.
     try:
-        n_smart = int(signals.get("smart_buys") or 0)
+        eff_smart = float(signals.get("smart_buys") or 0)
     except (TypeError, ValueError):
-        n_smart = 0
-    if n_smart >= 2:
-        parts.append(w_smart)
-        reasons.append("%d smart buys" % n_smart)
-    elif n_smart == 1:
-        parts.append(w_smart * 0.5)
-        reasons.append("1 smart buy")
+        eff_smart = 0.0
+    if eff_smart > 0:
+        parts.append(w_smart * min(1.0, eff_smart / 2.0))
+        try:
+            n_raw = int(signals.get("smart_buys_raw")
+                        if signals.get("smart_buys_raw") is not None
+                        else round(eff_smart))
+        except (TypeError, ValueError):
+            n_raw = 0
+        if abs(eff_smart - n_raw) > 0.05:
+            reasons.append("%d smart buys (%.1f eff, grade-weighted)"
+                           % (n_raw, eff_smart))
+        else:
+            reasons.append("%d smart buy%s" % (
+                n_raw, "" if n_raw == 1 else "s"))
 
     # Early velocity: consecutive rising polls. Needs at least 2 to
     # count as momentum; a single uptick is noise.
@@ -141,6 +152,8 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     snap = signals if isinstance(signals, dict) else {}
     snapshot = {
         "smart_buys": _num(snap.get("smart_buys"), 0.0),
+        "smart_buys_raw": _num(snap.get("smart_buys_raw"),
+                               _num(snap.get("smart_buys"), 0.0)),
         "fp": _num(snap.get("fp_composite"), 0.0),
         "fp_verdict": str(snap.get("fp_verdict") or ""),
         "rising_polls": _num(snap.get("rising_polls"), 0.0),
@@ -200,11 +213,24 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
                 pass
     except Exception:
         pass
-    # Tracked smart-wallet buys (distinct wallets, recent activity).
+    # Tracked smart-wallet buys (distinct wallets, recent activity),
+    # weighted by grade: a proven picker's buy counts more than an
+    # unproven wallet's. Weights default to 1.0 (neutral) when grading
+    # is off or a wallet has thin history — the raw count is the
+    # fallback, never zeroed.
     try:
         if mint:
-            labels = smartmoney.wallet_labels_for(state, mint) or []
-            signals["smart_buys"] = len(labels)
+            addrs = list((state.get("smart_activity") or {}).get(mint)
+                         or [])
+            signals["smart_buys_raw"] = len(addrs)
+            if addrs and bool(getattr(degen, "sniper_smart_grade_enabled",
+                                      True)):
+                from . import smartgrade  # noqa: PLC0415 (lazy)
+                weights = smartgrade.wallet_weights(degen)
+                eff = sum(float(weights.get(a, 1.0)) for a in addrs)
+            else:
+                eff = float(len(addrs))
+            signals["smart_buys"] = round(eff, 2)
     except Exception:
         pass
     # Velocity from the seen-entry mcap history: trailing consecutive

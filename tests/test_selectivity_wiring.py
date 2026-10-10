@@ -170,7 +170,7 @@ class SustainedWiringTests(unittest.TestCase):
                 "peak_mult": 5.0, "minutes_since_card": 31.0,
                 "note": "n"}
         text = alerts.FORMATTERS["launch.sustained"](card)
-        self.assertIn("SUSTAINED RUNNER", text)
+        self.assertIn("👀 WATCH", text)
         self.assertIn("ABC", text)
 
 

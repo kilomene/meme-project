@@ -259,5 +259,26 @@ class LowcapFingerprintBoostTests(unittest.TestCase):
         self.assertIn("4.2x", ev["note"])
 
 
+class ObservationsAccessorTests(unittest.TestCase):
+    """FingerprintTracker.observations(): read-only series access for
+    the breakout detector (breakouts.py)."""
+
+    def test_returns_copy_of_series(self):
+        tr = fingerprints.FingerprintTracker(_cfg())
+        tr.observe("M1", _stats(vol=300.0, buys=3), 1000.0, holders=100)
+        tr.observe("M1", _stats(vol=320.0, buys=4), 1060.0, holders=105)
+        obs = tr.observations("M1")
+        self.assertEqual(len(obs), 2)
+        self.assertEqual(obs[0][3], 300.0)   # vol_m5
+        self.assertEqual(obs[1][7], 105.0)   # holders
+        # Mutating the copy must not affect the tracker.
+        obs.clear()
+        self.assertEqual(len(tr.observations("M1")), 2)
+
+    def test_unknown_mint_returns_empty(self):
+        tr = fingerprints.FingerprintTracker(_cfg())
+        self.assertEqual(tr.observations("NOPE"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

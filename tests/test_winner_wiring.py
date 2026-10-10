@@ -301,7 +301,7 @@ class AlertRenderTest(unittest.TestCase):
         e = {"event": "discovery.proposals", "count": 3,
              "runners_mined": 7, "note": "n"}
         text = alerts.format_alert(e)
-        self.assertIn("Smart-wallet candidates (3 new)", text)
+        self.assertIn("smart-wallet candidates (3 new)", text)
         self.assertIn("Runners mined: 7", text)
         self.assertIn("/smartadd", text)
 

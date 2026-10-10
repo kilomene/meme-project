@@ -378,6 +378,33 @@ def run_discovery(state: Dict[str, Any],
                             0.5),
             max_new=int(_cfg(degen, "discovery_max_new", 5) or 5))
         added = save_proposals(props)
+        # Phase 6 lifecycle: decay stale opens, and mark accepted any
+        # open proposal whose wallet the user has since tracked.
+        try:
+            ttl = float(_cfg(degen, "discovery_proposal_ttl_days", 30.0)
+                        or 30.0)
+            live = load_proposals()
+            expired_n = prune_stale_proposals(live, now=now,
+                                              ttl_days=ttl)
+            reg = registry or {}
+            accepted_n = 0
+            for p in live:
+                if (p.get("status") == "open"
+                        and str(p.get("wallet") or "") in reg):
+                    p["status"] = "accepted"
+                    accepted_n += 1
+            if expired_n or accepted_n:
+                pp = proposals_path()
+                tmp = pp.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"version": 1,
+                                           "proposals": live[-50:]}))
+                os.chmod(tmp, 0o600)
+                tmp.replace(pp)
+            summary["proposals_expired"] = expired_n
+            summary["proposals_accepted"] = accepted_n
+        except Exception:
+            logger.warning("discovery proposal lifecycle failed",
+                           exc_info=True)
         for r in fresh:
             evaluated[str(r.get("mint"))] = {
                 "symbol": str(r.get("symbol") or ""),
@@ -394,3 +421,61 @@ def run_discovery(state: Dict[str, Any],
         logger.warning("run_discovery failed: %s", exc)
         summary["reason"] = "error"
     return summary
+
+
+# ----------------------------------------------------------------------
+# Phase 6 — proposal lifecycle: decay + acceptance marking.
+#
+# Guarded-learning rule: proposals are review-only. Stale open
+# proposals (no re-hit, never approved) expire instead of sitting
+# "open" forever; wallets the user tracks via /smartadd are marked
+# accepted. Nothing here writes the wallet registry.
+# ----------------------------------------------------------------------
+
+def prune_stale_proposals(proposals: List[Dict[str, Any]],
+                          now: Optional[float] = None,
+                          ttl_days: float = 30.0) -> int:
+    """Mark open proposals older than ttl_days as "expired" (in place).
+
+    Expired proposals are kept for audit but never re-surfaced as open.
+    Returns the number expired. Never raises.
+    """
+    try:
+        now = now if now is not None else time.time()
+        cutoff = now - max(1.0, float(ttl_days or 30.0)) * 86400.0
+        expired = 0
+        for p in proposals or []:
+            if (isinstance(p, dict) and p.get("status") == "open"
+                    and float(p.get("created_ts") or 0) < cutoff):
+                p["status"] = "expired"
+                expired += 1
+        return expired
+    except Exception:
+        return 0
+
+
+def mark_proposal_accepted(wallet: str, path: Any = None) -> bool:
+    """Mark open proposals for `wallet` as "accepted" (user ran /smartadd).
+
+    Returns True when at least one proposal was marked. Never raises.
+    """
+    try:
+        wallet = (wallet or "").strip()
+        if not wallet:
+            return False
+        props = load_proposals(path)
+        changed = False
+        for p in props:
+            if (p.get("status") == "open"
+                    and str(p.get("wallet") or "") == wallet):
+                p["status"] = "accepted"
+                changed = True
+        if changed:
+            p = Path(str(path)) if path else proposals_path()
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"version": 1, "proposals": props}))
+            os.chmod(tmp, 0o600)
+            tmp.replace(p)
+        return changed
+    except Exception:
+        return False

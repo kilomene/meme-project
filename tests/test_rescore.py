@@ -1,0 +1,245 @@
+"""Sniper re-score (rescore.py) — miss-catch rebuild 2026-10-09.
+
+A quality-passed launch scoring ~0 at birth (no signals exist yet) gets a
+fair trial at +5/+15 min on live signals. Tests cover registration,
+routing (tier-1 promotion with safety re-gate / digest band / honest
+drop), restart handling, and the measurement ledger.
+
+No network: _fresh_mcap is stubbed; rank/verdict/stage are faked.
+"""
+
+import time
+import unittest
+import unittest.mock
+from types import SimpleNamespace
+
+from daemon.launch_scanner import rescore
+
+
+def _degen(**kw):
+    base = dict(
+        sniper_rescore_enabled=True,
+        sniper_rescore_at_s=[300, 900],
+        sniper_digest_min_score=25.0,
+        sniper_tier_threshold=50.0,
+        sniper_enabled=True,
+    )
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def _cfg(**kw):
+    return SimpleNamespace(degen=_degen(**kw))
+
+
+def _payload(mint="MINT1", **kw):
+    p = dict(
+        mint=mint, symbol="TKN", name="Token", chain="solana",
+        url="https://x", source="pumpfun", tier="early",
+        reason="quality-pass score 90", safety_score=90,
+        mcap_birth=20000.0, mcap_hist=[[1000.0, 20000.0]],
+        first_ts=1000.0, narratives=["other"], narrative_heat=1.0,
+        sentiment=None,
+    )
+    p.update(kw)
+    return p
+
+
+class _Scanner:
+    """Minimal fake of the LaunchScanner surface rescore.py needs."""
+
+    def __init__(self, rank_score=0.0, regate=(True, "ok", {"score": 90})):
+        self._rank_score = rank_score
+        self._regate = regate
+        self.staged = []
+        self.digested = []
+        self.rank_calls = 0
+        self._fp_tracker = None
+
+    def _sniper_rank(self, config, state, c, entry, new_cand):
+        self.rank_calls += 1
+        return {"score": self._rank_score, "tier": "sniper",
+                "threshold": 50.0, "reasons": [], "enabled": True,
+                "signals_snapshot": {}}
+
+    def _instant_verdict(self, degen, c):
+        return self._regate
+
+    def _sniper_stage(self, config, state, degen, c, new_cand, entry,
+                      mcap, tier, reason, report, res, now, extra=None):
+        self.staged.append({"mint": c.get("mint"), "mcap": mcap,
+                            "reason": reason})
+
+    def _enqueue_early_digest(self, config, state, degen, c, new_cand,
+                              mcap, tier, reason, report, res, now):
+        self.digested.append({"mint": c.get("mint"), "reason": reason})
+
+
+class RescoreRegisterTest(unittest.TestCase):
+    def test_register_and_idempotent(self):
+        state = {}
+        now = time.time()
+        self.assertTrue(
+            rescore.register(state, _degen(), now, "M1", _payload("M1")))
+        # Second registration is a no-op, not a duplicate.
+        self.assertTrue(
+            rescore.register(state, _degen(), now + 1, "M1",
+                             _payload("M1")))
+        self.assertEqual(list(state["sniper_rescore"].keys()), ["M1"])
+
+    def test_register_disabled(self):
+        state = {}
+        self.assertFalse(rescore.register(
+            state, _degen(sniper_rescore_enabled=False),
+            time.time(), "M1", _payload("M1")))
+        self.assertEqual(state.get("sniper_rescore") or {}, {})
+
+    def test_register_bounded(self):
+        state = {}
+        now = time.time()
+        for i in range(rescore._MAX_REGISTRY + 10):
+            rescore.register(state, _degen(), now + i, "M%d" % i,
+                             _payload("M%d" % i))
+        self.assertEqual(len(state["sniper_rescore"]),
+                         rescore._MAX_REGISTRY)
+
+
+class RescorePollTest(unittest.TestCase):
+    def _state_with(self, mint, first_ts, fired=None):
+        return {"sniper_rescore": {
+            mint: {"first_ts": first_ts, "fired": list(fired or []),
+                   "payload": _payload(mint)}}}
+
+    def test_not_due_yet(self):
+        sc = _Scanner(rank_score=80.0)
+        now = time.time()
+        state = self._state_with("M1", now - 100)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=30000.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.rank_calls, 0)
+        self.assertIn("M1", state["sniper_rescore"])
+
+    def test_promotes_to_tier1_with_regate(self):
+        sc = _Scanner(rank_score=80.0,
+                      regate=(True, "quality-pass score 90",
+                              {"score": 90, "passed": True}))
+        now = time.time()
+        state = self._state_with("M1", now - 300)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=40000.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.rank_calls, 1)
+        self.assertEqual(len(sc.staged), 1)
+        self.assertEqual(sc.staged[0]["mint"], "M1")
+        self.assertEqual(sc.digested, [])
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "promoted-tier1")
+        self.assertEqual(led["score"], 80.0)
+
+    def test_promotion_regate_fail_goes_digest_not_tier1(self):
+        # Safety can only get worse with age: a failed re-gate must
+        # NEVER stage a tier-1 card. Digest (WATCH) is the fallback.
+        sc = _Scanner(rank_score=80.0,
+                      regate=(False, "safety-fail: honeypot",
+                              {"score": 1, "passed": False}))
+        now = time.time()
+        state = self._state_with("M1", now - 300)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=40000.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        self.assertIn("re-gate", sc.digested[0]["reason"])
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "promoted-digest(regate-fail)")
+
+    def test_digest_band(self):
+        sc = _Scanner(rank_score=30.0)
+        now = time.time()
+        state = self._state_with("M1", now - 300)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=25000.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "digest")
+
+    def test_honest_drop_below_digest_bar(self):
+        sc = _Scanner(rank_score=10.0)
+        now = time.time()
+        state = self._state_with("M1", now - 900)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=21000.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(sc.digested, [])
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "dropped")
+        # Both offsets fired -> registry entry retired.
+        self.assertNotIn("M1", state.get("sniper_rescore", {}))
+
+    def test_second_offset_fires_independently(self):
+        sc = _Scanner(rank_score=30.0)
+        now = time.time()
+        state = self._state_with("M1", now - 900, fired=[300.0])
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=25000.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.rank_calls, 1)
+        self.assertEqual(len(sc.digested), 1)
+        self.assertNotIn("M1", state.get("sniper_rescore", {}))
+
+    def test_stale_registry_entry_pruned(self):
+        sc = _Scanner(rank_score=80.0)
+        now = time.time()
+        state = self._state_with("M1", now - 2000)
+        rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.rank_calls, 0)
+        self.assertNotIn("M1", state.get("sniper_rescore", {}))
+
+    def test_disabled_poll_is_noop(self):
+        sc = _Scanner(rank_score=80.0)
+        now = time.time()
+        state = self._state_with("M1", now - 900)
+        rescore.poll(sc, _cfg(sniper_rescore_enabled=False), state, now)
+        self.assertEqual(sc.rank_calls, 0)
+        self.assertIn("M1", state["sniper_rescore"])
+
+    def test_no_mcap_still_ranks_but_never_stages(self):
+        # Rank needs no mcap; card/anchor emission waits for a number.
+        sc = _Scanner(rank_score=80.0)
+        now = time.time()
+        state = self._state_with("M1", now - 300)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_mcap", return_value=0.0):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(sc.rank_calls, 1)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(sc.digested, [])
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "held-no-mcap")
+
+
+class RescorePayloadTest(unittest.TestCase):
+    def test_compact_rebuild_roundtrip(self):
+        c = {"mint": "M1", "symbol": "TKN", "name": "Token",
+             "chain": "solana", "url": "https://x", "source": "pumpfun"}
+        new_cand = {"narratives": ["ai"], "narrative_heat": 1.5,
+                    "sentiment": {"verdict": "bullish"}}
+        entry = {"first_ts": 1234.0, "mcap": [[1234.0, 20000.0]]}
+        p = rescore._compact_payload(c, new_cand, entry, 20000.0,
+                                     "early", "quality-pass",
+                                     {"score": 90})
+        rc, rnc, rent = rescore._rebuild(p)
+        self.assertEqual(rc["mint"], "M1")
+        self.assertEqual(rc["chain"], "solana")
+        self.assertEqual(rnc["narratives"], ["ai"])
+        self.assertEqual(rnc["narrative_heat"], 1.5)
+        self.assertEqual(rent["first_ts"], 1234.0)
+        self.assertEqual(rent["mcap"], [[1234.0, 20000.0]])
+
+
+if __name__ == "__main__":
+    unittest.main()

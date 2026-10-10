@@ -46,6 +46,7 @@ BLINK_EVENTS = {
     "launch.early", "degen.warning", "launch.lowcap_runner",
     "launch.milestone", "launch.second_wave", "launch.late_runner",
     "momentum.alert", "launch.detected", "launch.sustained",
+    "launch.intraday_top3",
 }
 
 _last_call_ts = 0.0

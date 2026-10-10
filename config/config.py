@@ -400,6 +400,18 @@ class DegenConfig:
     fp_velocity_min_window_min: float = field(default_factory=lambda: _float("DEGEN_FP_VELOCITY_MIN_WINDOW_MIN", _y("degen", "fp_velocity_min_window_min", default=5.0)))
     fp_accum_vol_accel: float = field(default_factory=lambda: _float("DEGEN_FP_ACCUM_VOL_ACCEL", _y("degen", "fp_accum_vol_accel", default=2.0)))
     fp_accum_price_flat_pct: float = field(default_factory=lambda: _float("DEGEN_FP_ACCUM_PRICE_FLAT_PCT", _y("degen", "fp_accum_price_flat_pct", default=10.0)))
+    # Scout engine (2026-10-09, Phase 3, judgment mode): tiny paper
+    # entries on proof-passing early coins. First entry-behavior
+    # change; everything else (exits, gates, caps) is untouched.
+    scout_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SCOUT_ENABLED", _y("degen", "scout_enabled", default=True)))
+    scout_size_sol: float = field(default_factory=lambda: _float("DEGEN_SCOUT_SIZE_SOL", _y("degen", "scout_size_sol", default=0.01)))
+    scout_max_open: int = field(default_factory=lambda: _int("DEGEN_SCOUT_MAX_OPEN", _y("degen", "scout_max_open", default=10)))
+    scout_daily_loss_budget_sol: float = field(default_factory=lambda: _float("DEGEN_SCOUT_DAILY_LOSS_BUDGET_SOL", _y("degen", "scout_daily_loss_budget_sol", default=0.05)))
+    scout_cooldown_hours: float = field(default_factory=lambda: _float("DEGEN_SCOUT_COOLDOWN_HOURS", _y("degen", "scout_cooldown_hours", default=6.0)))
+    # Graduation filter (2026-10-09, Phase 5, judgment mode): full-size
+    # paper entries open ONLY on graduated coins. Scouts bypass at tiny
+    # size; unknown graduation fails CLOSED for full-size entries.
+    graduation_filter_enabled: bool = field(default_factory=lambda: _bool("DEGEN_GRADUATION_FILTER_ENABLED", _y("degen", "graduation_filter_enabled", default=True)))
     auto_enter: bool = field(default_factory=lambda: _bool("DEGEN_AUTO_ENTER", _y("degen", "auto_enter", default=True)))
     # Strict runner confirmation (stage 2): a candidate only becomes an
     # alerted runner when ALL of these hold.
@@ -636,6 +648,51 @@ class DegenConfig:
     toppicks_enabled: bool = field(default_factory=lambda: _bool("DEGEN_TOPPICKS_ENABLED", _y("degen", "toppicks_enabled", default=True)))
     toppicks_count: int = field(default_factory=lambda: _int("DEGEN_TOPPICKS_COUNT", _y("degen", "toppicks_count", default=5)))
     toppicks_time: str = field(default_factory=lambda: _str("DEGEN_TOPPICKS_TIME", _y("degen", "toppicks_time", default="08:00")))
+    # --- Intraday proof-gated Top 3 (Phase 4, user decision 2026-10-09) ---
+    # Event-driven single-coin pick cards the moment a confirmed runner
+    # passes all gates. ~5/day max, per-coin 6h cooldown, zero forced
+    # picks. Alert-only — never auto-trades; composes with the 4/hour
+    # instant cap and personal filters / quiet hours.
+    intraday_top3_enabled: bool = field(default_factory=lambda: _bool("DEGEN_INTRADAY_TOP3_ENABLED", _y("degen", "intraday_top3_enabled", default=True)))
+    intraday_top3_max_per_day: int = field(default_factory=lambda: _int("DEGEN_INTRADAY_TOP3_MAX_PER_DAY", _y("degen", "intraday_top3_max_per_day", default=5)))
+    intraday_top3_cooldown_hours: float = field(default_factory=lambda: _float("DEGEN_INTRADAY_TOP3_COOLDOWN_H", _y("degen", "intraday_top3_cooldown_hours", default=6.0)))
+    # --- Lifecycle cards (2026-10-09, user-approved) ---
+    # Path-to-pick line on WATCH cards + thesis-break / plan-level alerts
+    # for PICKs. Display-layer only — no entry/exit/gate changes.
+    thesis_break_enabled: bool = field(default_factory=lambda: _bool("DEGEN_THESIS_BREAK_ENABLED", _y("degen", "thesis_break_enabled", default=True)))
+    thesis_break_confirm_polls: int = field(default_factory=lambda: _int("DEGEN_THESIS_BREAK_CONFIRM_POLLS", _y("degen", "thesis_break_confirm_polls", default=3)))
+    thesis_break_plan_levels_enabled: bool = field(default_factory=lambda: _bool("DEGEN_THESIS_BREAK_PLAN_LEVELS_ENABLED", _y("degen", "thesis_break_plan_levels_enabled", default=True)))
+    thesis_break_ttl_hours: float = field(default_factory=lambda: _float("DEGEN_THESIS_BREAK_TTL_HOURS", _y("degen", "thesis_break_ttl_hours", default=24.0)))
+    # --- Safe batch (2026-10-09): measurement/display only, ZERO behavior change ---
+    exit_clock_enabled: bool = field(default_factory=lambda: _bool("DEGEN_EXIT_CLOCK_ENABLED", _y("degen", "exit_clock_enabled", default=True)))
+    social_radar_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SOCIAL_RADAR_ENABLED", _y("degen", "social_radar_enabled", default=True)))
+    social_radar_cache_min: float = field(default_factory=lambda: _float("DEGEN_SOCIAL_RADAR_CACHE_MIN", _y("degen", "social_radar_cache_min", default=10.0)))
+    anticrowd_enabled: bool = field(default_factory=lambda: _bool("DEGEN_ANTICROWD_ENABLED", _y("degen", "anticrowd_enabled", default=True)))
+    exit_copy_enabled: bool = field(default_factory=lambda: _bool("DEGEN_EXIT_COPY_ENABLED", _y("degen", "exit_copy_enabled", default=True)))
+    exit_copy_max_tx_per_day: int = field(default_factory=lambda: _int("DEGEN_EXIT_COPY_MAX_TX_PER_DAY", _y("degen", "exit_copy_max_tx_per_day", default=40)))
+    last_buyer_enabled: bool = field(default_factory=lambda: _bool("DEGEN_LAST_BUYER_ENABLED", _y("degen", "last_buyer_enabled", default=True)))
+    last_buyer_dry_ratio: float = field(default_factory=lambda: _float("DEGEN_LAST_BUYER_DRY_RATIO", _y("degen", "last_buyer_dry_ratio", default=0.25)))
+    last_buyer_flat_pct: float = field(default_factory=lambda: _float("DEGEN_LAST_BUYER_FLAT_PCT", _y("degen", "last_buyer_flat_pct", default=5.0)))
+    # --- Safe batch 2 (2026-10-09): measurement/display only, ZERO behavior change ---
+    second_wallet_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SECOND_WALLET_ENABLED", _y("degen", "second_wallet_enabled", default=True)))
+    second_wallet_max_funders_per_day: int = field(default_factory=lambda: _int("DEGEN_SECOND_WALLET_MAX_FUNDERS_PER_DAY", _y("degen", "second_wallet_max_funders_per_day", default=5)))
+    dust_holders_enabled: bool = field(default_factory=lambda: _bool("DEGEN_DUST_HOLDERS_ENABLED", _y("degen", "dust_holders_enabled", default=True)))
+    dust_holder_pct: float = field(default_factory=lambda: _float("DEGEN_DUST_HOLDER_PCT", _y("degen", "dust_holder_pct", default=0.01)))
+    dust_holder_min_count: int = field(default_factory=lambda: _int("DEGEN_DUST_HOLDER_MIN_COUNT", _y("degen", "dust_holder_min_count", default=50)))
+    dust_holder_share: float = field(default_factory=lambda: _float("DEGEN_DUST_HOLDER_SHARE", _y("degen", "dust_holder_share", default=0.5)))
+    liquidity_mirage_enabled: bool = field(default_factory=lambda: _bool("DEGEN_LIQUIDITY_MIRAGE_ENABLED", _y("degen", "liquidity_mirage_enabled", default=True)))
+    liquidity_mirage_min_snaps: int = field(default_factory=lambda: _int("DEGEN_LIQUIDITY_MIRAGE_MIN_SNAPS", _y("degen", "liquidity_mirage_min_snaps", default=6)))
+    liquidity_mirage_spike_mult: float = field(default_factory=lambda: _float("DEGEN_LIQUIDITY_MIRAGE_SPIKE_MULT", _y("degen", "liquidity_mirage_spike_mult", default=3.0)))
+    liquidity_mirage_collapse_min: float = field(default_factory=lambda: _float("DEGEN_LIQUIDITY_MIRAGE_COLLAPSE_MIN", _y("degen", "liquidity_mirage_collapse_min", default=30.0)))
+    spoof_walls_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SPOOF_WALLS_ENABLED", _y("degen", "spoof_walls_enabled", default=True)))
+    spoof_walls_min_snaps: int = field(default_factory=lambda: _int("DEGEN_SPOOF_WALLS_MIN_SNAPS", _y("degen", "spoof_walls_min_snaps", default=6)))
+    spoof_walls_wall_mult: float = field(default_factory=lambda: _float("DEGEN_SPOOF_WALLS_WALL_MULT", _y("degen", "spoof_walls_wall_mult", default=4.0)))
+    spoof_walls_wall_min: float = field(default_factory=lambda: _float("DEGEN_SPOOF_WALLS_WALL_MIN", _y("degen", "spoof_walls_wall_min", default=15.0)))
+    copy_copiers_enabled: bool = field(default_factory=lambda: _bool("DEGEN_COPY_COPIERS_ENABLED", _y("degen", "copy_copiers_enabled", default=True)))
+    copy_copiers_min_buyers: int = field(default_factory=lambda: _int("DEGEN_COPY_COPIERS_MIN_BUYERS", _y("degen", "copy_copiers_min_buyers", default=30)))
+    narrative_cluster_enabled: bool = field(default_factory=lambda: _bool("DEGEN_NARRATIVE_CLUSTER_ENABLED", _y("degen", "narrative_cluster_enabled", default=True)))
+    narrative_cluster_window_h: float = field(default_factory=lambda: _float("DEGEN_NARRATIVE_CLUSTER_WINDOW_H", _y("degen", "narrative_cluster_window_h", default=24.0)))
+    narrative_cluster_min_coins: int = field(default_factory=lambda: _int("DEGEN_NARRATIVE_CLUSTER_MIN_COINS", _y("degen", "narrative_cluster_min_coins", default=5)))
 
 
 @dataclass

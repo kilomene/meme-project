@@ -68,15 +68,39 @@ def cmd_deployers(ctx: Any, args: List[str]) -> str:
 
     rows = deployers.hot_deployers(_Degen(min_launches), limit=12)
     if not rows:
-        return ("🏭 No hot deployers yet.\n"
+        text = ("🏭 No hot deployers yet.\n"
                 "Deployer history builds as launches are graded: a deployer "
                 "becomes hot after ≥%d launches with ≥30%% hitting 2x. "
                 "Unknown and first-time deployers stay neutral — never a "
                 "boost, never a penalty." % min_launches)
-    total = len(deployers.load_registry())
-    text = _table(rows, 12)
-    text += ("\n\n%d deployers tracked in history · min launches ≥%d" %
-             (total, min_launches))
+    else:
+        total = len(deployers.load_registry())
+        text = _table(rows, 12)
+        text += ("\n\n%d deployers tracked in history · min launches ≥%d" %
+                 (total, min_launches))
+    # Phase 6 intel sections (read-only, proposal-only).
+    try:
+        bl_open = [p for p in deployers.load_bl_proposals()
+                   if p.get("status") == "open"]
+        if bl_open:
+            text += "\n\n🚫 Blacklist proposals (%d open — review only):" % len(
+                bl_open)
+            for p in bl_open[:5]:
+                text += "\n• %s… — %d launches, %d rugs (%.0f%%)" % (
+                    str(p.get("deployer") or "?")[:8],
+                    int(p.get("launches_seen") or 0),
+                    int(p.get("rugs") or 0),
+                    100.0 * float(p.get("rug_rate") or 0))
+            text += ("\nNothing is auto-blocked — the blacklist is "
+                     "human-managed.")
+        clusters = deployers.funder_clusters()
+        if clusters:
+            n_dep = sum(len(v) for v in clusters.values())
+            text += ("\n\n🔗 Funder clusters: %d (%d deployers share a "
+                     "first-funder — possible bundle farms)" % (
+                         len(clusters), n_dep))
+    except Exception:
+        pass
     return text[:3900]
 
 

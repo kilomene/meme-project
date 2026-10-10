@@ -282,3 +282,101 @@ def format_grades(registry: Dict[str, Dict[str, Any]],
                  "24h (measurement only, not realized PnL). Grading never "
                  "adds/removes wallets — /smartadd / /smartremove decide.")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Grade-weighted scoring (2026-10-09): the sniper's smart-wallet signal
+# used to count every tracked wallet equally — a wallet whose picks
+# consistently bleed counted the same as a proven picker. These weights
+# turn the grade ledger into a per-wallet multiplier.
+#
+# Skill metric: median peak multiple of our card-time anchor over the
+# trailing window (continuous, not the harsh binary 2x flag — a wallet
+# whose picks reliably peak at 1.5x is skilled even if they rarely 2x).
+# The metric understates absolute skill (wallets buy before our card, so
+# their entries are better than our anchor) but the bias applies equally
+# to every wallet, so the RELATIVE ranking is valid.
+#
+# Honesty guards:
+# - Fewer than ``smart_grade_min_graded`` (default 5) graded buys ->
+#   weight 1.0 (not enough data — neutral, never punished).
+# - Shrinkage toward 1.0: shrunk = (n*median + k*1.0)/(n+k), k default
+#   10. Small samples stay near neutral; the weight sharpens as history
+#   deepens.
+# - Clamped to [0.5, 1.5]: modest by design. With today's thin history
+#   (2 graded wallets) the differentiation is small — and that's honest.
+# - Score-only: weights feed the sniper rank, never the safety gate.
+# ---------------------------------------------------------------------------
+
+_DEFAULT_MIN_GRADED = 5
+_DEFAULT_SHRINK_K = 10.0
+_WEIGHT_TTL_S = 60.0
+
+_weights_cache: Dict[str, Any] = {"ts": 0.0, "weights": {}}
+
+
+def wallet_weight(wallet: str, degen: Any = None,
+                  now: Optional[float] = None,
+                  grades: Optional[Dict[str, Dict[str, Any]]] = None
+                  ) -> float:
+    """Per-wallet scoring weight from reconciled grades.
+
+    Returns 1.0 for unknown/thin-history wallets (neutral). Otherwise
+    the shrinkage-adjusted median peak multiple, clamped to [0.5, 1.5].
+    Never raises.
+    """
+    try:
+        if not wallet:
+            return 1.0
+        now = now if now is not None else time.time()
+        window_days = _num("smart_grade_window_days", degen, 30.0)
+        min_graded = int(_num("smart_grade_min_graded", degen,
+                              _DEFAULT_MIN_GRADED))
+        shrink_k = _num("smart_grade_shrink_k", degen,
+                        _DEFAULT_SHRINK_K)
+        if grades is None:
+            grades = load_grades()
+        rec = grades.get(wallet) or {}
+        cutoff = now - window_days * 86400.0
+        mults = sorted(
+            _f(b.get("peak_mult"))
+            for b in (rec.get("buys") or [])
+            if float(b.get("buy_ts") or 0) >= cutoff
+            and _f(b.get("anchor_mcap")) > 0)
+        n = len(mults)
+        if n < max(1, min_graded):
+            return 1.0
+        median = statistics.median(mults)
+        shrunk = (n * median + shrink_k * 1.0) / (n + shrink_k)
+        return max(0.5, min(1.5, round(shrunk, 3)))
+    except Exception:
+        logger.exception("wallet_weight failed for %s", wallet)
+        return 1.0
+
+
+def wallet_weights(degen: Any = None) -> Dict[str, float]:
+    """{wallet: weight} for all graded wallets, cached 60s.
+
+    The sniper calls this once per scan cycle (not per candidate) to
+    avoid disk I/O in the hot path. Never raises.
+    """
+    try:
+        now = time.time()
+        cache = _weights_cache
+        if now - float(cache.get("ts") or 0) < _WEIGHT_TTL_S:
+            return dict(cache.get("weights") or {})
+        grades = load_grades()
+        weights = {w: wallet_weight(w, degen, now, grades)
+                   for w in grades}
+        cache["ts"] = now
+        cache["weights"] = weights
+        return dict(weights)
+    except Exception:
+        logger.exception("wallet_weights failed")
+        return {}
+
+
+def clear_weights_cache() -> None:
+    """Test hook: drop the cached weights."""
+    _weights_cache["ts"] = 0.0
+    _weights_cache["weights"] = {}

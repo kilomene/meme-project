@@ -36,6 +36,11 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.smartmoney")
 _RPC_URL = "https://mainnet.helius-rpc.com/?api-key={key}"
 _HOME = Path(os.environ.get("FOREX_AGENT_HOME", Path.home() / ".forex-agent"))
 _KEY_FILE = _HOME / "helius" / "api_key"
+# Second key, research-only: the wallet-discovery sweep and any other
+# heavy one-off research use this key so they never contend with the
+# live signals' budget on the main key. Absent -> discovery falls back
+# to the main key with a warning (and its contention risk).
+_DISCOVERY_KEY_FILE = _HOME / "helius" / "api_key_discovery"
 _REGISTRY_FILE = _HOME / "launch_scanner" / "smart_wallets.json"
 _TIMEOUT = 20
 _SIG_LIMIT = 10
@@ -44,6 +49,11 @@ _MAX_REGISTRY = 50
 
 _key_cache: Optional[str] = None
 _key_checked = False
+_discovery_key_cache: Optional[str] = None
+_discovery_key_checked = False
+# Independent rate-limit bucket for the discovery key: research traffic
+# must never trip (or be tripped by) the live signals' cooldown.
+_discovery_guard = helius_ratelimit.new_guard()
 
 
 def api_key() -> Optional[str]:
@@ -60,6 +70,38 @@ def api_key() -> Optional[str]:
             key = ""
     _key_cache = key or None
     return _key_cache
+
+
+def discovery_api_key() -> Optional[str]:
+    """Research-only Helius key: ``HELIUS_API_KEY_DISCOVERY`` env or the
+    0600 ``~/.forex-agent/helius/api_key_discovery`` file. Cached; None
+    when absent (the sweep then falls back to the main key)."""
+    global _discovery_key_cache, _discovery_key_checked
+    if _discovery_key_checked:
+        return _discovery_key_cache
+    _discovery_key_checked = True
+    key = os.environ.get("HELIUS_API_KEY_DISCOVERY", "").strip()
+    if not key:
+        try:
+            key = _DISCOVERY_KEY_FILE.read_text().strip()
+        except OSError:
+            key = ""
+    _discovery_key_cache = key or None
+    return _discovery_key_cache
+
+
+def discovery_key_available() -> bool:
+    """True when a dedicated research key is configured."""
+    return bool(discovery_api_key())
+
+
+def reset_key_caches() -> None:
+    """Test hook: forget cached keys so env/file changes take effect."""
+    global _key_cache, _key_checked
+    global _discovery_key_cache, _discovery_key_checked
+    _key_cache, _key_checked = None, False
+    _discovery_key_cache, _discovery_key_checked = None, False
+    _discovery_guard.reset()
 
 
 def _rpc(method: str, params: List[Any]) -> Any:
@@ -92,6 +134,50 @@ def _rpc(method: str, params: List[Any]) -> Any:
         logger.warning("helius %s failed: %s", method, exc)
         return None
     helius_ratelimit.report_success()
+    return result
+
+
+def discovery_rpc(method: str, params: List[Any]) -> Any:
+    """Helius RPC on the research key, with its own rate-limit bucket.
+
+    This is the ``rpc`` to inject into ``wallet_discovery.run_discovery``:
+    heavy one-off research that must never contend with (or be starved
+    by) the live signals on the main key. Falls back to the main key's
+    ``_rpc`` when no discovery key is configured, with a warning.
+    Never raises.
+    """
+    key = discovery_api_key()
+    if not key:
+        logger.warning("discovery_rpc: no research key configured; "
+                       "falling back to the main key (contention risk)")
+        return _rpc(method, params)
+    if _discovery_guard.cooldown_remaining() > 0:
+        return None  # own bucket's cooldown: fail-soft like any miss
+    payload = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": method,
+         "params": params}).encode()
+    req = urllib.request.Request(
+        _RPC_URL.format(key=key), data=payload,
+        headers={"Content-Type": "application/json",
+                 "User-Agent": "Mozilla/5.0",
+                 "Connection": "close"})
+    try:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+            result = json.loads(
+                resp.read().decode("utf-8", "replace")).get("result")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            wait = _discovery_guard.report_ratelimited()
+            logger.warning("discovery helius %s rate-limited (429); "
+                           "own cooldown %.0fs", method, wait)
+        else:
+            logger.warning("discovery helius %s failed: HTTP %s",
+                           method, exc.code)
+        return None
+    except Exception as exc:
+        logger.warning("discovery helius %s failed: %s", method, exc)
+        return None
+    _discovery_guard.report_success()
     return result
 
 
