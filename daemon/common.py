@@ -186,12 +186,32 @@ def get_adapter(config=None):
     return backend.broker_adapter()
 
 
+class _StateReadFailed(dict):
+    """Marker: the state READ itself failed (e.g. SQLite "database is
+    locked"). Behaves as an empty dict, but the caller must NOT persist
+    it — saving would permanently wipe good stored state (2026-10-10:
+    this is how the telegram bot lost its pairing). A fresh daemon with
+    nothing stored yet gets a plain {}, which is safe to save."""
+
+
+def state_load_ok(state: dict) -> bool:
+    """False when get_daemon_state's read failed: skip persisting."""
+    return not isinstance(state, _StateReadFailed)
+
+
 def get_daemon_state(store, name: str) -> dict:
-    """Last persisted state blob for a daemon (survives restarts)."""
+    """Last persisted state blob for a daemon (survives restarts).
+
+    Returns a plain {} for a fresh daemon, or _StateReadFailed (also
+    empty, but marked) when the read itself failed — check with
+    state_load_ok() before saving.
+    """
     try:
         rows = store.journal_query(kind="daemon_state", symbol=name, limit=1)
     except Exception:
-        return {}
+        logger.warning("daemon %s: state read failed; will not persist "
+                       "this cycle", name)
+        return _StateReadFailed()
     if not rows:
         return {}
     detail = rows[0].get("detail")

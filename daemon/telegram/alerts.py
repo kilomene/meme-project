@@ -411,6 +411,63 @@ def _momentum_alert(e: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _degen_alert(e: Dict[str, Any]) -> str:
+    """Degen-lane runner card — high-recall, real-money manual trading.
+
+    Unmistakable 🎲 DEGEN branding. Every risk factor is a visible label,
+    never hidden. Includes the downside math (what a rug costs at the
+    suggested size) and the smart-money read. This card is for the user's
+    OWN manual trading — the bot never trades real money.
+    """
+    sym = e.get("symbol") or "?"
+    lines = ["🎲 DEGEN — $%s" % sym]
+    lines.append("⚠️ HIGH RISK — real-money gamble, not a pick. "
+                 "Rugs expected.")
+    name = e.get("name")
+    if name:
+        lines.append(str(name)[:60])
+    lines.append("chain: %s · via %s" % (e.get("chain", "?"),
+                                         e.get("source", "?")))
+    if e.get("mint"):
+        lines.append("CA: %s" % e["mint"])
+    try:
+        lines.append("+%.1f%% / 24h · %+.1f%% / 1h" % (
+            float(e.get("chg_24h_pct") or 0),
+            float(e.get("chg_1h_pct") or 0)))
+    except (TypeError, ValueError):
+        pass
+    lines.append("mcap %s · liq %s" % (
+        _fmt_mcap(e.get("usd_market_cap")), _fmt_mcap(e.get("liq_usd"))))
+    score = e.get("degen_score")
+    if score is not None:
+        try:
+            lines.append("🎲 degen score %.0f/100 (3x-potential)" %
+                         float(score))
+        except (TypeError, ValueError):
+            pass
+    for reason in (e.get("degen_reasons") or [])[:4]:
+        lines.append("  • %s" % reason)
+    labels = e.get("degen_risks") or []
+    if labels:
+        lines.append("RISKS:")
+        for lab in labels[:6]:
+            lines.append("  %s" % lab)
+    buyers = e.get("degen_buyers") or []
+    if buyers:
+        lines.append("🧠 smart money: %s" % ", ".join(buyers[:5]))
+    else:
+        lines.append("🧠 smart money: none tracked in this")
+    size_note = e.get("degen_size_note")
+    if size_note:
+        lines.append(str(size_note))
+    lines.append("")
+    lines.append("🛡 honeypot/cannot-sell screened. Everything else is "
+                 "on YOU — check before you ape.")
+    if e.get("url"):
+        lines.append(str(e["url"]))
+    return "\n".join(lines)
+
+
 def _digest_item_line(item: Dict[str, Any]) -> str:
     """One digest item -> one compact card line (shared by all tiers)."""
     sym = item.get("symbol") or "?"
@@ -1358,6 +1415,7 @@ FORMATTERS: Dict[str, Callable[[Dict[str, Any]], str]] = {
     "launch.early_digest": _launch_early_digest,
     "degen.warning": _degen_warning,
     "launch.lowcap_runner": _launch_lowcap,
+    "degen.alert": _degen_alert,
     "launch.milestone": _launch_milestone,
     "launch.second_wave": _launch_second_wave,
     "launch.late_runner": _launch_late_runner,
@@ -1400,6 +1458,7 @@ def format_alert_markup(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     wallet without selecting text."""
     if event.get("event") in ("launch.early", "launch.detected",
                                "launch.lowcap_runner", "momentum.alert",
+                               "degen.alert",
                                "launch.milestone", "launch.second_wave",
                                "launch.late_runner", "launch.sustained",
                                "launch.thesis_break", "launch.plan_level_hit"):

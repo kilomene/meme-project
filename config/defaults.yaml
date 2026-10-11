@@ -445,6 +445,10 @@ memecoin:
     MAGICLAMP: "BgTMjtfbo2aSfFRguJ8CVX4g8c4zBRVosZjJcCuDFzjD"
     ARCADE: "GsYyeRX5nqh3KqgoWikjRzheTXYZgenNngrHdYZDpump"
     BUNKER: "BunkeRhcyfJ7dXXNA3kDi421tLijrqudb9ARytKrVbFa"
+    SIB: "3HKKrXhDvGFWPdkALw3KofESZexsEx9opGtq37n9pump"
+    MAGIC: "0xf1572d1da5c3cce14ee5a1c9327d17e9ff0e3f43"
+    QI: "8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ"
+    TAUFA: "0x41cf62ddb12bd287958616d43f5e1953cb422aac"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -873,6 +877,10 @@ symbols:
   - MAGICLAMP
   - ARCADE
   - BUNKER
+  - SIB
+  - MAGIC
+  - QI
+  - TAUFA
 
 timeframes:
   - H1
@@ -1270,7 +1278,8 @@ degen:
   shadow_tp_pct: 200.0              # shadow take-profit: close at +200% from hold-time mcap
   shadow_max_hold_hours: 24.0       # shadow timeout: close whatever remains after 24h
   shadow_pending_timeout_minutes: 60.0  # shadow pending: drop first-sight holds that never get a price after 60m (no-data, not a loss)
-  warn_enabled: true              # early-warning lane: UNCONFIRMED alerts for held-but-moving coins (main 1/100 stream untouched)
+  warn_enabled: false             # early-warning lane: UNCONFIRMED alerts for held-but-moving coins (main 1/100 stream untouched)
+  degen_lane_enabled: true        # degen lane: separate high-risk alert stream for manual trading (alerts-only, never paper entries)
   warn_min_score: 1.0             # warning floor: known score >= 1 (unknown/unscored stay silent)
   warn_max_per_hour: 4            # global rate limit for the warning lane
   warn_cooldown_hours: 0.5       # per-coin warning cooldown (0.5h = 30 minutes)
@@ -1298,7 +1307,7 @@ degen:
   latency_enabled: true            # entry-timing tracker on/off (measurement only: never trades, never gates)
   latency_window_coins: 100        # rolling window of the last N carded coins for median/p90 latency
   # --- second-wave re-entry ---
-  second_wave_enabled: true        # re-entry tracking on/off (card + paper entry on pullback->re-acceleration)
+  second_wave_enabled: false       # re-entry tracking on/off (card + paper entry on pullback->re-acceleration)
   second_wave_pullback_pct: 40.0   # pullback >= this % from the peak multiple marks the trough
   second_wave_releg_gain_pct: 50.0 # re-acceleration >= this % from the trough confirms the wave
   second_wave_reentry_window_min: 45.0  # trough older than this never fires (stale)

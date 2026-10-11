@@ -364,6 +364,15 @@ class LaunchScanner(Daemon):
                                                 poll_seconds=poll_seconds)
                 if fresh:
                     self._smart_fasttrack(config, state, fresh)
+                # Wallet-pack detection: record fresh buys for
+                # co-buy mining (mode-gated inside; off = no-op).
+                try:
+                    from . import packdetect  # noqa: PLC0415 (lazy)
+                    packdetect.record_fresh(state, config.degen, fresh,
+                                            time.time())
+                except Exception:
+                    logger.warning("packdetect record failed",
+                                   exc_info=True)
             except Exception:
                 logger.warning("smart-money poll failed", exc_info=True)
             try:
@@ -1409,7 +1418,102 @@ class LaunchScanner(Daemon):
             except Exception:
                 logger.exception("momentum confirm failed for %s", mint)
 
-    @staticmethod
+    def _maybe_degen_alert(self, config, state: Dict[str, Any],
+                           r: Dict[str, Any],
+                           report: Optional[Dict[str, Any]],
+                           now: float, event_bus) -> bool:
+        """Degen-lane evaluation hook. Returns True if a degen card fired.
+
+        Runs in parallel to the safe lane: evaluates 3x-potential via
+        ``degen.evaluate`` and emits a ``degen.alert`` event for
+        qualifiers. Hard-blocks honeypot/cannot-sell; everything else
+        becomes a card label. Feature-flagged by ``degen_lane_enabled``
+        (default off) with a daily card cap.
+        """
+        degen_cfg = config.degen
+        if not getattr(degen_cfg, "degen_lane_enabled", False):
+            return False
+        mint = r.get("mint")
+        if not mint:
+            return False
+        # Daily cap.
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        counts = state.setdefault("degen_day_counts", {})
+        if counts.get(day, 0) >= int(
+                getattr(degen_cfg, "degen_max_cards_per_day", 50) or 50):
+            return False
+        # Per-mint cooldown: one degen card per mint per day.
+        seen = state.setdefault("degen_seen_mints", {})
+        if seen.get(mint) == day:
+            return False
+
+        from daemon.launch_scanner import degen as degen_mod  # noqa: PLC0415
+        market = {
+            "mcap_usd": r.get("usd_market_cap") or 0.0,
+            "vol_usd": r.get("vol_24h_usd") or r.get("vol_usd") or 0.0,
+            "launched_ts": r.get("launched_ts") or 0.0,
+        }
+        # Smart-money buyers for this mint (best effort, cached in state).
+        try:
+            activity = state.get("smart_activity") or {}
+            buyer_wallets = list(activity.get(mint) or [])
+        except Exception:
+            buyer_wallets = []
+        buyers = [{"wallet": w} for w in buyer_wallets[:8]]
+        try:
+            from daemon.launch_scanner import smartgrade  # noqa: PLC0415
+            weights = smartgrade.wallet_weights(degen_cfg)
+        except Exception:
+            weights = {}
+        try:
+            qualifies, score, reasons, labels, names = degen_mod.evaluate(
+                mint, r.get("chain") or "solana", market, report,
+                buyers, weights, deployer_status="unknown",
+                degen=degen_cfg, now=now)
+        except Exception:
+            logger.exception("degen evaluate crashed for %s", mint)
+            return False
+        if not qualifies:
+            return False
+
+        entry_sol = float(getattr(degen_cfg, "degen_entry_sol", 0.01) or 0.01)
+        evt = {
+            "event": "degen.alert",
+            "chain": r.get("chain") or "solana",
+            "mint": mint,
+            "symbol": r.get("symbol") or "",
+            "name": r.get("name") or "",
+            "url": r.get("url") or "",
+            "source": r.get("source") or "degen-lane",
+            "usd_market_cap": market["mcap_usd"],
+            "vol_usd": market["vol_usd"],
+            "liq_usd": r.get("liq_usd"),
+            "degen_score": score,
+            "degen_reasons": reasons,
+            "degen_risks": labels,
+            "degen_buyers": names,
+            "degen_size_note": degen_mod.position_size_note(
+                entry_sol, market["mcap_usd"]),
+            "degen_entry_sol": entry_sol,
+        }
+        try:
+            event_bus.publish(evt)
+        except Exception:
+            logger.exception("degen alert publish failed for %s", mint)
+            return False
+        counts[day] = counts.get(day, 0) + 1
+        seen[mint] = day
+        # Expectancy ledger: record the alert for later outcome grading.
+        ledger = state.setdefault("degen_ledger", [])
+        ledger.append({"mint": mint, "symbol": evt["symbol"],
+                       "ts": now, "score": score,
+                       "entry_sol": entry_sol})
+        if len(ledger) > 500:
+            del ledger[:len(ledger) - 500]
+        logger.warning("DEGEN ALERT %s %s score=%.0f risks=%d",
+                       evt["symbol"], mint, score, len(labels))
+        return True
+
     @staticmethod
     def _early_warn_held(config, state: Dict[str, Any], door: str,
                          coin: Dict[str, Any],
@@ -1605,6 +1709,10 @@ class LaunchScanner(Daemon):
                 r.get("usd_market_cap") or 0.0,
                 "momentum-%s" % (r.get("lane") or "established"),
                 reason, report, now)
+            # Degen lane: held by the safe gate, but may still qualify
+            # for a high-risk card (honeypot/cannot-sell still block).
+            self._maybe_degen_alert(config, state, r, report, now,
+                                    event_bus)
             return
         score = (report or {}).get("score")
         if entry is None:
@@ -1661,6 +1769,9 @@ class LaunchScanner(Daemon):
                              "symbol": r.get("symbol") or ""}
             logger.warning("MOMENTUM ALERT [%s] %s %s +%.1f%%/24h safety=%s",
                            lane, r.get("symbol"), mint, chg24, score)
+            # Degen lane: parallel evaluation for high-risk card.
+            self._maybe_degen_alert(config, state, r, report, now,
+                                    event_bus)
             return
         if entry.get("entered"):
             return
@@ -1812,6 +1923,18 @@ class LaunchScanner(Daemon):
                         c.get("chain"), reason,
                         {"tier": tier, "usd_market_cap": mcap,
                          "safety_score": (report or {}).get("score")})
+                    # Degen lane: held by the safe gate, but may still
+                    # qualify for a high-risk card (honeypot/cannot-sell
+                    # still block). This is the lane that catches what
+                    # the 1/100 bar rejects — like today's 24x with
+                    # safety score 0.
+                    try:
+                        from agent import events as _eb  # noqa: PLC0415
+                        self._maybe_degen_alert(config, state, c, report,
+                                                now, _eb)
+                    except Exception:
+                        logger.exception("degen launch hook failed for %s",
+                                         mint)
                     shadow.maybe_open(state, degen, "launch",
                                       c.get("symbol"), mint,
                                       c.get("chain"), mcap, reason)

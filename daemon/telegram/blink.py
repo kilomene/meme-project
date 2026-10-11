@@ -29,9 +29,12 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger("forex_agent.daemon.telegram.blink")
 
 # -- tuning -----------------------------------------------------------------
-BLINK_POLL_S = 60.0        # re-read mcap + toggle blink phase this often
+# 2026-10-10: calmed after the Telegram flood-limit incident (bot hit
+# 429s; card edits every 60s on 20 cards were part of the volume).
+# Feature untouched — just gentler.
+BLINK_POLL_S = 120.0       # re-read mcap + toggle blink phase this often
 BLINK_TTL_S = 4 * 3600.0   # stop pulsing cards older than this
-BLINK_MAX = 20             # max concurrently pulsing cards (oldest evicted)
+BLINK_MAX = 12             # max concurrently pulsing cards (oldest evicted)
 DUMP_DRAWDOWN = 0.30       # peak -> -30% counts as dumping/rug
 DEAD_FRAC = 0.05           # below 5% of card mcap the coin is dead
 _MIN_CALL_GAP_S = 1.0      # DexScreener politeness gap (module-wide)
@@ -222,8 +225,17 @@ def poll(state: Dict[str, Any], client, now: Optional[float] = None) -> Dict[str
     """One pulse cycle: re-read mcaps, toggle phases, edit cards.
 
     Returns counters; never raises (per-card failures are isolated).
+    During a Telegram flood cooldown the whole cycle is skipped —
+    cards keep their last state instead of being dropped one by one.
     """
     now = now or time.time()
+    try:
+        flood = getattr(client, "flood", None)
+        if flood is not None and flood.cooling(now) > 0:
+            return {"live": 0, "dump": 0, "ended": 0, "failed": 0,
+                    "skipped_flood": 1}
+    except Exception:
+        pass
     reg = _registry(state)
     done = {"live": 0, "dump": 0, "ended": 0, "failed": 0}
     for key in list(reg.keys()):

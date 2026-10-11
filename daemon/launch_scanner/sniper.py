@@ -43,6 +43,8 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
       fp_composite  0-100 fingerprint composite (None when too early)
       fp_verdict    "HOT" / "WARMING" / "COLD" / None
       smart_buys    int — tracked wallets that bought this mint
+      pack_strength 0-1 — known wallet-pack coordinated buying
+                      (on-mode only: up to sniper_pack_bonus_max pts)
       rising_polls  int — consecutive rising observations
       buy_pressure  0-1 buys/(buys+sells) (None when unknown)
       hot_deployer  bool — deployer already cached AND hot in registry
@@ -101,6 +103,24 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
         else:
             reasons.append("%d smart buy%s" % (
                 n_raw, "" if n_raw == 1 else "s"))
+
+    # Wallet-pack bonus (ON mode only): coordinated buying by a known
+    # pack earns up to sniper_pack_bonus_max points scaled by pack
+    # strength. In measure/off mode pack_bonus_points() returns 0.0,
+    # so scoring is untouched until the user flips the switch.
+    try:
+        from . import packdetect as _packdetect  # noqa: PLC0415 (lazy)
+        _pstr = float(signals.get("pack_strength") or 0.0)
+        _pbonus = _packdetect.pack_bonus_points(degen, _pstr)
+    except Exception:
+        _pbonus = 0.0
+    if _pbonus > 0:
+        parts.append(_pbonus)
+        try:
+            _nm = int(signals.get("pack_members") or 0)
+        except (TypeError, ValueError):
+            _nm = 0
+        reasons.append("pack buy \U0001F43A (%d members)" % _nm)
 
     # Early velocity: consecutive rising polls. Needs at least 2 to
     # count as momentum; a single uptick is noise.
@@ -260,6 +280,23 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
         dep = (cent or {}).get("deployer") if isinstance(cent, dict) else None
         if dep and deployers.is_hot(dep, degen):
             signals["hot_deployer"] = True
+    except Exception:
+        pass
+    # Wallet-pack signal: coordinated buying by wallets that habitually
+    # co-buy. Mode-gated inside packdetect: off = 0.0; measure = logged
+    # only; on = also scored in rank_candidate. Never raises.
+    signals["pack_strength"] = 0.0
+    signals["pack_members"] = 0
+    try:
+        from . import packdetect  # noqa: PLC0415 (lazy: init order)
+        if mint and packdetect.mode(degen) != "off":
+            sig = packdetect.pack_signal_for_mint(state, degen, mint)
+            signals["pack_strength"] = float(sig.get("strength") or 0.0)
+            signals["pack_members"] = len(sig.get("members") or [])
+            if signals["pack_strength"] > 0:
+                signals["pack_packs"] = [p["pack_id"]
+                                         for p in (sig.get("packs") or [])]
+                packdetect.measure(state, degen, mint, sig)
     except Exception:
         pass
     return signals

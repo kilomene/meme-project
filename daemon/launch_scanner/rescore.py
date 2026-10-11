@@ -266,6 +266,18 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
     try:
         payload = rec.get("payload") or {}
         c, new_cand, entry = _rebuild(payload)
+        # Live-history merge (fix 2026-10-10): _rebuild produces a
+        # birth-frozen entry, but the re-score must rank on LIVE signals.
+        # Merge the freshest mcap series from the scanner's seen map so
+        # velocity/pressure reflect the +5/+15min reality, not birth.
+        try:
+            live_hist = ((state.get("seen") or {}).get(mint)
+                         or {}).get("mcap") or []
+            if live_hist:
+                entry["mcap"] = [list(pt) for pt in live_hist[-40:]]
+        except Exception:
+            logger.warning("rescore live-history merge failed for %s",
+                           mint, exc_info=True)
         try:
             res = scanner._sniper_rank(config, state, c, entry, new_cand)
         except Exception:

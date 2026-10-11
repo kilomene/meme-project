@@ -31,14 +31,14 @@ import stat
 import sys
 from typing import Any, Dict, List, Optional
 
-from daemon.common import Daemon, get_daemon_state, get_store, main, save_daemon_state
+from daemon.common import Daemon, get_daemon_state, get_store, main, save_daemon_state, state_load_ok
 from agent.events import bus as event_bus
 
 from .alerts import format_alert, format_alert_markup
 from . import blink as _blink
 from . import filters as _filters
 from . import thesis_watch as _thesis_watch
-from .client import TelegramClient, TelegramError, redact
+from .client import TelegramClient, TelegramError, TelegramFloodError, redact
 from .commands import HandlerContext, handle_callback, handle_message
 from .security import SecurityContext
 
@@ -144,12 +144,26 @@ class TelegramDaemon(Daemon):
     def run_once(self) -> None:
         store = get_store()
         event_bus.configure(store=store)
+        # state_load_ok False (e.g. DB locked on read) -> run read-only
+        # this cycle: never persist, or the empty state wipes pairing
+        # and cursor (2026-10-10 outage).
         state = get_daemon_state(store, self.name)
+        _state_ok = state_load_ok(state)
         client = self._ensure_client()
         if client is None:
             logger.debug("telegram: no bot token configured; idle")
-            save_daemon_state(store, self.name, state)
+            if _state_ok:
+                save_daemon_state(store, self.name, state)
             return
+        # Restore flood cooldown across restarts: a restart must not
+        # reset the backoff and re-hammer Telegram (2026-10-10).
+        try:
+            flood = getattr(client, "flood", None)
+            if flood is not None:
+                flood.cool_until = float(
+                    state.get("flood_cool_until") or 0.0)
+        except (TypeError, ValueError):
+            pass
         sec = SecurityContext(state)
 
         ctx = HandlerContext(
@@ -215,7 +229,12 @@ class TelegramDaemon(Daemon):
         except Exception:
             logger.exception("thesis_watch maybe_check crashed")
 
-        save_daemon_state(store, self.name, state)
+        # Never persist when the initial read failed: an empty state
+        # would wipe pairing/cursor (2026-10-10 outage).
+        if _state_ok:
+            save_daemon_state(store, self.name, state)
+        else:
+            logger.warning("telegram: skipping state persist after failed read")
 
     # -- update routing --------------------------------------------------
     def _route_update(self, ctx: HandlerContext, client: TelegramClient,
@@ -320,6 +339,19 @@ class TelegramDaemon(Daemon):
             try:
                 result = client.send_message(chat_id, send_text,
                                              reply_markup=markup)
+            except TelegramFloodError as exc:
+                # Backoff, not an error: stay quiet, keep the alert
+                # queued, persist the cooldown so a restart can't
+                # reset it and re-hammer (2026-10-10).
+                logger.info("telegram flood cooldown: %s", exc)
+                try:
+                    flood = getattr(client, "flood", None)
+                    if flood is not None:
+                        state["flood_cool_until"] = float(
+                            flood.cool_until)
+                except (TypeError, ValueError):
+                    pass
+                break  # do NOT advance past the unsent alert
             except TelegramError as exc:
                 logger.warning("telegram alert send failed: %s", exc)
                 break  # do NOT advance past a failed send; retry next poll

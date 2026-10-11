@@ -240,3 +240,119 @@ def test_run_discovery_disabled_and_no_rpc(home):
     assert out["reason"] == "disabled"
     out = wd.run_discovery({}, Degen(), [], rpc=None)
     assert out["reason"] == "no-rpc"
+
+
+# ---------------------------------------------------------------------------
+# Pagination regression (2026-10-10): early_buyers_for_mint used to fetch
+# only the newest 100 signatures, so any runner with >100 txs since launch
+# silently returned zero buyers. It must now walk back to the launch.
+# ---------------------------------------------------------------------------
+
+class PagingRPC:
+    """Canned Helius that honors limit/before, newest-first."""
+
+    def __init__(self, sigs, txs):
+        # sigs: [(signature, block_time)] newest-first; txs: {sig: tx}
+        self.sigs = list(sigs)
+        self.txs = dict(txs)
+        self.sig_calls = 0
+
+    def __call__(self, method, params):
+        if method == "getSignaturesForAddress":
+            self.sig_calls += 1
+            opts = params[1] if len(params) > 1 else {}
+            limit = int(opts.get("limit") or 100)
+            before = opts.get("before")
+            start = 0
+            if before:
+                for i, (s, _bt) in enumerate(self.sigs):
+                    if s == before:
+                        start = i + 1
+                        break
+            return [{"signature": s, "blockTime": bt}
+                    for s, bt in self.sigs[start:start + limit]]
+        if method == "getTransaction":
+            return self.txs.get(params[0], {})
+        raise AssertionError("unexpected rpc %s" % method)
+
+
+def _deep_history(t0, n=250):
+    """250 sigs newest-first; launch window lives at indexes 128..212,
+    deeper than any single page — the old code found nothing here."""
+    sigs, txs = [], {}
+    for i in range(n):
+        sig = "sig%03d" % i
+        bt = t0 + 10000 - i * 50
+        sigs.append((sig, bt))
+        if t0 - 600 <= bt <= t0 + 3600:
+            txs[sig] = _tx({"w%03d" % i: (0, 10.0)})
+    return sigs, txs
+
+
+def test_pagination_reaches_launch_beyond_first_page():
+    t0 = 1_700_000_000.0
+    sigs, txs = _deep_history(t0)
+    rpc = PagingRPC(sigs, txs)
+    buyers = wd.early_buyers_for_mint(rpc, "MINT1", t0,
+                                      early_window_s=3600.0, sleep_s=0)
+    # 85 in-window sigs; max_sigs=30 earliest -> w212..w183 (smallest
+    # blockTime first: w212 bought right at the launch edge).
+    assert len(buyers) == 30
+    assert "w212" in buyers and "w183" in buyers
+    assert "w182" not in buyers  # beyond max_sigs
+    assert rpc.sig_calls == 3  # walked 3 pages to pass the window
+
+
+def test_pagination_oldest_first_ordering():
+    t0 = 1_700_000_000.0
+    sigs, txs = _deep_history(t0)
+    rpc = PagingRPC(sigs, txs)
+    buyers = wd.early_buyers_for_mint(rpc, "MINT1", t0,
+                                      early_window_s=3600.0, sleep_s=0)
+    # Earliest in-window buy has the smallest blockTime.
+    assert buyers["w212"] < buyers["w183"]
+
+
+def test_pagination_respects_max_pages():
+    t0 = 1_700_000_000.0
+    sigs, txs = _deep_history(t0)
+    rpc = PagingRPC(sigs, txs)
+    buyers = wd.early_buyers_for_mint(rpc, "MINT1", t0,
+                                      early_window_s=3600.0, sleep_s=0,
+                                      max_pages=1)
+    assert rpc.sig_calls == 1
+    # Page 1 (newest 100) holds no in-window sigs -> nothing found,
+    # but it terminates instead of hanging.
+    assert buyers == {}
+
+
+def test_pagination_terminates_when_before_ignored():
+    # FakeRPC (above) ignores limit/before and returns everything every
+    # time: the walk must still terminate via the no-progress guard.
+    t0 = 1_700_000_000.0
+    sigs = [("sig_new", t0 + 7200), ("sig_mid", t0 + 600)]
+    txs = {"MINT1": {"sig_mid": _tx({"mid": (0, 50.0)}),
+                     "sig_new": _tx({"late": (0, 50.0)})}}
+    rpc = FakeRPC({"MINT1": sigs}, txs)
+    buyers = wd.early_buyers_for_mint(rpc, "MINT1", t0,
+                                      early_window_s=3600.0, sleep_s=0)
+    assert set(buyers) == {"mid"}
+
+
+def test_pagination_dedupes_overlapping_pages():
+    t0 = 1_700_000_000.0
+    sigs, txs = _deep_history(t0)
+
+    class OverlapRPC(PagingRPC):
+        def __call__(self, method, params):
+            if method == "getSignaturesForAddress":
+                # return each page twice to simulate overlap
+                out = super().__call__(method, params)
+                return out + out
+            return super().__call__(method, params)
+
+    rpc = OverlapRPC(sigs, txs)
+    buyers = wd.early_buyers_for_mint(rpc, "MINT1", t0,
+                                      early_window_s=3600.0, sleep_s=0,
+                                      max_sigs=200)
+    assert len(buyers) == 85  # all in-window, counted once

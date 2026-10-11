@@ -524,6 +524,11 @@ class DegenConfig:
     shadow_tp_pct: float = field(default_factory=lambda: _float("DEGEN_SHADOW_TP_PCT", _y("degen", "shadow_tp_pct", default=200.0)))
     shadow_max_hold_hours: float = field(default_factory=lambda: _float("DEGEN_SHADOW_MAX_HOLD_HOURS", _y("degen", "shadow_max_hold_hours", default=24.0)))
     shadow_pending_timeout_minutes: float = field(default_factory=lambda: _float("DEGEN_SHADOW_PENDING_TIMEOUT_MINUTES", _y("degen", "shadow_pending_timeout_minutes", default=60.0)))
+    # Degen lane: separate high-risk alert stream for manual trading.
+    # Alerts-only (never paper entries). Default OFF until verified.
+    degen_lane_enabled: bool = field(default_factory=lambda: _bool("DEGEN_LANE_ENABLED", _y("degen", "degen_lane_enabled", default=False)))
+    # Second-wave re-entry lane: card + paper entry on pullback->re-acceleration.
+    second_wave_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SECOND_WAVE_ENABLED", _y("degen", "second_wave_enabled", default=True)))
     # Early-warning lane: UNCONFIRMED alerts for gate-held coins that are
     # still showing run signals. Main 1/100 stream untouched.
     warn_enabled: bool = field(default_factory=lambda: _bool("DEGEN_WARN_ENABLED", _y("degen", "warn_enabled", default=True)))

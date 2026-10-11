@@ -22,9 +22,10 @@ adds wallets with the existing ``/smartadd`` command. No feedback.py
 changes are needed for this module.
 
 Budgets keep the Helius free tier safe: ``discovery_max_runners`` per run
-(default 10), ``discovery_max_sigs`` per mint (default 30), a short sleep
-between RPC calls, and ``discovery_interval_s`` throttling (default 24h)
-in :func:`run_discovery`.
+(default 10), ``discovery_max_sigs`` per mint (default 30),
+``discovery_max_pages`` signature-history pages per mint (default 80),
+a short sleep between RPC calls, and ``discovery_interval_s``
+throttling (default 24h) in :func:`run_discovery`.
 
 This module is NOT wired into the live daemon. Every function takes
 explicit inputs (``rpc`` injected, registry passed in) so it is fully
@@ -117,30 +118,60 @@ def early_buyers_for_mint(rpc: Callable[[str, List[Any]], Any],
                          first_seen_ts: float,
                          early_window_s: float = 3600.0,
                          max_sigs: int = 30,
-                         sleep_s: float = 0.15) -> Dict[str, float]:
+                         sleep_s: float = 0.15,
+                         max_pages: int = 80) -> Dict[str, float]:
     """Wallets that bought ``mint`` inside the early window.
 
     Returns ``{wallet: first_buy_ts}``. Only transactions with blockTime in
     ``[first_seen_ts - 600, first_seen_ts + early_window_s]`` count, so a
     wallet that aped at the top hours later is not credited as "early".
-    ``rpc`` is injected (``smartmoney._rpc`` in production). Never raises.
+    ``rpc`` is injected (``smartmoney.discovery_rpc`` in production).
+    Never raises.
+
+    Pagination: the API returns newest-first and a busy runner's launch
+    transactions sit thousands of signatures deep — far beyond any
+    single page. We walk backward with the ``before`` cursor until we
+    pass the early window (or hit ``max_pages``), then resolve the
+    *earliest* in-window signatures. Without this the scan silently
+    returns nothing for any runner older than ~1 hour of heavy trading.
     """
     buyers: Dict[str, float] = {}
     try:
         if not mint:
             return buyers
-        sigs = rpc("getSignaturesForAddress",
-                   [mint, {"limit": 100}]) or []
-        # API returns newest-first; the early buyers are at the tail.
-        sigs = sigs[-max_sigs:] if len(sigs) > max_sigs else sigs
         lo = first_seen_ts - 600.0
         hi = first_seen_ts + max(60.0, early_window_s)
-        for s in reversed(sigs):  # oldest first
-            try:
+        # Walk newest -> oldest, collecting signature history until we
+        # pass the early window. Stops: empty page, walked past ``lo``,
+        # short page (genesis reached), cursor not advancing (a fake or
+        # RPC ignoring ``before``), or the page budget.
+        seen: Dict[str, float] = {}  # sig -> blockTime, deduped
+        before: Optional[str] = None
+        for _ in range(max(1, int(max_pages or 80))):
+            opts: Dict[str, Any] = {"limit": 100}
+            if before:
+                opts["before"] = before
+            page = rpc("getSignaturesForAddress", [mint, opts]) or []
+            if not page:
+                break
+            for s in page:
                 sig = (s or {}).get("signature")
-                bt = _f((s or {}).get("blockTime"), 0.0)
-                if not sig or not (lo <= bt <= hi):
-                    continue
+                if sig and sig not in seen:
+                    seen[sig] = _f((s or {}).get("blockTime"), 0.0)
+            last = page[-1] or {}
+            oldest_bt = _f(last.get("blockTime"), 0.0)
+            last_sig = last.get("signature")
+            if oldest_bt < lo or last_sig == before or len(page) < 100:
+                break
+            before = last_sig
+            if sleep_s:
+                time.sleep(sleep_s)
+        # Earliest in-window signatures first: those are the launch buys.
+        ordered = sorted(
+            ((sig, bt) for sig, bt in seen.items() if lo <= bt <= hi),
+            key=lambda kv: kv[1])[:max(1, int(max_sigs or 30))]
+        for sig, bt in ordered:
+            try:
                 tx = rpc("getTransaction",
                          [sig, {"encoding": "jsonParsed",
                                 "maxSupportedTransactionVersion": 0}]) or {}
@@ -166,7 +197,8 @@ def score_wallets(runners: List[Dict[str, Any]],
                   early_window_s: float = 3600.0,
                   max_sigs: int = 30,
                   max_runners: int = 10,
-                  sleep_s: float = 0.15) -> Dict[str, Dict[str, Any]]:
+                  sleep_s: float = 0.15,
+                  max_pages: int = 80) -> Dict[str, Dict[str, Any]]:
     """Score candidate wallets by early-buy hit rate across runners.
 
     ``runners``: ``[{mint, symbol, peak_mult, first_seen_ts}]`` — the
@@ -185,7 +217,7 @@ def score_wallets(runners: List[Dict[str, Any]],
             buyers = early_buyers_for_mint(
                 rpc, mint, _f(r.get("first_seen_ts")),
                 early_window_s=early_window_s, max_sigs=max_sigs,
-                sleep_s=sleep_s)
+                sleep_s=sleep_s, max_pages=max_pages)
             for wallet, _bt in buyers.items():
                 if wallet in deployers:
                     continue
@@ -369,6 +401,7 @@ def run_discovery(state: Dict[str, Any],
             max_sigs=int(_cfg(degen, "discovery_max_sigs", 30) or 30),
             max_runners=int(_cfg(degen, "discovery_max_runners", 10)
                             or 10),
+            max_pages=int(_cfg(degen, "discovery_max_pages", 80) or 80),
             sleep_s=0.2)
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         props = discovery_proposals(

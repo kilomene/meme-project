@@ -241,5 +241,67 @@ class RescorePayloadTest(unittest.TestCase):
         self.assertEqual(rent["mcap"], [[1234.0, 20000.0]])
 
 
+class RescoreLiveHistoryTest(unittest.TestCase):
+    """Regression test (2026-10-10): the re-score ranked on a
+    birth-frozen entry — _rebuild never merged the live mcap series,
+    so velocity was structurally zero and every re-score died at 0.0.
+    The fix merges state["seen"][mint]["mcap"] at fire time."""
+
+    def _state_with_live_hist(self):
+        now = time.time()
+        return {
+            "seen": {
+                "M1": {"mcap": [[now - 300, 20000.0],
+                                [now - 120, 35000.0],
+                                [now - 30, 45000.0]]},
+            },
+            "sniper_rescore": {
+                "M1": {"first_ts": now - 300, "fired": [],
+                       "payload": _payload("M1")},
+            },
+        }
+
+    def test_rescore_uses_live_mcap_history(self):
+        captured = {}
+
+        class CapScanner(_Scanner):
+            def _sniper_rank(self, config, state, c, entry, new_cand):
+                captured["mcap"] = list(entry.get("mcap") or [])
+                return super()._sniper_rank(config, state, c, entry,
+                                            new_cand)
+
+        state = self._state_with_live_hist()
+        now = time.time()
+        rec = state["sniper_rescore"]["M1"]
+        rescore._rescore_once(CapScanner(rank_score=0.0), _cfg(),
+                              state, _degen(), "M1", rec, now, 300.0)
+        hist = captured.get("mcap") or []
+        # Live history (3 points, latest $45k) replaced the frozen
+        # birth snapshot (1 point at $20k).
+        self.assertEqual(len(hist), 3)
+        self.assertEqual(hist[-1][1], 45000.0)
+
+    def test_missing_seen_falls_back_to_payload(self):
+        captured = {}
+
+        class CapScanner(_Scanner):
+            def _sniper_rank(self, config, state, c, entry, new_cand):
+                captured["mcap"] = list(entry.get("mcap") or [])
+                return super()._sniper_rank(config, state, c, entry,
+                                            new_cand)
+
+        state = {"seen": {},
+                 "sniper_rescore": {
+                     "M1": {"first_ts": time.time() - 300, "fired": [],
+                            "payload": _payload("M1")},
+                 }}
+        rec = state["sniper_rescore"]["M1"]
+        rescore._rescore_once(CapScanner(rank_score=0.0), _cfg(),
+                              state, _degen(), "M1", rec,
+                              time.time(), 300.0)
+        # No live history: the birth payload's single point survives.
+        self.assertEqual(captured.get("mcap"), [[1000.0, 20000.0]])
+
+
 if __name__ == "__main__":
     unittest.main()
