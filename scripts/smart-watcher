@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Smart-wallet watcher: real-time bridge to degen lane.
+
+Polls the 4 tracked smart wallets every 60s via Helius RPC.
+When a wallet buys a NEW mint, immediately enriches it and fires
+a 🎲 DEGEN card if it passes safety + basic filters.
+
+This is the highest-conviction signal — smart money moving first.
+"""
+import json
+import logging
+import os
+import time
+import urllib.request
+import urllib.parse
+
+logging.basicConfig(level=logging.WARNING,
+                    format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger("smart-watcher")
+
+HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
+SEEN_FILE = os.path.join(HOME, "degen_seen.json")
+TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
+
+POLL_SECS = 60
+
+
+def _http(url, data=None, timeout=15):
+    try:
+        headers = {"User-Agent": "forex-agent/1.0",
+                   "Content-Type": "application/json"}
+        body = json.dumps(data).encode() if data else None
+        req = urllib.request.Request(url, data=body, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except Exception:
+        return None
+
+
+def get_helius_key():
+    try:
+        with open(os.path.join(HOME, "helius", "api_key")) as f:
+            return f.read().strip()
+    except Exception:
+        return None
+
+
+def get_wallets():
+    try:
+        with open(os.path.join(HOME, "launch_scanner",
+                               "smart_wallets.json")) as f:
+            return list(json.load(f).keys())
+    except Exception:
+        return []
+
+
+def rpc(method, params, api_key):
+    url = "https://mainnet.helius-rpc.com/?api-key=%s" % api_key
+    resp = _http(url, {"jsonrpc": "2.0", "id": 1,
+                       "method": method, "params": params})
+    return (resp or {}).get("result")
+
+
+def get_bought_mints(wallet, sig, api_key):
+    """Extract bought mints from a transaction."""
+    tx = rpc("getTransaction",
+             [sig, {"encoding": "json",
+                    "maxSupportedTransactionVersion": 0}],
+             api_key)
+    if not tx:
+        return []
+    mints = set()
+    try:
+        meta = tx.get("meta") or {}
+        # Check token balances changes
+        pre = {b.get("mint"): b for b in (meta.get("preTokenBalances") or [])}
+        post = meta.get("postTokenBalances") or []
+        acct_keys = (tx.get("transaction") or {}).get(
+            "message", {}).get("accountKeys") or []
+        for b in post:
+            mint = b.get("mint", "")
+            if not mint.endswith("pump"):
+                continue
+            owner_idx = b.get("owner", "")
+            # Check if this wallet gained tokens
+            pre_amt = 0
+            for pb in (meta.get("preTokenBalances") or []):
+                if (pb.get("mint") == mint and
+                        pb.get("owner") == b.get("owner")):
+                    pre_amt = float(
+                        (pb.get("uiTokenAmount") or {}).get("uiAmount") or 0)
+            post_amt = float(
+                (b.get("uiTokenAmount") or {}).get("uiAmount") or 0)
+            if post_amt > pre_amt and post_amt > 0:
+                # Check owner is our wallet
+                owner = b.get("owner", "")
+                if isinstance(owner, str) and owner == wallet:
+                    mints.add(mint)
+    except Exception:
+        pass
+    return list(mints)
+
+
+def check_safety(mint):
+    try:
+        data = _http(
+            "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
+            timeout=8)
+        if not data:
+            return True, "unvetted"
+        for r in (data.get("risks") or []):
+            name = (r.get("name") or "").lower()
+            level = (r.get("level") or "").lower()
+            if level == "danger" and any(
+                    k in name for k in ("honeypot", "cannot sell",
+                                        "transfer blocked")):
+                return False, r.get("name", "?")
+        return True, "ok"
+    except Exception:
+        return True, "unvetted"
+
+
+def enrich(mint):
+    pairs = _http(
+        "https://api.dexscreener.com/tokens/v1/solana/%s" % mint)
+    if not pairs:
+        return None
+    p0 = pairs[0]
+    return {
+        "mcap": float(p0.get("marketCap") or p0.get("fdv") or 0),
+        "price": float(p0.get("priceUsd") or 0),
+        "vol": float((p0.get("volume") or {}).get("h24") or 0),
+        "liq": float((p0.get("liquidity") or {}).get("usd") or 0),
+        "symbol": (p0.get("baseToken") or {}).get("symbol") or "?",
+    }
+
+
+def send_card(text, mint=""):
+    try:
+        with open(os.path.join(HOME, "telegram", "bot_token")) as f:
+            token = f.read().strip()
+        keyboard = None
+        if mint:
+            keyboard = json.dumps({
+                "inline_keyboard": [[{
+                    "text": "📋 Copy CA",
+                    "copy_text": {"text": mint},
+                }]],
+            })
+        payload = {"chat_id": "6883056760", "text": text}
+        if keyboard:
+            payload["reply_markup"] = keyboard
+        data = urllib.parse.urlencode(payload).encode()
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot%s/sendMessage" % token, data=data)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read().decode()).get("ok", False)
+    except Exception as e:
+        logger.warning("send failed: %s", e)
+        return False
+
+
+def fmt(v):
+    if not v:
+        return "?"
+    if v >= 1e6:
+        return "$%.1fM" % (v / 1e6)
+    if v >= 1e3:
+        return "$%.0fk" % (v / 1e3)
+    return "$%.0f" % v
+
+
+def load_seen():
+    try:
+        with open(SEEN_FILE) as f:
+            return set(json.load(f))
+    except Exception:
+        return set()
+
+
+def save_seen(seen):
+    try:
+        with open(SEEN_FILE, "w") as f:
+            json.dump(sorted(seen)[-500:], f)
+    except Exception:
+        pass
+
+
+def main():
+    api_key = get_helius_key()
+    if not api_key:
+        logger.warning("no helius key, exiting")
+        return
+    wallets = get_wallets()
+    if not wallets:
+        logger.warning("no wallets, exiting")
+        return
+    logger.warning("smart watcher started: %d wallets", len(wallets))
+
+    seen = load_seen()
+    last_sig = {}
+    # Initialize: get current latest sig for each wallet
+    for w in wallets:
+        sigs = rpc("getSignaturesForAddress",
+                   [w, {"limit": 5}], api_key) or []
+        if sigs and sigs[0].get("signature"):
+            last_sig[w] = sigs[0]["signature"]
+        time.sleep(0.3)
+
+    while True:
+        try:
+            for wallet in wallets:
+                sigs = rpc("getSignaturesForAddress",
+                           [wallet, {"limit": 10}], api_key) or []
+                if not sigs:
+                    continue
+                prev = last_sig.get(wallet)
+                new_sigs = []
+                for s in sigs:
+                    sig = (s or {}).get("signature")
+                    if not sig:
+                        continue
+                    if sig == prev:
+                        break
+                    new_sigs.append(sig)
+                if sigs and sigs[0].get("signature"):
+                    last_sig[wallet] = sigs[0]["signature"]
+                # Check each new tx for buys
+                for sig in reversed(new_sigs):
+                    for mint in get_bought_mints(wallet, sig, api_key):
+                        if mint in seen:
+                            continue
+                        seen.add(mint)
+                        logger.warning("SMART BUY: %s bought %s",
+                                       wallet[:6], mint[:8])
+                        # Safety check
+                        safe, reason = check_safety(mint)
+                        if not safe:
+                            logger.warning("SAFETY BLOCK %s", mint[:8])
+                            continue
+                        info = enrich(mint)
+                        if not info or info["mcap"] < 10000:
+                            continue
+                        # Fire degen card
+                        lines = [
+                            "🎲 DEGEN — $%s 🧠 SMART MONEY" % info["symbol"],
+                            "⚡ Wallet %s just bought" % wallet[:6],
+                            "⚠️ HIGH RISK — real-money gamble, not a pick.",
+                            "CA: %s" % mint,
+                            "mcap %s · vol %s · liq %s" % (
+                                fmt(info["mcap"]), fmt(info["vol"]),
+                                fmt(info["liq"])),
+                            "🛡️ safety: %s" % reason,
+                            "💸 If this rugs, you lose 0.010 SOL.",
+                        ]
+                        if send_card("\n".join(lines), mint=mint):
+                            logger.warning("SMART CARD sent %s",
+                                           info["symbol"])
+                            # Track
+                            try:
+                                outcomes = {}
+                                if os.path.exists(TRACK_FILE):
+                                    with open(TRACK_FILE) as f:
+                                        outcomes = json.load(f)
+                                outcomes[mint] = {
+                                    "symbol": info["symbol"],
+                                    "alert_ts": time.time(),
+                                    "alert_price": info["price"],
+                                    "alert_mcap": info["mcap"],
+                                    "source": "smart_wallet",
+                                }
+                                with open(TRACK_FILE, "w") as f:
+                                    json.dump(outcomes, f)
+                            except Exception:
+                                pass
+                    time.sleep(0.3)
+                time.sleep(0.5)
+            save_seen(seen)
+        except Exception:
+            logger.exception("watcher loop failed")
+        time.sleep(POLL_SECS)
+
+
+if __name__ == "__main__":
+    main()

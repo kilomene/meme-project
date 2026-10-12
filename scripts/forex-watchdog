@@ -29,6 +29,33 @@ before="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 start_out="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" start 2>&1)" || exit 2
 after="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 
+# Degen feed: standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/degen-feed" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-feed \
+        > "$HOME_DIR/log/degen-feed.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-feed" >> "$WLOG"
+    after="$after + degen-feed"
+fi
+
+# Smart watcher: real-time smart-wallet -> degen bridge. Check and restart.
+if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/smart-watcher \
+        > "$HOME_DIR/log/smart-watcher.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead smart-watcher" >> "$WLOG"
+    after="$after + smart-watcher"
+fi
+
+# Challenge trader: paper trades for user challenges. Check and restart.
+if ! pgrep -f "scripts/challenge-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/challenge-trader \
+        > "$HOME_DIR/log/challenge-trader.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead challenge-trader" >> "$WLOG"
+    after="$after + challenge-trader"
+fi
+
 actions="none"
 if [ "$before" != "$after" ]; then
     actions="restarted dead daemons"

@@ -430,14 +430,15 @@ def _degen_alert(e: Dict[str, Any]) -> str:
                                          e.get("source", "?")))
     if e.get("mint"):
         lines.append("CA: %s" % e["mint"])
-    try:
-        lines.append("+%.1f%% / 24h · %+.1f%% / 1h" % (
-            float(e.get("chg_24h_pct") or 0),
-            float(e.get("chg_1h_pct") or 0)))
-    except (TypeError, ValueError):
-        pass
-    lines.append("mcap %s · liq %s" % (
-        _fmt_mcap(e.get("usd_market_cap")), _fmt_mcap(e.get("liq_usd"))))
+    price = e.get("price_usd")
+    if price:
+        try:
+            lines.append("price $%.8f" % float(price))
+        except (TypeError, ValueError):
+            pass
+    lines.append("mcap %s · 24h vol %s · liq %s" % (
+        _fmt_mcap(e.get("usd_market_cap")), _fmt_mcap(e.get("vol_24h_usd")),
+        _fmt_mcap(e.get("liq_usd"))))
     score = e.get("degen_score")
     if score is not None:
         try:

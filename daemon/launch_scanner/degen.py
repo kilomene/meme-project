@@ -222,7 +222,7 @@ def evaluate(mint: str,
     calibration (71% precision, 89% recall on confirmed coins).
     """
     now = now if now is not None else time.time()
-    min_score = _cfg(degen, "degen_min_score", 60.0)
+    min_score = _cfg(degen, "degen_min_score", 30.0)
 
     block = hard_block_reason(safety_report)
     if block:
@@ -258,11 +258,59 @@ def evaluate(mint: str,
         reasons.append("fresh %.0f/10" % fr_score)
 
     labels = risk_labels(safety_report, deployer_status)
-    # Must have the mcap footprint — without it, it's a guess, not a signal.
-    qualifies = score >= min_score and mc_score >= 15 and to_score > 0
+    # Two paths to qualify:
+    # 1. Footprint path: mcap sweet spot + turnover (proven 71% precision).
+    # 2. Early path: strong smart money + fresh (for brand-new coins with
+    #    no volume data yet — the data arrives on later polls).
+    footprint_ok = mc_score >= 15 and to_score > 0
+    early_ok = sm_score >= 12 and fr_score >= 7
+    qualifies = score >= min_score and (footprint_ok or early_ok)
     if not qualifies and score >= min_score:
         reasons.append("held: missing mcap/turnover footprint")
     return qualifies, round(score, 1), reasons, labels, sm_names
+
+
+def evaluate_launch(mint: str,
+                    chain: str,
+                    market: Dict[str, Any],
+                    safety_report: Optional[Dict[str, Any]],
+                    degen: Any = None,
+                    now: Optional[float] = None) -> Tuple[bool, float,
+                                                         List[str],
+                                                         List[str]]:
+    """Loose first-sight screen for the launch path.
+
+    At launch detection there's almost no data (no volume, no mcap).
+    This doesn't pretend to predict — it filters for *gambleable*:
+    has a CA, not a honeypot, not dust, fresh. The risk labels carry
+    the truth. The user's expectancy math (3 rugs / 2 winners at 3x+)
+    is what makes this work, not precision.
+    """
+    now = now if now is not None else time.time()
+
+    block = hard_block_reason(safety_report)
+    if block:
+        return False, 0.0, [block], risk_labels(safety_report, "unknown")
+
+    mcap = _f(market.get("mcap_usd"), 0.0)
+    launched_ts = _f(market.get("launched_ts"), 0.0)
+    age_min = (now - launched_ts) / 60.0 if launched_ts > 0 else 0.0
+
+    # Dust filter: below $10k there's no room for a run.
+    if 0 < mcap < _DUST_MCAP_USD:
+        return False, 0.0, ["dust mcap"], risk_labels(safety_report,
+                                                     "unknown")
+    # Too old: if it's been hours with no traction, it's not a runner.
+    if age_min > 120:
+        return False, 0.0, ["stale (>2h, no run)"],
+        risk_labels(safety_report, "unknown")
+
+    reasons = ["fresh launch", "gambleable (not honeypot)"]
+    if mcap >= 30_000:
+        reasons.append("mcap $%.0fk" % (mcap / 1000))
+    labels = risk_labels(safety_report, "unknown")
+    # Score is informational; this path qualifies on filters, not points.
+    return True, 35.0, reasons, labels
 
 
 def position_size_note(entry_sol: float, mcap_usd: float) -> str:

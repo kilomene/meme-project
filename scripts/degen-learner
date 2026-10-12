@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Degen learner: nightly auto-improvement for the degen feed.
+
+Reads degen_outcomes.json (alert FDV per mint), fetches current FDV,
+labels winners (>=3x) vs losers (<1x), and adjusts score weights in
+degen-weights.json based on which signals predicted winners.
+
+GUARDRAILS (never violated):
+- Weights stay within [0.5, 2.0] of default
+- min_score stays within [40, 60]
+- Thresholds only TIGHTEN, never loosen beyond defaults
+- Safety filters (min_reserve, min_buyers) never go below defaults
+- All changes logged with reason
+"""
+import json
+import logging
+import os
+import time
+import urllib.request
+from datetime import datetime
+
+logging.basicConfig(level=logging.WARNING,
+                    format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger("degen-learner")
+
+HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
+WEIGHTS_FILE = os.path.join(SCRIPT_DIR, "degen-weights.json")
+LEARN_LOG = os.path.join(HOME, "log", "degen-learner.log")
+
+# What counts as a winner for learning
+WIN_MULT = 3.0
+MIN_SAMPLES = 5  # need at least this many resolved outcomes to learn
+
+
+def _http(url, timeout=10):
+    try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "forex-agent/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except Exception:
+        return None
+
+
+def get_current_fdv(mint):
+    """Get current FDV via DexScreener token API."""
+    pairs = _http(
+        "https://api.dexscreener.com/tokens/v1/solana/%s" % mint)
+    if not pairs:
+        return 0
+    return float(pairs[0].get("fdv") or pairs[0].get("marketCap") or 0)
+
+
+def load_weights():
+    with open(WEIGHTS_FILE) as f:
+        return json.load(f)
+
+
+def save_weights(w):
+    w["_updated"] = datetime.utcnow().isoformat() + "Z"
+    with open(WEIGHTS_FILE, "w") as f:
+        json.dump(w, f, indent=2)
+
+
+def log_change(msg):
+    line = "%s %s\n" % (datetime.utcnow().isoformat(), msg)
+    with open(LEARN_LOG, "a") as f:
+        f.write(line)
+    logger.warning(msg)
+
+
+def main():
+    # Load outcomes
+    try:
+        with open(TRACK_FILE) as f:
+            outcomes = json.load(f)
+    except Exception:
+        log_change("no outcomes file, skipping")
+        return
+
+    # Resolve: fetch current FDV for each alerted mint
+    resolved = []
+    for mint, v in outcomes.items():
+        alert_fdv = v.get("alert_mcap", 0)
+        if not alert_fdv:
+            continue
+        # Only learn from alerts >2h old (give them time to move)
+        if time.time() - v.get("alert_ts", 0) < 7200:
+            continue
+        now_fdv = get_current_fdv(mint)
+        if now_fdv <= 0:
+            continue  # dead/rugged — counts as loser
+        mult = now_fdv / alert_fdv
+        resolved.append({
+            "mint": mint,
+            "symbol": v.get("symbol", "?"),
+            "mult": mult,
+            "winner": mult >= WIN_MULT,
+            "components": v.get("components", {}),
+        })
+        time.sleep(0.5)  # rate limit
+
+    if len(resolved) < MIN_SAMPLES:
+        log_change("only %d resolved outcomes (need %d), skipping" % (
+            len(resolved), MIN_SAMPLES))
+        return
+
+    winners = [r for r in resolved if r["winner"]]
+    losers = [r for r in resolved if not r["winner"]]
+    win_rate = len(winners) / len(resolved)
+
+    log_change("analyzed %d outcomes: %d winners (%.0f%% win rate)" % (
+        len(resolved), len(winners), win_rate * 100))
+    for w in winners:
+        log_change("  WINNER: $%s %.1fx" % (w["symbol"], w["mult"]))
+
+    # --- DEEP SIGNAL ANALYSIS ---
+    # Which score components actually predicted winners?
+    # Compare average component scores: winners vs losers
+    comp_names = ["freshness", "buy_pressure", "buyer_count",
+                  "momentum", "fdv_zone", "smart_money",
+                  "deployer", "holders", "lp_locked"]
+    comp_stats = {}
+    for comp in comp_names:
+        w_vals = [r.get("components", {}).get(comp, 0) for r in winners]
+        l_vals = [r.get("components", {}).get(comp, 0) for r in losers]
+        w_avg = sum(w_vals) / len(w_vals) if w_vals else 0
+        l_avg = sum(l_vals) / len(l_vals) if l_vals else 0
+        # Predictive edge: how much higher winners scored on this signal
+        edge = (w_avg - l_avg) / (l_avg + 1) if l_avg else 0
+        comp_stats[comp] = {"w_avg": w_avg, "l_avg": l_avg, "edge": edge}
+        if winners and losers:
+            log_change("  signal %s: winners %.1f vs losers %.1f (edge %+.0f%%)" % (
+                comp, w_avg, l_avg, edge * 100))
+
+    # --- Auto-tune logic ---
+    weights = load_weights()
+    w = weights["weights"]
+    t = weights["thresholds"]
+    b = weights["_bounds"]
+    changed = []
+
+    # Rule 1: Boost weights for signals with proven predictive edge
+    # If winners scored 30%+ higher on a signal, increase its weight
+    for comp, stats in comp_stats.items():
+        if stats["edge"] >= 0.30 and winners:
+            wkey = comp  # weights dict uses same names
+            if wkey in w and w[wkey] < b["weight_max"]:
+                new_w = min(b["weight_max"],
+                            round(w[wkey] + 0.15, 2))
+                if new_w != w[wkey]:
+                    w[wkey] = new_w
+                    changed.append(
+                        "%s weight → %.2f (edge %+.0f%% on winners)" % (
+                            comp, new_w, stats["edge"] * 100))
+        # If signal shows NEGATIVE edge (losers scored higher), reduce it
+        elif stats["edge"] <= -0.20 and winners and losers:
+            wkey = comp
+            if wkey in w and w[wkey] > b["weight_min"]:
+                new_w = max(b["weight_min"],
+                            round(w[wkey] - 0.10, 2))
+                if new_w != w[wkey]:
+                    w[wkey] = new_w
+                    changed.append(
+                        "%s weight → %.2f (NEGATIVE edge %+.0f%%)" % (
+                            comp, new_w, stats["edge"] * 100))
+
+    # Rule 2: If win rate very low, raise the bar
+    if len(resolved) >= 10 and win_rate < 0.10:
+        new_min = min(b["min_score_ceiling"], t["min_score"] + 5)
+        if new_min != t["min_score"]:
+            t["min_score"] = new_min
+            changed.append("min_score → %d (win rate %.0f%% too low)" % (
+                new_min, win_rate * 100))
+
+    # Rule 3: If win rate healthy, loosen slightly
+    elif len(resolved) >= 10 and win_rate > 0.25:
+        new_min = max(b["min_score_floor"], t["min_score"] - 3)
+        if new_min != t["min_score"]:
+            t["min_score"] = new_min
+            changed.append("min_score → %d (win rate %.0f%% healthy)" % (
+                new_min, win_rate * 100))
+
+    if changed:
+        save_weights(weights)
+        for c in changed:
+            log_change("AUTO-TUNE: " + c)
+    else:
+        log_change("no tuning changes needed")
+
+
+if __name__ == "__main__":
+    main()

@@ -186,6 +186,13 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
                      "narratives", "narrative_heat", "sentiment", "note",
                      "entry", "lane", "tier", "plan", "latency_min"],
     },
+    "degen.alert": {
+        "required": ["symbol", "mint"],
+        "optional": ["source", "chain", "name", "url", "usd_market_cap",
+                     "vol_usd", "liq_usd", "degen_score", "degen_reasons",
+                     "degen_risks", "degen_buyers", "degen_size_note",
+                     "degen_entry_sol"],
+    },
     "launch.lowcap_runner": {
         "required": ["symbol"],
         "optional": ["tier", "confirmed", "source", "chain", "mint", "name",

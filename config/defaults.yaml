@@ -449,6 +449,14 @@ memecoin:
     MAGIC: "0xf1572d1da5c3cce14ee5a1c9327d17e9ff0e3f43"
     QI: "8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ"
     TAUFA: "0x41cf62ddb12bd287958616d43f5e1953cb422aac"
+    TESLA: "Drvq1nQM9VD8eMnV2S5QE66GCeWxGGveBwopmxFpump"
+    CLAUDE2: "AmDoJsfHrgvZVcKVfXggfHFCQsqorqUzq9p2LNbTpump"
+    SENDOVER: "0x9925805b9b0dda34418798ccf95bcff5633f9176"
+    DRMR: "7Xgc5RacHtGzfhw2HukUBk5V986yBbvshr7rrCoopump"
+    ALOIS: "2Dx7XJQp2LGdq14nP98swmtUhfhHz8FVs98bt11Mpump"
+    QT: "9LAHK5YvCqQCzX5CBw6xF5yFVUzXqoAHWtoofqk2pump"
+    INFER: "0x53d0ea0a685220718dc6a0a6e4617194c6f37921"
+    CLAUDIA: "0x600225fc4741929e39fbafed7c9de8fa2aeafb1e"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -881,6 +889,14 @@ symbols:
   - MAGIC
   - QI
   - TAUFA
+  - TESLA
+  - CLAUDE2
+  - SENDOVER
+  - DRMR
+  - ALOIS
+  - QT
+  - INFER
+  - CLAUDIA
 
 timeframes:
   - H1

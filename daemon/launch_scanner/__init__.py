@@ -231,6 +231,39 @@ def trail_exit_reason(degen: Any, leg: Optional[str],
         return None
 
 
+def _send_degen_card(card_text: str) -> bool:
+    """Send a degen card directly via Telegram API (bypasses event bus).
+
+    Uses the local bot token file. Returns True on success.
+    """
+    try:
+        import urllib.request as _urlreq  # noqa: PLC0415
+        import urllib.parse as _urlparse  # noqa: PLC0415
+        import json as _json  # noqa: PLC0415
+        token_path = os.path.join(
+            os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent"),
+            "telegram", "bot_token")
+        with open(token_path) as _f:
+            token = _f.read().strip()
+        if not token:
+            return False
+        data = _urlparse.urlencode({
+            "chat_id": "6883056760",
+            "text": card_text,
+            "parse_mode": "HTML",
+        }).encode("utf-8")
+        req = _urlreq.Request(
+            "https://api.telegram.org/bot%s/sendMessage" % token,
+            data=data, headers={"Content-Type":
+                                "application/x-www-form-urlencoded"})
+        with _urlreq.urlopen(req, timeout=15) as resp:
+            result = _json.loads(resp.read().decode("utf-8"))
+            return bool(result.get("ok"))
+    except Exception:
+        logger.exception("direct degen card send failed")
+        return False
+
+
 class LaunchScanner(Daemon):
     name = "launch_scanner"
     interval = 30.0
@@ -984,6 +1017,18 @@ class LaunchScanner(Daemon):
             mint = c.get("mint")
             if not mint:
                 continue
+            # Degen first-sight: every new pumpportal coin evaluated
+            # immediately, before any filtering. This is the high-recall
+            # lane — it fires on fresh launches.
+            try:
+                _degen_cfg = config.degen
+                if getattr(_degen_cfg, "degen_lane_enabled", False):
+                    from agent import events as _eb2  # noqa: PLC0415
+                    self._maybe_degen_launch_alert(
+                        config, state, c, None, time.time(), _eb2)
+            except Exception:
+                logger.exception("degen pumpportal hook failed for %s",
+                                 mint)
             if c.get("source") == "pumpportal-migration":
                 # PumpSwap graduation coverage: annotate existing
                 # tracking so a coin that graduates keeps being
@@ -1514,6 +1559,124 @@ class LaunchScanner(Daemon):
                        evt["symbol"], mint, score, len(labels))
         return True
 
+    def _maybe_degen_launch_alert(self, config, state: Dict[str, Any],
+                                  c: Dict[str, Any],
+                                  report: Optional[Dict[str, Any]],
+                                  now: float, event_bus) -> bool:
+        """Degen-lane hook for the launch path (first-sight coins).
+
+        Uses the loose ``evaluate_launch`` screener: at launch there's
+        no volume/mcap data, so this filters for gambleable (has CA,
+        not honeypot, not dust, fresh) and lets risk labels carry
+        the truth.
+        """
+        degen_cfg = config.degen
+        if not getattr(degen_cfg, "degen_lane_enabled", False):
+            return False
+        mint = c.get("mint")
+        if not mint:
+            return False
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        counts = state.setdefault("degen_day_counts", {})
+        if counts.get(day, 0) >= int(
+                getattr(degen_cfg, "degen_max_cards_per_day", 50) or 50):
+            return False
+        seen = state.setdefault("degen_seen_mints", {})
+        if seen.get(mint) == day:
+            return False
+
+        from daemon.launch_scanner import degen as degen_mod  # noqa: PLC0415
+        market = {
+            "mcap_usd": c.get("usd_market_cap") or 0.0,
+            "launched_ts": c.get("launched_ts") or c.get("first_ts") or 0.0,
+        }
+        try:
+            qualifies, score, reasons, labels = degen_mod.evaluate_launch(
+                mint, c.get("chain") or "solana", market, report,
+                degen=degen_cfg, now=now)
+        except Exception:
+            logger.exception("degen launch evaluate crashed for %s", mint)
+            return False
+        if not qualifies:
+            return False
+
+        # Enrich with live mcap/price/vol from DexScreener — a card
+        # without mcap is useless. Skip if no market data (dead coin).
+        live_mcap = 0.0
+        live_price = 0.0
+        live_vol = 0.0
+        try:
+            import urllib.request as _urlreq  # noqa: PLC0415
+            import json as _json  # noqa: PLC0415
+            _chain = (c.get("chain") or "solana").lower()
+            _dex_url = ("https://api.dexscreener.com/tokens/v1/%s/%s"
+                        % (_chain, mint))
+            _req = _urlreq.Request(_dex_url, headers={
+                "User-Agent": "forex-agent/1.0"})
+            with _urlreq.urlopen(_req, timeout=8) as _resp:
+                _pairs = _json.loads(_resp.read().decode("utf-8")) or []
+            if _pairs:
+                _p0 = _pairs[0]
+                live_mcap = float(_p0.get("marketCap") or 0)
+                live_price = float((_p0.get("priceUsd")) or 0)
+                _v = _p0.get("volume") or {}
+                live_vol = float(_v.get("h24") or 0)
+        except Exception:
+            logger.debug("degen dex enrich failed for %s", mint)
+        if live_mcap <= 0:
+            # No market data yet — still fire the card with risk labels.
+            # A CA with "mcap unknown" is better than no CA. The card
+            # shows the risk clearly.
+            logger.warning("DEGEN NOMCAP %s %s (firing anyway)",
+                           c.get("symbol"), mint)
+        else:
+            market["mcap_usd"] = live_mcap
+
+        entry_sol = float(getattr(degen_cfg, "degen_entry_sol", 0.01) or 0.01)
+        evt = {
+            "event": "degen.alert",
+            "mint": mint,
+            "symbol": c.get("symbol") or "",
+            "price_usd": live_price,
+            "vol_24h_usd": live_vol,
+            "chain": c.get("chain") or "solana",
+            "name": c.get("name") or "",
+            "url": c.get("url") or "",
+            "source": c.get("source") or "degen-launch",
+            "usd_market_cap": market["mcap_usd"],
+            "degen_score": score,
+            "degen_reasons": reasons,
+            "degen_risks": labels,
+            "degen_buyers": [],
+            "degen_size_note": degen_mod.position_size_note(
+                entry_sol, market["mcap_usd"]),
+            "degen_entry_sol": entry_sol,
+        }
+        try:
+            event_bus.publish(evt)
+        except Exception:
+            logger.exception("degen launch alert publish failed for %s", mint)
+            return False
+        # Direct Telegram delivery (bypasses event bus — more reliable).
+        # The event bus -> telegram daemon pipeline has been flaky.
+        try:
+            from daemon.telegram import alerts as _alerts  # noqa: PLC0415
+            card_text = _alerts._degen_alert(evt)
+            _send_degen_card(card_text)
+        except Exception:
+            logger.exception("degen direct send failed for %s", mint)
+        counts[day] = counts.get(day, 0) + 1
+        seen[mint] = day
+        ledger = state.setdefault("degen_ledger", [])
+        ledger.append({"mint": mint, "symbol": evt["symbol"],
+                       "ts": now, "score": score,
+                       "entry_sol": entry_sol})
+        if len(ledger) > 500:
+            del ledger[:len(ledger) - 500]
+        logger.warning("DEGEN LAUNCH ALERT %s %s score=%.0f risks=%d",
+                       evt["symbol"], mint, score, len(labels))
+        return True
+
     @staticmethod
     def _early_warn_held(config, state: Dict[str, Any], door: str,
                          coin: Dict[str, Any],
@@ -1825,6 +1988,14 @@ class LaunchScanner(Daemon):
         mint = c.get("mint")
         key = mint or "%s:%s" % (c.get("chain"), c.get("symbol"))
         now = time.time()
+        # Degen first-sight: every new coin evaluated before filtering.
+        if mint and getattr(degen, "degen_lane_enabled", False):
+            try:
+                from agent import events as _eb  # noqa: PLC0415
+                self._maybe_degen_launch_alert(config, state, c, None,
+                                               now, _eb)
+            except Exception:
+                logger.exception("degen first-sight failed for %s", mint)
         seen = state["seen"]
         entry = seen.get(key)
         mcap = float(c.get("usd_market_cap") or 0)
@@ -1930,8 +2101,8 @@ class LaunchScanner(Daemon):
                     # safety score 0.
                     try:
                         from agent import events as _eb  # noqa: PLC0415
-                        self._maybe_degen_alert(config, state, c, report,
-                                                now, _eb)
+                        self._maybe_degen_launch_alert(config, state, c,
+                                                       report, now, _eb)
                     except Exception:
                         logger.exception("degen launch hook failed for %s",
                                          mint)

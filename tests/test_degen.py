@@ -115,6 +115,39 @@ class EvaluateTests(unittest.TestCase):
         self.assertTrue(any("UNVETTED" in l for l in labels))
 
 
+class EvaluateLaunchTests(unittest.TestCase):
+    def test_fresh_launch_qualifies(self):
+        # Brand new coin, no data yet — gambleable.
+        ok, score, reasons, labels = degen.evaluate_launch(
+            "mint", "solana",
+            {"mcap_usd": 0.0, "launched_ts": 1_000_000.0},
+            {"passed": False, "score": 0, "fails": ["top holder owns 100%"]},
+            now=1_000_060.0)
+        self.assertTrue(ok)
+        self.assertTrue(any("top holder" in l for l in labels))
+
+    def test_honeypot_blocked(self):
+        ok, score, reasons, labels = degen.evaluate_launch(
+            "mint", "solana", {"mcap_usd": 0.0, "launched_ts": 1_000_000.0},
+            {"passed": False, "fails": ["honeypot (sell simulation)"]},
+            now=1_000_060.0)
+        self.assertFalse(ok)
+
+    def test_dust_rejected(self):
+        ok, *_ = degen.evaluate_launch(
+            "mint", "solana",
+            {"mcap_usd": 5_000.0, "launched_ts": 1_000_000.0},
+            None, now=1_000_060.0)
+        self.assertFalse(ok)
+
+    def test_stale_rejected(self):
+        ok, *_ = degen.evaluate_launch(
+            "mint", "solana",
+            {"mcap_usd": 50_000.0, "launched_ts": 1_000_000.0},
+            None, now=1_000_000.0 + 3 * 3600)
+        self.assertFalse(ok)
+
+
 class PositionSizeNoteTests(unittest.TestCase):
     def test_downside_math(self):
         note = degen.position_size_note(0.01, 300_000.0)
