@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smart-wallet watcher: real-time bridge to degen lane.
 
-Polls the 4 tracked smart wallets every 60s via Helius RPC.
+Polls the 9 tracked smart wallets every 30s via Helius RPC.
 When a wallet buys a NEW mint, immediately enriches it and fires
 a 🎲 DEGEN card if it passes safety + basic filters.
 
@@ -13,6 +13,7 @@ import os
 import time
 import urllib.request
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -22,7 +23,16 @@ HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 SEEN_FILE = os.path.join(HOME, "degen_seen.json")
 TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
 
-POLL_SECS = 60
+POLL_SECS = 30  # 2026-10-12: was 60. Tighter, but conservative: Helius
+# free tier 429s on per-second bursts (observed), so inter-wallet spacing
+# is KEPT. Missed buys came mostly from the narrow sig window + slow
+# sequential tx fetches, both fixed below.
+SIG_LIMIT = 30  # was 10: with limit=10, >10 txs between polls meant the
+# last_sig cursor jumped over intermediate txs and their buys were lost
+# forever. 30 alone does NOT cover sniper bursts (seen 8 overflows in ~2h
+# on 2026-10-12) -- so a full window pages BACK with `before` until the
+# previous cursor is reached, instead of skipping.
+PAGEBACK_MAX = 3  # extra pages per cycle; caps burst cost at 4 RPC calls
 
 
 def _http(url, data=None, timeout=15):
@@ -107,7 +117,8 @@ def check_safety(mint):
             "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
             timeout=8)
         if not data:
-            return True, "unvetted"
+            # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
+            return False, "SAFETY BLOCK: safety unknown (RugCheck unreachable)"
         for r in (data.get("risks") or []):
             name = (r.get("name") or "").lower()
             level = (r.get("level") or "").lower()
@@ -117,7 +128,8 @@ def check_safety(mint):
                 return False, r.get("name", "?")
         return True, "ok"
     except Exception:
-        return True, "unvetted"
+        # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
+        return False, "SAFETY BLOCK: safety unknown (RugCheck error)"
 
 
 def enrich(mint):
@@ -142,10 +154,16 @@ def send_card(text, mint=""):
         keyboard = None
         if mint:
             keyboard = json.dumps({
-                "inline_keyboard": [[{
-                    "text": "📋 Copy CA",
-                    "copy_text": {"text": mint},
-                }]],
+                "inline_keyboard": [[
+                    {
+                        "text": "📋 Copy CA",
+                        "copy_text": {"text": mint},
+                    },
+                    {
+                        "text": "📍 I bought this",
+                        "callback_data": "track:" + mint,
+                    },
+                ]],
             })
         payload = {"chat_id": "6883056760", "text": text}
         if keyboard:
@@ -210,70 +228,105 @@ def main():
     while True:
         try:
             for wallet in wallets:
-                sigs = rpc("getSignaturesForAddress",
-                           [wallet, {"limit": 10}], api_key) or []
-                if not sigs:
+                first_page = rpc("getSignaturesForAddress",
+                                 [wallet, {"limit": SIG_LIMIT}], api_key) or []
+                if not first_page:
                     continue
                 prev = last_sig.get(wallet)
+                if first_page[0].get("signature"):
+                    last_sig[wallet] = first_page[0]["signature"]
+                # Walk back through pages until the previous cursor is hit.
+                # A full window used to jump the cursor over intermediate txs
+                # and lose their buys forever; now it pages back instead.
                 new_sigs = []
-                for s in sigs:
-                    sig = (s or {}).get("signature")
-                    if not sig:
-                        continue
-                    if sig == prev:
+                page = first_page
+                paged_back = 0
+                skipped = False
+                while True:
+                    found_prev = False
+                    for s in page:
+                        sig = (s or {}).get("signature")
+                        if not sig:
+                            continue
+                        if sig == prev:
+                            found_prev = True
+                            break
+                        new_sigs.append(sig)
+                    if found_prev or len(page) < SIG_LIMIT or prev is None:
                         break
-                    new_sigs.append(sig)
-                if sigs and sigs[0].get("signature"):
-                    last_sig[wallet] = sigs[0]["signature"]
-                # Check each new tx for buys
-                for sig in reversed(new_sigs):
-                    for mint in get_bought_mints(wallet, sig, api_key):
-                        if mint in seen:
-                            continue
-                        seen.add(mint)
-                        logger.warning("SMART BUY: %s bought %s",
-                                       wallet[:6], mint[:8])
-                        # Safety check
-                        safe, reason = check_safety(mint)
-                        if not safe:
-                            logger.warning("SAFETY BLOCK %s", mint[:8])
-                            continue
-                        info = enrich(mint)
-                        if not info or info["mcap"] < 10000:
-                            continue
-                        # Fire degen card
-                        lines = [
-                            "🎲 DEGEN — $%s 🧠 SMART MONEY" % info["symbol"],
-                            "⚡ Wallet %s just bought" % wallet[:6],
-                            "⚠️ HIGH RISK — real-money gamble, not a pick.",
-                            "CA: %s" % mint,
-                            "mcap %s · vol %s · liq %s" % (
-                                fmt(info["mcap"]), fmt(info["vol"]),
-                                fmt(info["liq"])),
-                            "🛡️ safety: %s" % reason,
-                            "💸 If this rugs, you lose 0.010 SOL.",
-                        ]
-                        if send_card("\n".join(lines), mint=mint):
-                            logger.warning("SMART CARD sent %s",
-                                           info["symbol"])
-                            # Track
-                            try:
-                                outcomes = {}
-                                if os.path.exists(TRACK_FILE):
-                                    with open(TRACK_FILE) as f:
-                                        outcomes = json.load(f)
-                                outcomes[mint] = {
-                                    "symbol": info["symbol"],
-                                    "alert_ts": time.time(),
-                                    "alert_price": info["price"],
-                                    "alert_mcap": info["mcap"],
-                                    "source": "smart_wallet",
-                                }
-                                with open(TRACK_FILE, "w") as f:
-                                    json.dump(outcomes, f)
-                            except Exception:
-                                pass
-                    time.sleep(0.3)
+                    oldest = page[-1].get("signature")
+                    if not oldest or paged_back >= PAGEBACK_MAX:
+                        skipped = True
+                        break
+                    page = rpc("getSignaturesForAddress",
+                               [wallet, {"limit": SIG_LIMIT,
+                                        "before": oldest}],
+                               api_key) or []
+                    paged_back += 1
+                    if not page:
+                        break
+                if skipped:
+                    logger.warning(
+                        "sig window overflow for %s: >%d txs in one cycle, "
+                        "oldest txs skipped", wallet[:6],
+                        SIG_LIMIT * (paged_back + 1))
+                # Resolve buys in parallel (I/O bound). The old sequential
+                # loop + 0.3s/sig sleep made busy cycles take minutes,
+                # stretching the effective poll cadence far past POLL_SECS.
+                bought = []
+                if new_sigs:
+                    with ThreadPoolExecutor(max_workers=6) as ex:
+                        for mints in ex.map(
+                                lambda sg: get_bought_mints(
+                                    wallet, sg, api_key),
+                                reversed(new_sigs)):
+                            bought.extend(mints or [])
+                for mint in bought:
+                    if mint in seen:
+                        continue
+                    seen.add(mint)
+                    logger.warning("SMART BUY: %s bought %s",
+                                   wallet[:6], mint[:8])
+                    # Safety check
+                    safe, reason = check_safety(mint)
+                    if not safe:
+                        logger.warning("SAFETY BLOCK %s", mint[:8])
+                        continue
+                    info = enrich(mint)
+                    if not info or info["mcap"] < 10000:
+                        continue
+                    # Fire degen card
+                    lines = [
+                        "🎲 DEGEN — $%s 🧠 SMART MONEY" % info["symbol"],
+                        "⚡ Wallet %s just bought" % wallet[:6],
+                        "⚠️ HIGH RISK — real-money gamble, not a pick.",
+                        "CA: %s" % mint,
+                        "mcap %s · vol %s · liq %s" % (
+                            fmt(info["mcap"]), fmt(info["vol"]),
+                            fmt(info["liq"])),
+                        "🛡️ safety: %s" % reason,
+                        "💸 If this rugs, you lose 0.010 SOL.",
+                    ]
+                    if send_card("\n".join(lines), mint=mint):
+                        logger.warning("SMART CARD sent %s",
+                                       info["symbol"])
+                        # Track
+                        try:
+                            outcomes = {}
+                            if os.path.exists(TRACK_FILE):
+                                with open(TRACK_FILE) as f:
+                                    outcomes = json.load(f)
+                            outcomes[mint] = {
+                                "symbol": info["symbol"],
+                                "alert_ts": time.time(),
+                                "alert_price": info["price"],
+                                "alert_mcap": info["mcap"],
+                                "source": "smart_wallet",
+                            }
+                            with open(TRACK_FILE, "w") as f:
+                                json.dump(outcomes, f)
+                        except Exception:
+                            pass
                 time.sleep(0.5)
             save_seen(seen)
         except Exception:

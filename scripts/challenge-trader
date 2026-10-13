@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Degen challenge paper trader.
 
-Simulates paper trades on degen lane signals for the user challenges:
-- $5 → $1k
-- 1 SOL → 100 SOL
+Simulates paper trades on degen lane signals for the user challenge:
+- 1 SOL → $2M by end of 2026 (started 2026-10-12; earlier $5→$1k and
+  1→100 SOL challenges were cancelled by the user)
 
 Entry: on degen alert (from degen_outcomes.json)
 Exit: 3x take profit, 50% stop loss, or 4h max hold
@@ -23,12 +23,15 @@ HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
 USD_CHALLENGE = os.path.join(HOME, "degen_challenge.json")
 SOL_CHALLENGE = os.path.join(HOME, "degen_challenge_sol.json")
+M2_CHALLENGE = os.path.join(HOME, "degen_challenge_2m.json")  # 2026-10-12: 1 SOL -> $2M by year end
 
 # Paper trade rules
 TP_MULT = 3.0       # take profit at 3x
 SL_MULT = 0.5       # stop loss at 50% down
 MAX_HOLD_SECS = 4 * 3600  # 4 hour max hold
-POSITION_PCT = 0.20  # 20% of portfolio per trade
+POSITION_PCT = 0.05  # 5% of portfolio per trade (2026-10-12: was 0.20;
+# 20% sizing + total-loss rugs = guaranteed bleed. 5% caps a rug at 5%.)
+MIN_TRADE_SCORE = 75  # only trade top-scored alerts (2026-10-12: was "everything")
 
 
 def _http(url, timeout=10):
@@ -86,6 +89,10 @@ def process_challenge(challenge_path, label):
             continue
         alert_price = v.get("alert_price", 0)
         if not alert_price:
+            continue
+        # 2026-10-12: only trade high-conviction alerts. Unscored
+        # (pre-fix) alerts are skipped — they're stale anyway.
+        if v.get("score", 0) < MIN_TRADE_SCORE:
             continue
         # Enter position
         size = portfolio * POSITION_PCT
@@ -150,9 +157,7 @@ def main():
     logger.warning("challenge trader started")
     while True:
         try:
-            process_challenge(USD_CHALLENGE, "$5→$1k")
-            time.sleep(2)
-            process_challenge(SOL_CHALLENGE, "1→100 SOL")
+            process_challenge(M2_CHALLENGE, "1 SOL->$2M")
         except Exception:
             logger.exception("trader loop failed")
         time.sleep(60)

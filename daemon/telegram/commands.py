@@ -21,6 +21,8 @@ import json
 import logging
 import os
 import re
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -216,7 +218,7 @@ def handle_message(ctx: HandlerContext, chat_id: Any, user_id: Any,
 def handle_callback(ctx: HandlerContext, chat_id: Any, user_id: Any,
                     update_id: int, callback_id: str, data: str,
                     answer: Callable[[str, Optional[str]], None]) -> None:
-    """Inline-button callbacks: only confirm:<code> / cancel:<code>."""
+    """Inline-button callbacks: confirm:<code> / cancel:<code> / track:<mint>."""
     sec = ctx.security
     if not sec.is_paired() or not sec.is_authorized(chat_id, user_id):
         ctx.publish(sec.note_unauthorized(chat_id, user_id), "WARNING")
@@ -231,8 +233,100 @@ def handle_callback(ctx: HandlerContext, chat_id: Any, user_id: Any,
     elif data.startswith("cancel:"):
         intent, status = sec.claim_confirm(data[len("cancel:"):], chat_id, user_id)
         answer(callback_id, "cancelled" if status == "ok" else "already gone (%s)" % status)
+    elif data.startswith("track:"):
+        _do_track(ctx, chat_id, user_id, update_id, data[len("track:"):],
+                  answer_cb=lambda t: answer(callback_id, t))
     else:
         answer(callback_id, "unknown button")
+
+
+# ----------------------------------------------------------------------
+# one-tap position tracking ("📍 I bought this" button on degen cards)
+# Alerts only — registers a manual buy so the position-tracker daemon can
+# fire sell-signal alerts. Never trades, never touches keys or wallets.
+# ----------------------------------------------------------------------
+_TRACKER_SCRIPT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "..", "scripts", "position-tracker")
+
+
+def _positions_path():
+    home = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
+    return os.path.join(home, "degen_positions.json")
+
+
+def _track_live_price(mint):
+    """(price_usd, symbol) via DexScreener; (0.0, '?') on any failure."""
+    try:
+        req = urllib.request.Request(
+            "https://api.dexscreener.com/tokens/v1/solana/%s" % mint,
+            headers={"User-Agent": "forex-agent/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            pairs = json.loads(r.read().decode())
+        if not pairs:
+            return 0.0, "?"
+        p = pairs[0]
+        price = float(p.get("priceUsd") or 0)
+        symbol = ((p.get("baseToken") or {}).get("symbol")) or "?"
+        return price, symbol
+    except Exception:
+        return 0.0, "?"
+
+
+def _fmt_price(price):
+    try:
+        return "$%.8g" % float(price)
+    except Exception:
+        return "$?"
+
+
+def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb):
+    """Register a manual buy for sell-signal tracking. Alerts only."""
+    mint = (mint or "").strip()
+    if not mint or len(mint) > 64 or not re.fullmatch(r"[A-Za-z0-9]+", mint):
+        answer_cb("bad mint")
+        return
+    # Dedup: already tracking this mint?
+    try:
+        with open(_positions_path()) as f:
+            positions = json.load(f)
+    except Exception:
+        positions = []
+    if isinstance(positions, list):
+        for p in positions:
+            if p.get("mint") == mint and p.get("status") == "open":
+                answer_cb("already tracking $%s" % p.get("symbol", "?"))
+                _audit(ctx, chat_id, user_id, update_id,
+                       "track_duplicate", mint, True)
+                return
+    price, symbol = _track_live_price(mint)
+    if not price:
+        answer_cb("price unavailable, try again in a few seconds")
+        _audit(ctx, chat_id, user_id, update_id, "track_no_price", mint, False)
+        return
+    try:
+        proc = subprocess.run(
+            [sys.executable, _TRACKER_SCRIPT, "add", mint, repr(price), symbol],
+            capture_output=True, text=True, timeout=20)
+    except Exception:
+        proc = None
+    if proc is None or proc.returncode != 0:
+        err = (proc.stderr if proc else "") or ""
+        if "already open" in err:
+            # lost a race with another tap — treat as duplicate
+            answer_cb("already tracking $%s" % symbol)
+            _audit(ctx, chat_id, user_id, update_id,
+                   "track_duplicate", mint, True)
+            return
+        logger.warning("track register failed for %s: %s",
+                       mint[:10], err.strip()[:120])
+        answer_cb("could not register — try again in a few seconds")
+        _audit(ctx, chat_id, user_id, update_id, "track_failed", mint, False)
+        return
+    _audit(ctx, chat_id, user_id, update_id, "track_register",
+           "%s @ %s" % (mint, price), True)
+    answer_cb("Tracking $%s from %s — sell alerts armed 📍"
+              % (symbol, _fmt_price(price)))
 
 
 # ----------------------------------------------------------------------

@@ -457,6 +457,8 @@ memecoin:
     QT: "9LAHK5YvCqQCzX5CBw6xF5yFVUzXqoAHWtoofqk2pump"
     INFER: "0x53d0ea0a685220718dc6a0a6e4617194c6f37921"
     CLAUDIA: "0x600225fc4741929e39fbafed7c9de8fa2aeafb1e"
+    STFY: "0xc6405d7a226e1c18e559be2f335f74c01ad07bf5"
+    RSR: "0x320623b8e4ff03373931769a31fc52a4e78b5d70"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -897,6 +899,8 @@ symbols:
   - QT
   - INFER
   - CLAUDIA
+  - STFY
+  - RSR
 
 timeframes:
   - H1
@@ -1234,7 +1238,7 @@ degen:
   recap_max_items: 20
   milestone_max_tracked: 1000  # milestone watch holds this many recent carded coins (~a full day); the runners recap needs the whole day, not just the last 120
   # --- low-cap runner hunter: catch runners at low mcap, pre-viral ---
-  lowcap_enabled: true           # alert-only tripwire, never a paper entry
+  lowcap_enabled: false          # 2026-10-12 user: ALL focus on degen lane — non-degen card lanes off
   lowcap_mcap_ceiling_usd: 500000.0  # only coins at/below this mcap
   lowcap_min_run_pct: 50.0       # CA drops only inside this running band...
   lowcap_max_run_pct: 150.0      # ...above it the coin already went viral
@@ -1274,7 +1278,7 @@ degen:
   breakout_cooldown_hours: 6.0    # per-coin breakout cooldown (on top of the warn lane's own cooldown/cap)
   breakout_log_max: 200           # bounded measurement log of breakout triggers
   # --- established-coin momentum scanner (trending pools) ---
-  momentum_enabled: true         # scan GeckoTerminal trending pools for runners
+  momentum_enabled: false        # 2026-10-12 user: ALL focus on degen lane — non-degen card lanes off
   momentum_scan_seconds: 300     # poll interval (~5 min)
   momentum_networks:             # gecko networks scanned for trending runners
     - solana

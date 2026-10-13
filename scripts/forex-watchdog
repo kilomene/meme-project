@@ -47,7 +47,45 @@ if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
     after="$after + smart-watcher"
 fi
 
-# Challenge trader: paper trades for user challenges. Check and restart.
+# Launch radar: deployer funding/mint early warning -> degen lane.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/launch-radar" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/launch-radar \
+        > "$HOME_DIR/log/launch-radar.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead launch-radar" >> "$WLOG"
+    after="$after + launch-radar"
+fi
+
+# Position tracker: sell-signal alerts for user manual positions (degen lane).
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/position-tracker" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/position-tracker \
+        > "$HOME_DIR/log/position-tracker.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead position-tracker" >> "$WLOG"
+    after="$after + position-tracker"
+fi
+
+# Degen watchlist: wide-tier safety-vetted list. Check and restart.
+if ! pgrep -f "scripts/degen-watchlist" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-watchlist \
+        > "$HOME_DIR/log/degen-watchlist.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-watchlist" >> "$WLOG"
+    after="$after + degen-watchlist"
+fi
+
+# Degen peak tracker: intraday peak multiples for the learner (2026-10-12).
+if ! pgrep -f "scripts/degen-peak-tracker" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-peak-tracker \
+        > "$HOME_DIR/log/degen-peak-tracker.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-peak-tracker" >> "$WLOG"
+    after="$after + degen-peak-tracker"
+fi
+
+# Challenge trader: paper trades for the 1 SOL -> $2M challenge (re-enabled 2026-10-12 18:21 WAT).
 if ! pgrep -f "scripts/challenge-trader" > /dev/null 2>&1; then
     cd "$AGENT_ROOT" || exit 2
     FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/challenge-trader \

@@ -14,6 +14,7 @@ import os
 import time
 import urllib.request
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 logging.basicConfig(level=logging.WARNING,
@@ -26,7 +27,15 @@ TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
 LS_DIR = os.path.join(HOME, "launch_scanner")
 
 MAX_CARDS_PER_HOUR = 5  # user 2026-10-12: 5/hour max
-POLL_SECS = 15  # aggressive: catch launches faster
+POLL_SECS = 5  # 2026-10-12 speed pass: GeckoTerminal free tier = 30 req/min;
+# 5s polls = ~12 req/min, verified no 429s over a 60s live probe.
+# Cycle cost is now dominated by I/O, parallelized below.
+
+# Websocket fast-path: degen-ws-listener appends new pump.fun mints here;
+# the feed enriches + scores them through the same pipeline (one code path).
+WS_QUEUE_FILE = os.path.join(HOME, "degen_ws_queue.jsonl")
+WS_PENDING_MAX = 40
+WS_PENDING_TTL_SECS = 600  # match max age window
 
 # Tuning knobs — loaded from degen-weights.json, auto-tuned by degen-learner
 WEIGHTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -134,7 +143,9 @@ def check_safety(mint):
             "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
             timeout=8)
         if not data:
-            return True, "unvetted", intel
+            # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
+            # Unknown safety never sends a card.
+            return False, "SAFETY BLOCK: safety unknown (RugCheck unreachable)", intel
         # Hard blocks
         for r in (data.get("risks") or []):
             name = (r.get("name") or "").lower()
@@ -170,17 +181,22 @@ def check_safety(mint):
             return False, "SAFETY BLOCK: %d insiders" % intel["insiders"], intel
         return True, "ok", intel
     except Exception:
-        return True, "unvetted", intel
+        # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
+        return False, "SAFETY BLOCK: safety unknown (RugCheck error)", intel
 
 
-def get_new_pools():
-    """Fetch fresh Solana pools from GeckoTerminal."""
-    data = _http(
-        "https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=1")
-    if not data or "data" not in data:
-        return []
-    now = datetime.now(timezone.utc)
+def _fetch_pool_page(page):
+    """Fetch one GeckoTerminal new_pools page. Returns parsed JSON or None."""
+    return _http(
+        "https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=%d"
+        % page)
+
+
+def _parse_pools(data, now):
+    """Filter raw page JSON down to fresh pump-fun/raydium candidate pools."""
     fresh = []
+    if not data or "data" not in data:
+        return fresh
     for p in data["data"]:
         a = p.get("attributes", {})
         rel = p.get("relationships", {})
@@ -221,8 +237,80 @@ def get_new_pools():
     return fresh
 
 
-def score_pool(pool, intel=None):
-    """0-100 score for early-launch 3x potential."""
+def get_new_pools(pages=(1,)):
+    """Fetch fresh Solana pools from GeckoTerminal across given pages.
+
+    Coverage fix 2026-10-12: page 1 alone (~20 newest pools) let coins age
+    off the list unseen (a real 38x winner slipped through after a restart).
+    Deeper pages are fetched on a staggered cadence by the main loop so the
+    free-tier rate cap (30 req/min) is never breached:
+      page 1 every poll (5s)  -> 12 req/min
+      page 2 every 3rd poll   ->  4 req/min
+      page 3 every 6th poll   ->  2 req/min
+    Total worst-case ~18 req/min. Pages merge with mint dedupe; the existing
+    MAX_AGE_MINUTES filter below still bounds pool age — no filter loosened.
+    """
+    now = datetime.now(timezone.utc)
+    merged = []
+    seen_mints = set()
+    for page in pages:
+        data = _fetch_pool_page(page)
+        if not data:
+            # Fail-soft: one bad page never kills the whole poll.
+            continue
+        for pool in _parse_pools(data, now):
+            if pool["mint"] in seen_mints:
+                continue
+            seen_mints.add(pool["mint"])
+            merged.append(pool)
+    return merged
+
+
+def passes_hard_filters(pool, knobs):
+    """Cheap pre-filter using ONLY already-in-hand market data (no HTTP).
+
+    Run BEFORE check_safety so RugCheck is only called for pools that can
+    actually score. Returns (True, "") or (False, reason).
+    Quality filter only — safety hard-blocks are unchanged and still apply
+    to every survivor via check_safety()."""
+    fdv = pool["fdv"]
+    reserve = pool["reserve"]
+    tx = pool["txns_m5"]
+    buys = tx.get("buys", 0) or 0
+    sells = tx.get("sells", 0) or 0
+    buyers = tx.get("buyers", 0) or 0
+
+    if fdv < knobs["min_fdv"] or fdv > knobs["max_fdv"]:
+        return False, "fdv out of range"
+    if reserve < knobs["min_reserve"]:
+        return False, "no liquidity"
+    if buyers < knobs["min_buyers_m5"]:
+        return False, "no buyers"
+    ratio = buys / sells if sells > 0 else (2.0 if buys > 0 else 0)
+    if ratio < knobs["min_buy_sell_ratio"]:
+        return False, "selling pressure"
+
+    # SUSTAINED buying check: m15 must also show net buying
+    # (kills fake 5m spikes from deployer/bots)
+    tx15 = pool.get("txns_m15", {})
+    b15 = tx15.get("buys", 0) or 0
+    s15 = tx15.get("sells", 0) or 0
+    ratio15 = b15 / s15 if s15 > 0 else (2.0 if b15 > 0 else 0)
+    if ratio15 < 1.0:
+        return False, "no sustained buying"
+    # Price must not be dumping on 15m
+    if pool.get("chg_m15", 0) < -30:
+        return False, "dumping"
+    return True, ""
+
+
+def score_pool(pool, intel=None, skip_gates=False):
+    """0-100 score for early-launch 3x potential.
+
+    skip_gates=True bypasses the passes_hard_filters gate (used by the
+    watchlist tier, which applies its own lighter filters). Default False
+    keeps the feed's own behavior byte-identical.
+    """
     knobs = get_weights()
     intel = intel or {}
     score = 0.0
@@ -235,28 +323,13 @@ def score_pool(pool, intel=None):
     sells = tx.get("sells", 0) or 0
     buyers = tx.get("buyers", 0) or 0
 
-    # Hard filters
-    if fdv < knobs["min_fdv"] or fdv > knobs["max_fdv"]:
-        return 0, ["fdv out of range"], False, "", {}
-    if reserve < knobs["min_reserve"]:
-        return 0, ["no liquidity"], False, "", {}
-    if buyers < knobs["min_buyers_m5"]:
-        return 0, ["no buyers"], False, "", {}
+    # Hard filters (shared with the pre-safety fast path)
+    # (skipped by the watchlist tier via skip_gates=True)
+    if not skip_gates:
+        ok, why = passes_hard_filters(pool, knobs)
+        if not ok:
+            return 0, [why], False, "", {}
     ratio = buys / sells if sells > 0 else (2.0 if buys > 0 else 0)
-    if ratio < knobs["min_buy_sell_ratio"]:
-        return 0, ["selling pressure"], False, "", {}
-
-    # SUSTAINED buying check: m15 must also show net buying
-    # (kills fake 5m spikes from deployer/bots)
-    tx15 = pool.get("txns_m15", {})
-    b15 = tx15.get("buys", 0) or 0
-    s15 = tx15.get("sells", 0) or 0
-    ratio15 = b15 / s15 if s15 > 0 else (2.0 if b15 > 0 else 0)
-    if ratio15 < 1.0:
-        return 0, ["no sustained buying"], False, "", {}
-    # Price must not be dumping on 15m
-    if pool.get("chg_m15", 0) < -30:
-        return 0, ["dumping"], False, "", {}
 
     # Freshness (0-25) x weight
     age = pool["age_min"]
@@ -404,10 +477,16 @@ def send_card(text, mint=""):
         keyboard = None
         if mint:
             keyboard = json.dumps({
-                "inline_keyboard": [[{
-                    "text": "📋 Copy CA",
-                    "copy_text": {"text": mint},
-                }]],
+                "inline_keyboard": [[
+                    {
+                        "text": "📋 Copy CA",
+                        "copy_text": {"text": mint},
+                    },
+                    {
+                        "text": "📍 I bought this",
+                        "callback_data": "track:" + mint,
+                    },
+                ]],
             })
         payload = {"chat_id": "6883056760", "text": text}
         if keyboard:
@@ -448,7 +527,7 @@ def save_seen(seen):
         pass
 
 
-def record_alert(mint, symbol, fdv, components=None):
+def record_alert(mint, symbol, fdv, components=None, score=0):
     # Real alert price: DexScreener first, else fdv/1e9 (pump.fun
     # bonding-curve supply is exactly 1B, so fdv/1e9 == price).
     # alert_price must never be 0 — the scoreboard measures
@@ -470,6 +549,7 @@ def record_alert(mint, symbol, fdv, components=None):
             "alert_ts": time.time(),
             "alert_price": price,
             "alert_mcap": fdv,
+            "score": round(score, 1),
             "components": components or {},
         }
         with open(TRACK_FILE, "w") as f:
@@ -478,11 +558,81 @@ def record_alert(mint, symbol, fdv, components=None):
         pass
 
 
+def drain_ws_queue(seen):
+    """Read + clear the websocket fast-path queue.
+
+    Returns list of {"mint","sig","ts"} not already seen. Bounded: the
+    listener caps the file; we cap what we take per cycle too."""
+    items = []
+    try:
+        if not os.path.exists(WS_QUEUE_FILE):
+            return items
+        with open(WS_QUEUE_FILE) as f:
+            lines = f.read().strip().split("\n")
+        # atomic-ish clear: truncate after reading
+        open(WS_QUEUE_FILE, "w").close()
+        for line in lines[:WS_PENDING_MAX]:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                it = json.loads(line)
+            except Exception:
+                continue
+            mint = it.get("mint", "")
+            if mint and mint not in seen:
+                seen.add(mint)
+                items.append(it)
+    except Exception:
+        pass
+    return items
+
+
+def enrich_ws_mint(mint, first_seen_ts):
+    """Build a pool-like dict for a WS-discovered mint via DexScreener.
+
+    Same shape as get_new_pools() entries so the ONE scoring pipeline
+    (passes_hard_filters -> check_safety -> score_pool) applies unchanged.
+    NOTE: DexScreener has no per-window unique-buyer count, so buyers is
+    approximated as buys (distinct buyers <= buys, so this is the lenient
+    direction on a quality filter only — safety checks are unaffected).
+    Returns None when no market data exists yet (caller retries later)."""
+    pairs = _http(
+        "https://api.dexscreener.com/tokens/v1/solana/%s" % mint)
+    if not pairs:
+        return None
+    p0 = pairs[0]
+    txns = p0.get("txns") or {}
+    m5 = txns.get("m5") or {}
+    m15 = txns.get("m15") or {}
+    h1 = txns.get("h1") or {}
+    chg = p0.get("priceChange") or {}
+    liq = p0.get("liquidity") or {}
+    m5_buys = m5.get("buys", 0) or 0
+    return {
+        "mint": mint,
+        "name": (p0.get("baseToken") or {}).get("symbol") or "?",
+        "age_min": max(0.0, (time.time() - first_seen_ts) / 60),
+        "fdv": float(p0.get("fdv") or p0.get("marketCap") or 0),
+        "reserve": float(liq.get("usd") or 0),
+        "txns_m5": {"buys": m5_buys, "sells": m5.get("sells", 0) or 0,
+                    "buyers": m5_buys},
+        "txns_m15": {"buys": m15.get("buys", 0) or 0,
+                     "sells": m15.get("sells", 0) or 0},
+        "chg_m5": float(chg.get("m5") or 0),
+        "chg_m15": float(chg.get("m15") or 0),
+        "chg_h1": float(chg.get("h1") or 0),
+        "source": "ws",
+    }
+
+
 def main():
     refresh_intel()
     seen = load_seen()
+    ws_pending = {}  # mint -> first_seen_ts (WS fast path, awaiting data)
     cards_this_hour = 0
     hour_start = time.time()
+    poll_n = 0  # drives staggered deep-page coverage (see get_new_pools)
     logger.warning("degen feed v3 started (early-launch mode)")
     while True:
         try:
@@ -493,15 +643,57 @@ def main():
             if cards_this_hour >= MAX_CARDS_PER_HOUR:
                 time.sleep(60)
                 continue
-            pools = get_new_pools()
+            poll_n += 1
+            # Coverage fix 2026-10-12: page 1 every poll; page 2 every 3rd
+            # poll; page 3 every 6th poll. ~18 req/min worst case, under the
+            # 30/min free-tier cap. Deeper pages catch coins that aged off
+            # page 1 between polls/restarts.
+            if poll_n % 6 == 0:
+                pages = (1, 2, 3)
+            elif poll_n % 3 == 0:
+                pages = (1, 2)
+            else:
+                pages = (1,)
+            pools = get_new_pools(pages)
             knobs = get_weights()
+            # --- WS fast path: drain queue, enrich pending mints ---
+            for it in drain_ws_queue(seen):
+                mint = it["mint"]
+                if mint not in ws_pending and len(ws_pending) < WS_PENDING_MAX:
+                    ws_pending[mint] = it.get("ts", time.time())
+            now = time.time()
+            ws_mints = set()
+            for mint in list(ws_pending):
+                if now - ws_pending[mint] > WS_PENDING_TTL_SECS:
+                    del ws_pending[mint]
+                    continue
+                pool = enrich_ws_mint(mint, ws_pending[mint])
+                if pool:
+                    del ws_pending[mint]
+                    pools.append(pool)
+                    ws_mints.add(mint)
+            # --- cheap pre-filter (no HTTP) before any safety call ---
+            candidates = []
             for pool in pools:
                 mint = pool["mint"]
-                if mint in seen:
+                # WS fast-path mints were deduped at drain time; GT mints here
+                if mint in seen and mint not in ws_mints:
                     continue
                 seen.add(mint)
+                ok, _why = passes_hard_filters(pool, knobs)
+                if ok:
+                    candidates.append(pool)
+            # --- safety checks in parallel (I/O bound); order preserved ---
+            # check_safety() itself is UNCHANGED: same hard-blocks, same
+            # fail-open-on-outage policy. Speed never weakens safety.
+            results = []
+            if candidates:
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    results = list(ex.map(
+                        check_safety, [p["mint"] for p in candidates]))
+            for pool, (safe, safety_reason, intel) in zip(candidates,
+                                                          results):
                 # Safety first — hard block rugs/honeypots + get intel
-                safe, safety_reason, intel = check_safety(mint)
                 if not safe:
                     logger.warning("SAFETY BLOCK %s: %s", pool["name"],
                                    safety_reason)
@@ -536,10 +728,20 @@ def main():
                     cards_this_hour += 1
                     logger.warning("DEGEN CARD %s score=%.0f age=%.0fm",
                                    pool["name"], score, pool["age_min"])
-                    record_alert(mint, pool["name"], pool["fdv"], components)
+                    record_alert(mint, pool["name"], pool["fdv"], components,
+                               score=score)
                 if cards_this_hour >= MAX_CARDS_PER_HOUR:
                     break
             save_seen(seen)
+            # Shared hourly budget for the watchlist tier (it only reads):
+            # pick-tier cards always get priority.
+            try:
+                with open(os.path.join(HOME, "degen_hourly.json"), "w") as f:
+                    json.dump({"hour_start": hour_start,
+                               "cards_this_hour": cards_this_hour,
+                               "ts": time.time()}, f)
+            except Exception:
+                pass
         except Exception:
             logger.exception("feed loop failed")
         time.sleep(POLL_SECS)

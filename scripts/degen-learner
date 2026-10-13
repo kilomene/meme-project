@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Degen learner: nightly auto-improvement for the degen feed.
 
-Reads degen_outcomes.json (alert FDV per mint), fetches current FDV,
-labels winners (>=3x) vs losers (<1x), and adjusts score weights in
-degen-weights.json based on which signals predicted winners.
+Reads degen_outcomes.json (alert FDV per mint) + degen_peaks.json
+(intraday peak multiples from degen-peak-tracker), labels runners by PEAK
+(>=3x intraday = spotted runner; the crash after is an exit problem, not a
+spotting problem), and adjusts score weights in degen-weights.json based on
+which signals predicted runners. Also reports close multiples for honesty.
 
 GUARDRAILS (never violated):
 - Weights stay within [0.5, 2.0] of default
@@ -26,6 +28,7 @@ logger = logging.getLogger("degen-learner")
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
+PEAKS_FILE = os.path.join(HOME, "degen_peaks.json")
 WEIGHTS_FILE = os.path.join(SCRIPT_DIR, "degen-weights.json")
 LEARN_LOG = os.path.join(HOME, "log", "degen-learner.log")
 
@@ -80,7 +83,17 @@ def main():
         log_change("no outcomes file, skipping")
         return
 
-    # Resolve: fetch current FDV for each alerted mint
+    # Intraday peaks (degen-peak-tracker): the highest multiple each coin
+    # reached since its alert. A coin that ran 20x at noon and crashed by
+    # 3 AM is still a spotted runner — the crash is an exit problem,
+    # not a spotting problem. Winners are labeled on PEAK.
+    try:
+        with open(PEAKS_FILE) as f:
+            peaks = json.load(f)
+    except Exception:
+        peaks = {}
+
+    # Resolve: peak multiple per alerted mint (>2h old)
     resolved = []
     for mint, v in outcomes.items():
         alert_fdv = v.get("alert_mcap", 0)
@@ -89,15 +102,20 @@ def main():
         # Only learn from alerts >2h old (give them time to move)
         if time.time() - v.get("alert_ts", 0) < 7200:
             continue
+        peak = peaks.get(mint, {}).get("peak_mult", 0)
         now_fdv = get_current_fdv(mint)
-        if now_fdv <= 0:
-            continue  # dead/rugged — counts as loser
-        mult = now_fdv / alert_fdv
+        close_mult = (now_fdv / alert_fdv) if now_fdv > 0 else 0
+        if peak <= 0:
+            # No peak data yet (tracker not running long enough) —
+            # fall back to the snapshot so learning never stalls.
+            # Dead/rugged (no price): honest loser at 0x.
+            peak = close_mult
         resolved.append({
             "mint": mint,
             "symbol": v.get("symbol", "?"),
-            "mult": mult,
-            "winner": mult >= WIN_MULT,
+            "mult": peak,          # peak drives winner labels + tuning
+            "close_mult": close_mult,  # reported for honesty
+            "winner": peak >= WIN_MULT,
             "components": v.get("components", {}),
         })
         time.sleep(0.5)  # rate limit
@@ -111,10 +129,18 @@ def main():
     losers = [r for r in resolved if not r["winner"]]
     win_rate = len(winners) / len(resolved)
 
-    log_change("analyzed %d outcomes: %d winners (%.0f%% win rate)" % (
-        len(resolved), len(winners), win_rate * 100))
-    for w in winners:
-        log_change("  WINNER: $%s %.1fx" % (w["symbol"], w["mult"]))
+    log_change("analyzed %d outcomes: %d runners by PEAK (%.0f%%) | "
+               "%d held 3x+ at close" % (
+        len(resolved), len(winners), win_rate * 100,
+        sum(1 for r in resolved if r["close_mult"] >= WIN_MULT)))
+    for w in sorted(winners, key=lambda r: -r["mult"])[:10]:
+        log_change("  RUNNER: $%s peak %.1fx (close %.1fx)" % (
+            w["symbol"], w["mult"], w["close_mult"]))
+    # Runner tiers by peak — the true "how many coins ran" count
+    for label, th in [("10x+", 10), ("20x+", 20), ("50x+", 50)]:
+        n = sum(1 for r in resolved if r["mult"] >= th)
+        if n:
+            log_change("  peak %s runners: %d" % (label, n))
 
     # --- DEEP SIGNAL ANALYSIS ---
     # Which score components actually predicted winners?
