@@ -200,9 +200,11 @@ def _parse_pools(data, now):
     for p in data["data"]:
         a = p.get("attributes", {})
         rel = p.get("relationships", {})
-        # Check DEX — want pump.fun / raydium
+        # Check DEX — want pump.fun / raydium / pumpswap
+        # 2026-10-13: added pumpswap — graduated pump.fun coins trade there,
+        # and we were blind to them (only pump-fun + raydium listed).
         dex_id = ((rel.get("dex") or {}).get("data") or {}).get("id", "")
-        if dex_id not in ("pump-fun", "raydium"):
+        if dex_id not in ("pump-fun", "raydium", "pumpswap"):
             continue
         # Check age
         created_str = a.get("pool_created_at", "")
@@ -212,8 +214,19 @@ def _parse_pools(data, now):
             age_min = (now - created).total_seconds() / 60
         except Exception:
             continue
-        if age_min > MAX_AGE_MINUTES or age_min < 0:
+        if age_min < 0:
             continue
+        # 2026-10-13: late-catch window. GeckoTerminal indexes pools minutes
+        # late — a runner indexed at age 20min was invisible to us forever.
+        # Pools aged 15-30min still pass IF showing strong 15m momentum.
+        late_catch = False
+        if age_min > MAX_AGE_MINUTES:
+            if age_min > 30:
+                continue
+            chg15 = float((a.get("price_change_percentage") or {}).get("m15") or 0)
+            if chg15 < 50:
+                continue
+            late_catch = True
         # Get mint
         base_id = ((rel.get("base_token") or {}).get("data") or {}).get("id", "")
         if not base_id.startswith("solana_"):
@@ -226,6 +239,7 @@ def _parse_pools(data, now):
             "mint": mint,
             "name": a.get("name", "?").split(" / ")[0],
             "age_min": age_min,
+            "late_catch": late_catch,
             "fdv": float(a.get("fdv_usd") or 0),
             "reserve": float(a.get("reserve_in_usd") or 0),
             "txns_m5": (a.get("transactions") or {}).get("m5") or {},
@@ -376,11 +390,17 @@ def score_pool(pool, intel=None, skip_gates=False):
     score += bc_pts * knobs["w_buyer_count"]
 
     # Early momentum (0-15) x weight
+    # 2026-10-13: ANTI-CHASE fix. Peak-tracker proved 10/10 recent trades
+    # never exceeded 0.36x after alert — we were buying the top. Coins up
+    # vertical in 5m are unchaseable; they get penalized, not rewarded.
     chg = pool["chg_m5"]
     mo_pts = 0
-    if chg >= 30:
-        mo_pts = 15
-        reasons.append("+%.0f%%/5m 🚀" % chg)
+    if chg >= 80:
+        mo_pts = -15
+        reasons.append("+%.0f%%/5m vertical — likely top, not chasing" % chg)
+    elif chg >= 30:
+        mo_pts = 5
+        reasons.append("+%.0f%%/5m (hot)" % chg)
     elif chg >= 10:
         mo_pts = 10
         reasons.append("+%.0f%%/5m" % chg)

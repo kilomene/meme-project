@@ -85,6 +85,27 @@ if ! pgrep -f "scripts/degen-peak-tracker" > /dev/null 2>&1; then
     after="$after + degen-peak-tracker"
 fi
 
+# Degen fastwatch: independent new-pool detector + lane health monitor
+# (2026-10-13; built after CRAWLER 82x was missed in a GeckoTerminal outage).
+# NOTE: pgrep pattern is anchored (^python3) so the checking shell itself
+# can never false-positive on its own command line.
+if ! pgrep -f "^python3 scripts/degen-fastwatch" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-fastwatch \
+        > "$HOME_DIR/log/degen-fastwatch.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-fastwatch" >> "$WLOG"
+    after="$after + degen-fastwatch"
+fi
+
+# Degen runner: hunts already-running coins for dip entries (2026-10-13).
+if ! pgrep -f "^python3 scripts/degen-runner" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-runner \
+        > "$HOME_DIR/log/degen-runner.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-runner" >> "$WLOG"
+    after="$after + degen-runner"
+fi
+
 # Challenge trader: paper trades for the 1 SOL -> $2M challenge (re-enabled 2026-10-12 18:21 WAT).
 if ! pgrep -f "scripts/challenge-trader" > /dev/null 2>&1; then
     cd "$AGENT_ROOT" || exit 2
