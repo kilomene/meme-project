@@ -11,8 +11,10 @@ Steps:
 4. Validate: >=95% candles, 0 dupes, 0 future candles, 0 identity mismatches.
 5. Output coverage report + verdict: DATA FIT or DATA UNFIT.
 """
-import json, os, sys, time, hashlib, urllib.request
+import json, os, sys, time, hashlib
 from datetime import datetime, timezone
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from nadir_http import http_json
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 SEEN = os.path.join(HOME, "degen_seen.json")
@@ -20,15 +22,50 @@ OUTDIR = os.path.join(HOME, "nadir_phase1")
 os.makedirs(OUTDIR, exist_ok=True)
 
 def http(url, timeout=20):
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "forex-agent/1.0", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode())
+    return http_json(url, timeout=timeout)
 
 def get_mints(n=20):
-    """20 distinct mints for probe. Prefers age-appropriate list file
-    (30d+ old tokens); falls back to recent seen (will fail gates honestly)."""
-    # Prefer pre-selected age-appropriate mints
+    """Mints for probe. Priority order:
+    1. Local history (our own 30d recordings - most reliable)
+    2. Established-tokens list (verified 30d+ old via DexScreener)
+    3. Age-appropriate file; falls back to recent seen."""
+    # 0. Local history: tokens with 700+ recorded hourly candles
+    histdir = os.path.join(HOME, "nadir_history")
+    try:
+        local_mints = []
+        if os.path.isdir(histdir):
+            for fn in os.listdir(histdir):
+                if not fn.endswith(".jsonl"):
+                    continue
+                path = os.path.join(histdir, fn)
+                with open(path) as f:
+                    count = sum(1 for _ in f)
+                if count >= 700:
+                    sym = fn[:-6]
+                    # map symbol back to mint via established list
+                    est = json.load(open(os.path.join(
+                        HOME, "nadir_phase1", "established_tokens.json")))
+                    for s, info in est.items():
+                        if s == sym and info.get("mint"):
+                            local_mints.append(info["mint"])
+                            break
+        if len(local_mints) >= 10:
+            print("using LOCAL history probe set (%d mints, %d+ candles each)"
+                  % (len(local_mints), 700))
+            return local_mints[:n]
+    except Exception:
+        pass
+    # 1. Established tokens (verified 30d+ old via DexScreener search)
+    est_file = os.path.join(HOME, "nadir_phase1", "established_tokens.json")
+    try:
+        est = json.load(open(est_file))
+        mints = [v["mint"] for v in est.values() if v.get("mint")]
+        if len(mints) >= 10:  # meaningful sample even if < 20
+            print("using established-token probe set (%d mints)" % len(mints))
+            return mints[:n]
+    except Exception:
+        pass
+    # 2. Pre-selected age-appropriate mints
     age_file = os.path.join(HOME, "nadir_phase1", "probe_mints.json")
     try:
         mints = json.load(open(age_file))

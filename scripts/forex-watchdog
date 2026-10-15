@@ -29,14 +29,8 @@ before="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 start_out="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" start 2>&1)" || exit 2
 after="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 
-# Degen feed: standalone daemon, not in forex-daemons. Check and restart.
-if ! pgrep -f "scripts/degen-feed" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-feed \
-        > "$HOME_DIR/log/degen-feed.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead degen-feed" >> "$WLOG"
-    after="$after + degen-feed"
-fi
+# Degen feed v1: RETIRED 2026-10-14 — 1 win in 101 cards, replaced by Degen v2.
+# (Removed from watchdog; do not restart.)
 
 # Smart watcher: real-time smart-wallet -> degen bridge. Check and restart.
 if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
@@ -46,6 +40,21 @@ if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
     echo "$(ts) watchdog: restarted dead smart-watcher" >> "$WLOG"
     after="$after + smart-watcher"
 fi
+
+# Stacker feed: 2x-confirmation stacking-multiples lane (2026-10-14).
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/stacker-feed" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/stacker-feed \
+        > "$HOME_DIR/log/stacker-feed.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead stacker-feed" >> "$WLOG"
+    after="$after + stacker-feed"
+fi
+
+# Wallet monitor: DISABLED 2026-10-14 — PumpPortal now requires API key
+# funded with 0.02 SOL for subscribeAccountTrade (free-only block).
+# Real-time wallet coverage via smart-watcher (Helius polling) instead.
+# Re-enable when PumpPortal key is funded.
 
 # Launch radar: deployer funding/mint early warning -> degen lane.
 # Standalone daemon, not in forex-daemons. Check and restart.
@@ -67,44 +76,25 @@ if ! pgrep -f "scripts/position-tracker" > /dev/null 2>&1; then
     after="$after + position-tracker"
 fi
 
-# Degen watchlist: wide-tier safety-vetted list. Check and restart.
-if ! pgrep -f "scripts/degen-watchlist" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-watchlist \
-        > "$HOME_DIR/log/degen-watchlist.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead degen-watchlist" >> "$WLOG"
-    after="$after + degen-watchlist"
-fi
+# Eagle Eye 3-engine: silent market-wide momentum data layer (no signals).
+# Split by lifecycle: discovery owns 'new', momentum owns 'trending',
+# smartflow owns 'established'. Shared SQLite WAL. Check and restart each.
+for _ee in eagle-eye-discovery eagle-eye-momentum eagle-eye-smartflow; do
+    if ! pgrep -f "scripts/$_ee" > /dev/null 2>&1; then
+        cd "$AGENT_ROOT" || exit 2
+        FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/$_ee \
+            > "$HOME_DIR/log/$_ee.log" 2>&1 &
+        echo "$(ts) watchdog: restarted dead $_ee" >> "$WLOG"
+        after="$after + $_ee"
+    fi
+done
+# Legacy single-engine eagle-eye: RETIRED 2026-10-14, replaced by 3 engines.
 
-# Degen peak tracker: intraday peak multiples for the learner (2026-10-12).
-if ! pgrep -f "scripts/degen-peak-tracker" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-peak-tracker \
-        > "$HOME_DIR/log/degen-peak-tracker.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead degen-peak-tracker" >> "$WLOG"
-    after="$after + degen-peak-tracker"
-fi
-
-# Degen fastwatch: independent new-pool detector + lane health monitor
-# (2026-10-13; built after CRAWLER 82x was missed in a GeckoTerminal outage).
-# NOTE: pgrep pattern is anchored (^python3) so the checking shell itself
-# can never false-positive on its own command line.
-if ! pgrep -f "^python3 scripts/degen-fastwatch" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-fastwatch \
-        > "$HOME_DIR/log/degen-fastwatch.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead degen-fastwatch" >> "$WLOG"
-    after="$after + degen-fastwatch"
-fi
-
-# Degen runner: hunts already-running coins for dip entries (2026-10-13).
-if ! pgrep -f "^python3 scripts/degen-runner" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-runner \
-        > "$HOME_DIR/log/degen-runner.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead degen-runner" >> "$WLOG"
-    after="$after + degen-runner"
-fi
+# Degen watchlist v1: RETIRED 2026-10-14 with Degen v1.
+# Degen peak tracker v1: RETIRED 2026-10-14 with Degen v1.
+# Degen fastwatch v1: RETIRED 2026-10-14 with Degen v1.
+# Degen runner v1: RETIRED 2026-10-14 with Degen v1.
+# (All removed from watchdog; do not restart. Degen v2 + smart-watcher cover this.)
 
 # Challenge trader: paper trades for the 1 SOL -> $2M challenge (re-enabled 2026-10-12 18:21 WAT).
 if ! pgrep -f "scripts/challenge-trader" > /dev/null 2>&1; then

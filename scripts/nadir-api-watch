@@ -3,7 +3,9 @@
 When GeckoTerminal + DexScreener both respond cleanly 3x in a row,
 runs the Phase 1 probe and writes DONE marker so cron stops triggering.
 """
-import json, os, sys, urllib.request, subprocess
+import json, os, sys, subprocess
+sys.path.insert(0, "/home/hatch/workspace/Forex-agent/Forex-agent-main/scripts")
+from nadir_http import http_json
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 STATE = os.path.join(HOME, "nadir_phase1", "api_watch_state.json")
@@ -11,9 +13,7 @@ DONE = os.path.join(HOME, "nadir_phase1", "PHASE1_DONE")
 
 def api_ok(url, timeout=20):
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "forex-agent/1.0"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            d = json.loads(r.read().decode())
+        http_json(url, timeout=timeout, tries=3)
         return True
     except Exception:
         return False
@@ -44,11 +44,9 @@ def main():
         print("APIs stable - discovering 30d+ old tokens")
         # Discover age-appropriate tokens via GeckoTerminal
         try:
-            req = urllib.request.Request(
+            pools = http_json(
                 "https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?page=1",
-                headers={"User-Agent": "forex-agent/1.0"})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                pools = json.loads(r.read().decode()).get("data", [])
+                tries=4).get("data", [])
             from datetime import datetime, timezone
             now = datetime.now(timezone.utc)
             old_mints = []

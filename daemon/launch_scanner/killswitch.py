@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Rolling-expectancy kill switch: the highest-EV self-modification.
+
+For a negative-expectancy lane, the correct position size is zero.
+This module tracks rolling expectancy per lane and halts lanes that
+go negative. Human-only re-enable. Fail-closed.
+
+Lanes: main, degen, challenge, nadir
+"""
+import json
+import os
+import time
+from typing import Dict, List, Optional
+
+HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
+STATE_DIR = os.path.join(HOME, "killswitch")
+STATE_FILE = os.path.join(STATE_DIR, "state.json")
+os.makedirs(STATE_DIR, exist_ok=True)
+
+# Config per lane: (window_trades, min_trades_before_kill, halt_on_negative)
+CFG = {
+    "main":      {"window": 50, "min_trades": 20, "halt": True},
+    "degen":     {"window": 30, "min_trades": 15, "halt": True},
+    "degen_v2":  {"window": 30, "min_trades": 15, "halt": True},
+    "steady":    {"window": 30, "min_trades": 15, "halt": True},
+    "stacker":   {"window": 30, "min_trades": 15, "halt": True},
+    "eagle_eye": {"window": 30, "min_trades": 15, "halt": False},
+    "wallet_monitor": {"window": 30, "min_trades": 10, "halt": False},
+    "challenge": {"window": 30, "min_trades": 10, "halt": True},
+    "nadir":     {"window": 30, "min_trades": 10, "halt": True},
+}
+
+def _load() -> Dict:
+    try:
+        return json.load(open(STATE_FILE))
+    except Exception:
+        return {"lanes": {}, "events": []}
+
+def _save(s: Dict):
+    tmp = STATE_FILE + ".tmp"
+    json.dump(s, open(tmp, "w"), indent=1)
+    os.replace(tmp, STATE_FILE)
+
+def _lane_state(s: Dict, lane: str) -> Dict:
+    return s["lanes"].setdefault(lane, {
+        "halted": False,
+        "halt_reason": "",
+        "halt_ts": 0,
+        "trades": [],  # list of {"ts":, "pnl":} (pnl in SOL or USD, consistent per lane)
+        "checks": 0,
+    })
+
+def record_trade(lane: str, pnl: float, ts: float = None):
+    """Record a closed trade's P&L for a lane."""
+    s = _load()
+    ls = _lane_state(s, lane)
+    ls["trades"].append({"ts": ts or time.time(), "pnl": pnl})
+    # Keep only the window
+    w = CFG.get(lane, {}).get("window", 50)
+    ls["trades"] = ls["trades"][-w:]
+    _save(s)
+
+def rolling_expectancy(lane: str) -> Dict:
+    """Compute rolling expectancy for a lane."""
+    s = _load()
+    ls = _lane_state(s, lane)
+    trades = ls["trades"]
+    cfg = CFG.get(lane, {})
+    n = len(trades)
+    if n == 0:
+        return {"n": 0, "expectancy": 0.0, "status": "no_data"}
+    pnls = [t["pnl"] for t in trades]
+    exp = sum(pnls) / n
+    wins = sum(1 for p in pnls if p > 0)
+    return {
+        "n": n,
+        "expectancy": round(exp, 6),
+        "win_rate": round(wins / n, 3),
+        "net": round(sum(pnls), 6),
+        "min_trades": cfg.get("min_trades", 20),
+        "enough_data": n >= cfg.get("min_trades", 20),
+        "status": "ok",
+    }
+
+def is_halted(lane: str) -> bool:
+    """Check if a lane is halted. The single choke point."""
+    s = _load()
+    return _lane_state(s, lane).get("halted", False)
+
+def check_lane(lane: str) -> Dict:
+    """Evaluate a lane. Halt it if rolling expectancy is negative
+    with enough data. Returns decision dict."""
+    s = _load()
+    ls = _lane_state(s, lane)
+    ls["checks"] += 1
+    m = rolling_expectancy(lane)
+    result = {"lane": lane, "action": "none", **m}
+
+    # Already halted → stay halted
+    if ls.get("halted"):
+        result["action"] = "halted"
+        result["halt_reason"] = ls.get("halt_reason", "")
+        _save(s)
+        return result
+
+    # Not enough data → no decision
+    if not m.get("enough_data"):
+        result["action"] = "warming_up"
+        _save(s)
+        return result
+
+    # Negative expectancy → HALT
+    cfg = CFG.get(lane, {})
+    if cfg.get("halt") and m["expectancy"] < 0:
+        ls["halted"] = True
+        ls["halt_reason"] = (
+            f"rolling expectancy {m['expectancy']:.6f} < 0 "
+            f"over last {m['n']} trades (win rate {m['win_rate']:.1%})"
+        )
+        ls["halt_ts"] = time.time()
+        s["events"].append({
+            "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
+            "reason": ls["halt_reason"],
+        })
+        result["action"] = "HALTED"
+        result["halt_reason"] = ls["halt_reason"]
+        _save(s)
+        return result
+
+    result["action"] = "ok"
+    _save(s)
+    return result
+
+def reenable(lane: str, reason: str = "") -> Dict:
+    """Human-only re-enable. Clears halt, keeps trade history."""
+    s = _load()
+    ls = _lane_state(s, lane)
+    was = ls.get("halted", False)
+    ls["halted"] = False
+    ls["halt_reason"] = ""
+    ls["halt_ts"] = 0
+    # Reset trades so it re-warms (don't let old losses instantly re-halt)
+    ls["trades"] = []
+    s["events"].append({
+        "ts": time.time(), "lane": lane, "action": "REENABLE",
+        "reason": reason or "human decision",
+    })
+    _save(s)
+    return {"lane": lane, "was_halted": was, "action": "reenabled"}
+
+def status() -> Dict:
+    """Full status of all lanes."""
+    s = _load()
+    out = {}
+    for lane in CFG:
+        m = rolling_expectancy(lane)
+        out[lane] = {
+            **m,
+            "halted": _lane_state(s, lane).get("halted", False),
+            "halt_reason": _lane_state(s, lane).get("halt_reason", ""),
+        }
+    return out
+
+def gate(lane: str) -> bool:
+    """Entry gate: True if lane may trade, False if halted.
+    Call this before any new position/card/trade. Fail-closed:
+    on any error, returns False (halt)."""
+    try:
+        return not is_halted(lane)
+    except Exception:
+        return False
+
+def recent_events(n: int = 10) -> List[Dict]:
+    s = _load()
+    return s.get("events", [])[-n:]

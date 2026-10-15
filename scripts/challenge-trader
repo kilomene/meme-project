@@ -14,6 +14,13 @@ import logging
 import os
 import time
 import urllib.request
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "daemon", "launch_scanner"))
+try:
+    from robust_http import get_json as _robust_get
+    _HAS_ROBUST = True
+except ImportError:
+    _HAS_ROBUST = False
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -35,6 +42,12 @@ MIN_TRADE_SCORE = 75  # only trade top-scored alerts (2026-10-12: was "everythin
 
 
 def _http(url, timeout=10):
+    # Use robust client when available (retries, gzip, circuit breaker)
+    if _HAS_ROBUST:
+        try:
+            return _robust_get(url, timeout=timeout, tries=4)
+        except Exception:
+            return None
     try:
         req = urllib.request.Request(url, headers={
             "User-Agent": "forex-agent/1.0"})

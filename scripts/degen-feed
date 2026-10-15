@@ -13,6 +13,18 @@ import logging
 import os
 import time
 import urllib.request
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "daemon", "launch_scanner"))
+try:
+    from robust_http import get_json as _robust_get
+    _HAS_ROBUST = True
+except ImportError:
+    _HAS_ROBUST = False
+try:
+    from card_design import build_card
+    _HAS_CARDS = True
+except ImportError:
+    _HAS_CARDS = False
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -26,7 +38,7 @@ SEEN_FILE = os.path.join(HOME, "degen_seen.json")
 TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
 LS_DIR = os.path.join(HOME, "launch_scanner")
 
-MAX_CARDS_PER_HOUR = 5  # user 2026-10-12: 5/hour max
+MAX_CARDS_PER_HOUR = 3  # user 2026-10-14: fewer cards, higher bar — quality over quantity
 POLL_SECS = 5  # 2026-10-12 speed pass: GeckoTerminal free tier = 30 req/min;
 # 5s polls = ~12 req/min, verified no 429s over a 60s live probe.
 # Cycle cost is now dominated by I/O, parallelized below.
@@ -84,6 +96,12 @@ MAX_AGE_MINUTES = 15
 
 
 def _http(url, timeout=10):
+    # Use robust client when available (retries, gzip, circuit breaker)
+    if _HAS_ROBUST:
+        try:
+            return _robust_get(url, timeout=timeout, tries=4)
+        except Exception:
+            return None
     try:
         req = urllib.request.Request(url, headers={
             "User-Agent": "forex-agent/1.0"})
@@ -728,23 +746,45 @@ def main():
                 if score < knobs["min_score"]:
                     continue
                 tx = pool["txns_m5"]
-                lines = [
-                    "🎲 DEGEN — $%s (score %.0f/100)" % (
-                        pool["name"], score),
-                    "⚡ FRESH LAUNCH — %d min old" % pool["age_min"],
-                    "⚠️ HIGH RISK — real-money gamble, not a pick.",
-                    "CA: %s" % mint,
-                    "fdv %s · liq %s" % (
-                        fmt(pool["fdv"]), fmt(pool["reserve"])),
-                    "5m: %d buys / %d sells (%d buyers)" % (
-                        tx.get("buys", 0), tx.get("sells", 0),
-                        tx.get("buyers", 0)),
-                ]
-                for r in reasons[:5]:
-                    lines.append("  • %s" % r)
-                lines.append("🛡️ safety: %s" % safety_reason)
-                lines.append("💸 If this rugs, you lose 0.010 SOL.")
-                if send_card("\n".join(lines), mint=mint):
+                # --- Nova's 3-second card design ---
+                if _HAS_CARDS:
+                    price = float(pool.get("price_usd", 0) or 0)
+                    card_text = build_card(
+                        symbol=pool["name"],
+                        score=score,
+                        mint=mint,
+                        entry_price=price,
+                        current_price=price,
+                        mcap=pool["fdv"],
+                        liquidity=pool["reserve"],
+                        buyers=tx.get("buyers", 0),
+                        age_min=pool["age_min"],
+                        buys_5m=tx.get("buys", 0),
+                        sells_5m=tx.get("sells", 0),
+                        smart_wallets=1 if sm_hit else 0,
+                        safety=safety_reason,
+                        is_fresh=True,
+                        risk_note="💸 If this rugs, you lose 0.010 SOL.",
+                    )
+                else:
+                    lines = [
+                        "🎲 DEGEN — $%s (score %.0f/100)" % (
+                            pool["name"], score),
+                        "⚡ FRESH LAUNCH — %d min old" % pool["age_min"],
+                        "⚠️ HIGH RISK — real-money gamble, not a pick.",
+                        "CA: %s" % mint,
+                        "fdv %s · liq %s" % (
+                            fmt(pool["fdv"]), fmt(pool["reserve"])),
+                        "5m: %d buys / %d sells (%d buyers)" % (
+                            tx.get("buys", 0), tx.get("sells", 0),
+                            tx.get("buyers", 0)),
+                    ]
+                    for r in reasons[:5]:
+                        lines.append("  • %s" % r)
+                    lines.append("🛡️ safety: %s" % safety_reason)
+                    lines.append("💸 If this rugs, you lose 0.010 SOL.")
+                    card_text = "\n".join(lines)
+                if send_card(card_text, mint=mint):
                     cards_this_hour += 1
                     logger.warning("DEGEN CARD %s score=%.0f age=%.0fm",
                                    pool["name"], score, pool["age_min"])

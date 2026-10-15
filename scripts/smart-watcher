@@ -12,6 +12,18 @@ import logging
 import os
 import time
 import urllib.request
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "daemon", "launch_scanner"))
+try:
+    from robust_http import get_json as _robust_get
+    _HAS_ROBUST = True
+except ImportError:
+    _HAS_ROBUST = False
+try:
+    from card_design import build_card
+    _HAS_CARDS = True
+except ImportError:
+    _HAS_CARDS = False
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -36,6 +48,16 @@ PAGEBACK_MAX = 3  # extra pages per cycle; caps burst cost at 4 RPC calls
 
 
 def _http(url, data=None, timeout=15):
+    # Use robust client when available
+    if _HAS_ROBUST:
+        try:
+            from robust_http import post_json as _rp
+            if data:
+                return _rp(url, data, timeout=timeout, tries=3)
+            from robust_http import get_json as _rg
+            return _rg(url, timeout=timeout, tries=4)
+        except Exception:
+            return None
     try:
         headers = {"User-Agent": "forex-agent/1.0",
                    "Content-Type": "application/json"}
@@ -48,14 +70,40 @@ def _http(url, data=None, timeout=15):
 
 
 def get_helius_key():
-    try:
-        with open(os.path.join(HOME, "helius", "api_key")) as f:
-            return f.read().strip()
-    except Exception:
-        return None
+    # Try main key, fall back to discovery (main may hit monthly limit)
+    for name in ["api_key", "api_key_discovery"]:
+        try:
+            with open(os.path.join(HOME, "helius", name)) as f:
+                k = f.read().strip()
+            if k:
+                # Quick validity check
+                try:
+                    data = json.dumps({"jsonrpc": "2.0", "id": 1,
+                                       "method": "getSlot"}).encode()
+                    req = urllib.request.Request(
+                        f"https://mainnet.helius-rpc.com/?api-key={k}",
+                        data=data,
+                        headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        d = json.load(r)
+                    if "result" in d:
+                        return k
+                except Exception:
+                    pass
+        except Exception:
+            continue
+    return None
 
 
 def get_wallets():
+    # Prefer ACTIVE graded wallets, fall back to registry
+    try:
+        from wallet_grader import active_wallets
+        aw = active_wallets()
+        if aw:
+            return aw
+    except Exception:
+        pass
     try:
         with open(os.path.join(HOME, "launch_scanner",
                                "smart_wallets.json")) as f:
@@ -295,19 +343,34 @@ def main():
                     info = enrich(mint)
                     if not info or info["mcap"] < 10000:
                         continue
-                    # Fire degen card
-                    lines = [
-                        "🎲 DEGEN — $%s 🧠 SMART MONEY" % info["symbol"],
-                        "⚡ Wallet %s just bought" % wallet[:6],
-                        "⚠️ HIGH RISK — real-money gamble, not a pick.",
-                        "CA: %s" % mint,
-                        "mcap %s · vol %s · liq %s" % (
-                            fmt(info["mcap"]), fmt(info["vol"]),
-                            fmt(info["liq"])),
-                        "🛡️ safety: %s" % reason,
-                        "💸 If this rugs, you lose 0.010 SOL.",
-                    ]
-                    if send_card("\n".join(lines), mint=mint):
+                    # Fire degen card — Nova's 3-second design
+                    if _HAS_CARDS:
+                        price = float(info.get("price", 0) or 0)
+                        card_text = build_card(
+                            symbol=info["symbol"],
+                            score=85,  # smart money = high conviction
+                            mint=mint,
+                            entry_price=price,
+                            current_price=price,
+                            mcap=info["mcap"],
+                            liquidity=info["liq"],
+                            smart_wallets=1,
+                            safety=reason,
+                            risk_note="💸 If this rugs, you lose 0.010 SOL.",
+                        )
+                    else:
+                        card_text = "\n".join([
+                            "🎲 DEGEN — $%s 🧠 SMART MONEY" % info["symbol"],
+                            "⚡ Wallet %s just bought" % wallet[:6],
+                            "⚠️ HIGH RISK — real-money gamble, not a pick.",
+                            "CA: %s" % mint,
+                            "mcap %s · vol %s · liq %s" % (
+                                fmt(info["mcap"]), fmt(info["vol"]),
+                                fmt(info["liq"])),
+                            "🛡️ safety: %s" % reason,
+                            "💸 If this rugs, you lose 0.010 SOL.",
+                        ])
+                    if send_card(card_text, mint=mint):
                         logger.warning("SMART CARD sent %s",
                                        info["symbol"])
                         # Track
