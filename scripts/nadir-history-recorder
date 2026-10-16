@@ -30,14 +30,14 @@ except Exception:
 if not WATCHLIST:
     WATCHLIST = {
         "9tPeuW6hAw6YuKGypfuMwBrSrN2ktpdhqXQqxR9z5PCq": "BONK",
-        "6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY": "POPCAT",
+        "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr": "POPCAT",
         "MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5": "MEW",
         "ukHH6c7mMyiWCf1b9pnW5Hw8276zXH4sRoTE1KcDpump": "BOME",
         "B74iBCXmXXARTkfjeZ8SPQhJSawEB6EFfKzy6XfkfxXQ": "JUP",
         "FJkTpy5rTZYCAUn3FXDzz9hgJYHYwBsxGm5ee75rAZNC": "RAY",
         "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo": "ORCA",
         "CyRbC97yrkUB31sv9PLw5Hw8276zXH4sRoTE1KcDpump": "STEP",
-        "CiP7pSTsme52Bin5ucVRr6xSeSrQyRZTWyG1ACfAnND9": "KIN",
+        "kinXdEcpDQeHPEuQnqmUgtYykqKGVFq6CeVX5iAHJq6": "KIN",
         "KMNo3nJsBXfcpJTVhZcXLW7RzRxewN72Gr2p9pump": "KMNO",
         "HZ1JovNiVvGrGNiiYvEoQY1No2K": "PYTH",
         "9F4UatNR9XnvQVffUu6MojWEywTqwAwD1CtNL7Lht3pT": "HNT",

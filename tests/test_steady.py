@@ -110,6 +110,47 @@ g = L8.consistency_check()
 # WR = 3/20 = 15% < 40%, so fails on WR first
 check("fragile fails gate", not g["pass"])
 
+# --- Ledger persistence round-trip ---
+L9 = SteadyLedger()
+p9 = L9.enter("mint9", "SYM9", T0, 0.5, portfolio_usd=100, dd_zone="75-85")
+p9.pnl = 2.5
+p9.exit_ts = T0 + 100
+p9.exit_reason = "tp1"
+L9.closed.append(p9)
+d9 = L9.to_dict()
+L10 = SteadyLedger.from_dict(d9)
+check("persistence: closed count", len(L10.closed) == 1)
+check("persistence: pnl", L10.closed[0].pnl == 2.5)
+check("persistence: dd_zone", L10.closed[0].dd_zone == "75-85")
+check("persistence: exit_reason", L10.closed[0].exit_reason == "tp1")
+
+# --- Bucket stats ---
+L11 = SteadyLedger()
+for i in range(10):
+    p = L11.enter(f"b{i}", "B", T0+i, 1.0, portfolio_usd=100,
+                  dd_zone="60-75" if i < 6 else "75-85")
+    p.pnl = 1.0 if i % 2 == 0 else -0.5
+    p.exit_ts = T0+i+1
+    L11.closed.append(p)
+bs = L11.bucket_stats()
+check("buckets: 60-75 n=6", bs.get("60-75", {}).get("n") == 6)
+check("buckets: 75-85 n=4", bs.get("75-85", {}).get("n") == 4)
+check("buckets: wr computed", "wr" in bs.get("60-75", {}))
+
+# --- Exit logic: hard stop fires ---
+L12 = SteadyLedger()
+p12 = L12.enter("s12", "S12", T0, 1.0, portfolio_usd=100)
+evs = L12.on_price("s12", T0+60, 0.70)  # -30% < -25% stop
+check("hard stop fires", any("STOP" in e for e in evs))
+check("hard stop closes", p12.exit_ts is not None)
+
+# --- Exit logic: TP1 partial ---
+L13 = SteadyLedger()
+p13 = L13.enter("s13", "S13", T0, 1.0, portfolio_usd=100)
+evs = L13.on_price("s13", T0+60, 1.6)  # +60% > 1.5x TP1
+check("TP1 fires", any("TP1" in e for e in evs))
+check("TP1 partial (still open)", p13.exit_ts is None and p13.tp1_done)
+
 killswitch.gate = _orig
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

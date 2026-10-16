@@ -82,6 +82,18 @@ def process_challenge(challenge_path, label):
     ch = load_challenge(challenge_path)
     if not ch:
         return
+    # Kill-switch gate (2026-10-15): the challenge lane was halted on
+    # 2026-10-14 (0% win rate over 30 trades) but the trader entered 5 more
+    # trades post-halt because nothing checked the gate. Fail-closed:
+    # halted => no NEW entries. Position resolution below still runs so
+    # open trades close out honestly.
+    try:
+        import killswitch
+        entries_allowed = killswitch.gate("challenge")
+    except Exception:
+        entries_allowed = False
+    if not entries_allowed:
+        logger.warning("[%s] challenge lane halted by killswitch — no new entries", label)
     try:
         with open(TRACK_FILE) as f:
             outcomes = json.load(f)
@@ -131,19 +143,20 @@ def process_challenge(challenge_path, label):
             del dip_watch[mint]; continue
         mult = current_price / alert_price
         if mult <= 0.85:
-            # DIP — enter here
-            size = portfolio * POSITION_PCT
-            if size > 0:
-                trades.append({
-                    "mint": mint, "symbol": w["symbol"],
-                    "entry_price": current_price, "entry_ts": time.time(),
-                    "size": size, "status": "open", "entry_type": "dip",
-                    "dip_from_alert": round(mult, 3),
-                })
-                traded_mints.add(mint)
-                logger.warning("[%s] DIP-ENTER $%s @ $%.8f (%.0f%% of alert) size=%.2f %s",
-                               label, w["symbol"], current_price, mult * 100,
-                               size, currency)
+            # DIP — enter here (killswitch-gated)
+            if entries_allowed:
+                size = portfolio * POSITION_PCT
+                if size > 0:
+                    trades.append({
+                        "mint": mint, "symbol": w["symbol"],
+                        "entry_price": current_price, "entry_ts": time.time(),
+                        "size": size, "status": "open", "entry_type": "dip",
+                        "dip_from_alert": round(mult, 3),
+                    })
+                    traded_mints.add(mint)
+                    logger.warning("[%s] DIP-ENTER $%s @ $%.8f (%.0f%% of alert) size=%.2f %s",
+                                   label, w["symbol"], current_price, mult * 100,
+                                   size, currency)
             del dip_watch[mint]
         elif mult >= 2.0 or age_h >= 4:
             # ran away or went stale — don't chase
@@ -153,7 +166,10 @@ def process_challenge(challenge_path, label):
     ch["dip_watch"] = dip_watch
 
     # Check for new signals to enter (launch alerts: immediate entry)
+    # Killswitch-gated: halted challenge lane => no new entries.
     for mint, v in outcomes.items():
+        if not entries_allowed:
+            break
         if mint in traded_mints:
             continue
         # Only trade signals from challenge start

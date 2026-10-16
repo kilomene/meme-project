@@ -31,7 +31,7 @@ memecoin:
   symbols:             # SYMBOL: mint pairs — broker registry. NOTE: a coin is only
                        # *monitored* if it is ALSO listed under top-level `symbols:` below.
     BONK: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"   # verified via DexScreener 2026-09-22
-    POPCAT: "6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY"  # (pool unverified — see ops notes)
+    POPCAT: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr"  # verified via DexScreener 2026-10-16 (Popcat, $0.046, liq ~3.6M)
     SATOSHINU: "HzaCANKGkhNcQGb1VWL8f4tHJYrCmaXrPWk9eHR7GYYX"  # added 2026-09-22 20:26 WAT
     LOOONGCAT: "5tYcEEKvN63RrzpomgF2jWMxJMHmr4Zo19RX1mXipump"  # added 2026-09-22 20:26 WAT
     PIXEL: "Hm7hzzgxBt1B3758w2KjnoYvwG3UequDL7zuVqFgEdty"
@@ -459,6 +459,7 @@ memecoin:
     CLAUDIA: "0x600225fc4741929e39fbafed7c9de8fa2aeafb1e"
     STFY: "0xc6405d7a226e1c18e559be2f335f74c01ad07bf5"
     RSR: "0x320623b8e4ff03373931769a31fc52a4e78b5d70"
+    KINK: "qdDpQkqYVrPyzoDLBR7exDPM7ci4Kxy4P8edADgpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -901,6 +902,7 @@ symbols:
   - CLAUDIA
   - STFY
   - RSR
+  - KINK
 
 timeframes:
   - H1
@@ -971,6 +973,10 @@ degen:
   max_positions: 5           # max concurrent degen paper positions
   min_usd_market_cap: 10000  # early-traction bar for fresh launches
   max_age_minutes: 10        # "early" window for a fresh launch
+  speed_game_min_age_min: 30.0  # 2026-10-15 forensics: sub-30min entries
+                             # lost -4.51 of -5.61 SOL at 12.6% WR.
+                             # Paper entries blocked below this token age
+                             # (alerts still fire). 0 disables the gate.
   velocity_multiplier: 3.0   # mcap x3 within velocity_window -> candidate
   velocity_window_minutes: 10.0
   stop_loss_pct: 30.0        # wide degen stops
@@ -981,8 +987,10 @@ degen:
   # leg A keeps the exits above; leg B (runner half) skips the fixed TP
   # and holds up to tier_b_max_hold_hours with the same trail. Disable
   # with two_tier_enabled: false to restore single-position behavior.
+  # 2026-10-15 forensics: 6h+ holds went 1W/49L (-1.43 SOL) — bags never
+  # come back. Hard cap at 6h (was 24h).
   two_tier_enabled: true
-  tier_b_max_hold_hours: 24.0
+  tier_b_max_hold_hours: 6.0
   # Proof-of-demand checks (2026-10-02, measurement only): for every
   # scored confirmed runner, record LP-lock, holder-concentration and
   # distribution verdicts into state["proof_checks"]. Nothing gates on

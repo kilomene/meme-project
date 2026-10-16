@@ -97,6 +97,7 @@ def get_helius_key():
 
 def get_wallets():
     # Prefer ACTIVE graded wallets, fall back to registry
+    # (Phase 1: muted wallets are excluded — dead weight with 0 hits)
     try:
         from wallet_grader import active_wallets
         aw = active_wallets()
@@ -107,7 +108,10 @@ def get_wallets():
     try:
         with open(os.path.join(HOME, "launch_scanner",
                                "smart_wallets.json")) as f:
-            return list(json.load(f).keys())
+            reg = json.load(f)
+            # Exclude muted wallets (Phase 1 farmer/dead-weight filter)
+            return [w for w, d in reg.items()
+                    if not (isinstance(d, dict) and d.get("muted"))]
     except Exception:
         return []
 
@@ -159,25 +163,157 @@ def get_bought_mints(wallet, sig, api_key):
     return list(mints)
 
 
+def get_sold_mints(wallet, sig, api_key):
+    """Extract sold mints from a transaction (for hold-time tracking).
+
+    Phase 1: we need to know when wallets EXIT to identify farmers
+    (sub-30s holds = farming copiers as exit liquidity).
+    Returns [(mint, sold_fraction)] where sold_fraction is 0-1 of
+    the pre-transaction balance that was sold.
+    """
+    tx = rpc("getTransaction",
+             [sig, {"encoding": "json",
+                    "maxSupportedTransactionVersion": 0}],
+             api_key)
+    if not tx:
+        return []
+    out = []
+    try:
+        meta = tx.get("meta") or {}
+        for b in (meta.get("postTokenBalances") or []):
+            mint = b.get("mint", "")
+            if not mint.endswith("pump"):
+                continue
+            owner = b.get("owner", "")
+            if not (isinstance(owner, str) and owner == wallet):
+                continue
+            pre_amt = 0
+            for pb in (meta.get("preTokenBalances") or []):
+                if (pb.get("mint") == mint and
+                        pb.get("owner") == b.get("owner")):
+                    pre_amt = float(
+                        (pb.get("uiTokenAmount") or {}).get("uiAmount") or 0)
+            post_amt = float(
+                (b.get("uiTokenAmount") or {}).get("uiAmount") or 0)
+            if pre_amt > 0 and post_amt < pre_amt:
+                sold_frac = (pre_amt - post_amt) / pre_amt
+                if sold_frac > 0.5:  # meaningful exit, not dust
+                    out.append((mint, sold_frac))
+    except Exception:
+        pass
+    return out
+
+
+def _record_sells(wallet, sells):
+    """Record wallet sells and compute hold times.
+
+    Phase 1: identifies farmers (wallets that buy then dump in <30s,
+    using copiers as exit liquidity). Hold times are stored in the
+    grades file for the farmer-detection filter.
+    sells: [(mint, sold_fraction)]
+    """
+    grades_path = os.path.join(HOME, "launch_scanner", "smart_wallet_grades.json")
+    try:
+        with open(grades_path) as f:
+            grades = json.load(f)
+    except Exception:
+        return
+    # Find wallet key (prefix match)
+    wkey = None
+    for k in grades:
+        if k.startswith(wallet[:8]):
+            wkey = k
+            break
+    if not wkey:
+        return
+    now = time.time()
+    updated = False
+    for mint, sold_frac in sells:
+        # Find the most recent unmatched buy for this mint
+        buys = grades[wkey].get("buys", [])
+        for b in reversed(buys):
+            if b.get("mint") == mint and not b.get("sell_ts"):
+                b["sell_ts"] = now
+                b["hold_sec"] = now - b.get("buy_ts", now)
+                b["sold_frac"] = sold_frac
+                updated = True
+                if b["hold_sec"] < 30:
+                    logger.warning(
+                        "FARMER SIGNAL: %s held %s for %.0fs",
+                        wallet[:6], mint[:8], b["hold_sec"])
+                break
+    if updated:
+        try:
+            with open(grades_path, "w") as f:
+                json.dump(grades, f)
+        except Exception:
+            pass
+
+
 def check_safety(mint):
+    """Returns (safe: bool, reason: str, report: dict|None)."""
     try:
         data = _http(
             "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
             timeout=8)
         if not data:
             # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
-            return False, "SAFETY BLOCK: safety unknown (RugCheck unreachable)"
+            return False, "SAFETY BLOCK: safety unknown (RugCheck unreachable)", None
         for r in (data.get("risks") or []):
             name = (r.get("name") or "").lower()
             level = (r.get("level") or "").lower()
             if level == "danger" and any(
                     k in name for k in ("honeypot", "cannot sell",
                                         "transfer blocked")):
-                return False, r.get("name", "?")
-        return True, "ok"
+                return False, r.get("name", "?"), data
+        return True, "ok", data
     except Exception:
         # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
-        return False, "SAFETY BLOCK: safety unknown (RugCheck error)"
+        return False, "SAFETY BLOCK: safety unknown (RugCheck error)", None
+
+
+# Phase 1 token gates (2026-10-15 smart-money research):
+# The gap between 0.6% and 38.9% hit rates is token-level filtering.
+SCAM_NAME_PATTERNS = (
+    "rug", "scam", "honeypot", "drain", "steal", "fake",
+    "elonmusk", "vitalik", "czbinance",  # impersonation bait
+    "1000x", "100x", "moonshot",  # promise bait
+    "airdrop", "claim",  # phishing bait
+)
+
+
+def check_token_gates(mint, symbol="", report=None):
+    """Token-level gates before firing a smart-money card.
+
+    Returns (pass: bool, reason: str).
+    Research: token filters separate 38.9% hit rate from 0.6%.
+    """
+    # 1. Scam name filter
+    sym_lower = (symbol or "").lower()
+    for pat in SCAM_NAME_PATTERNS:
+        if pat in sym_lower:
+            return False, f"GATE BLOCK: scam-name pattern '{pat}'"
+    # 2. Bundle check: top-10 concentration from RugCheck
+    #    (coordinated early buying = dump setup, not a pick)
+    try:
+        holders = (report or {}).get("topHolders") or []
+        holders = [h for h in holders if isinstance(h, dict)]
+        if holders:
+            pcts = sorted((float(h.get("pct") or 0) for h in holders),
+                          reverse=True)
+            top10 = sum(pcts[:10])
+            if top10 > 40:
+                return False, f"GATE BLOCK: bundle top10={top10:.0f}%"
+    except Exception:
+        pass
+    # 3. Duplicate-name check: copycats are exit-liquidity traps.
+    #    (Light check: symbol with pump suffix + numbers is often a copy)
+    if sym_lower.endswith("pump") or sym_lower.endswith("bonk"):
+        # Allow if it's the original, block obvious numbered copies
+        import re
+        if re.search(r'\d{2,}$', sym_lower):
+            return False, "GATE BLOCK: numbered copycat"
+    return True, "ok"
 
 
 def enrich(mint):
@@ -322,6 +458,7 @@ def main():
                 # loop + 0.3s/sig sleep made busy cycles take minutes,
                 # stretching the effective poll cadence far past POLL_SECS.
                 bought = []
+                sold = []  # Phase 1: track sells for hold-time analysis
                 if new_sigs:
                     with ThreadPoolExecutor(max_workers=6) as ex:
                         for mints in ex.map(
@@ -329,19 +466,39 @@ def main():
                                     wallet, sg, api_key),
                                 reversed(new_sigs)):
                             bought.extend(mints or [])
+                    # Sell detection (same sigs, check for exits)
+                    with ThreadPoolExecutor(max_workers=6) as ex:
+                        for sells in ex.map(
+                                lambda sg: get_sold_mints(
+                                    wallet, sg, api_key),
+                                reversed(new_sigs)):
+                            sold.extend(sells or [])
+                # Record sells and compute hold times (farmer detection)
+                if sold:
+                    try:
+                        _record_sells(wallet, sold)
+                    except Exception:
+                        pass
                 for mint in bought:
                     if mint in seen:
                         continue
                     seen.add(mint)
                     logger.warning("SMART BUY: %s bought %s",
                                    wallet[:6], mint[:8])
-                    # Safety check
-                    safe, reason = check_safety(mint)
+                    # Safety check (returns report for reuse in gates)
+                    safe, reason, report = check_safety(mint)
                     if not safe:
                         logger.warning("SAFETY BLOCK %s", mint[:8])
                         continue
                     info = enrich(mint)
                     if not info or info["mcap"] < 10000:
+                        continue
+                    # Phase 1 token gates: scam names, bundle check, copycats
+                    # (Research: token filters separate 38.9% from 0.6%)
+                    gate_ok, gate_reason = check_token_gates(
+                        mint, info.get("symbol", ""), report)
+                    if not gate_ok:
+                        logger.warning("GATE BLOCK %s: %s", mint[:8], gate_reason)
                         continue
                     # Fire degen card — Nova's 3-second design
                     if _HAS_CARDS:

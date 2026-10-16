@@ -22,6 +22,7 @@ CFG = {
     "main":      {"window": 50, "min_trades": 20, "halt": True},
     "degen":     {"window": 30, "min_trades": 15, "halt": True},
     "degen_v2":  {"window": 30, "min_trades": 15, "halt": True},
+    "spark":     {"window": 30, "min_trades": 15, "halt": True},
     "steady":    {"window": 30, "min_trades": 15, "halt": True},
     "stacker":   {"window": 30, "min_trades": 15, "halt": True},
     "eagle_eye": {"window": 30, "min_trades": 15, "halt": False},

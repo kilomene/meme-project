@@ -26,6 +26,7 @@ class DegenPosition:
     exit_ts: Optional[float] = None
     exit_reason: str = ""
     pnl: float = 0.0  # in USD, net of costs
+    source: str = "v2"  # "v2" | "v2_spark" (spark-boosted) | "spark" — for kill-criteria comparison
 
     def __post_init__(self):
         self.peak_price = self.entry_price
@@ -35,8 +36,8 @@ class DegenLedger:
     positions: List[DegenPosition] = field(default_factory=list)
     closed: List[DegenPosition] = field(default_factory=list)
 
-    def enter(self, mint: str, symbol: str, ts: float, price: float
-              ) -> Optional[DegenPosition]:
+    def enter(self, mint: str, symbol: str, ts: float, price: float,
+              source: str = "v2") -> Optional[DegenPosition]:
         # One position per mint
         if any(p.mint == mint and p.exit_ts is None for p in self.positions):
             return None
@@ -49,7 +50,7 @@ class DegenLedger:
         except Exception:
             return None
         pos = DegenPosition(mint=mint, symbol=symbol, entry_ts=ts,
-                            entry_price=price)
+                            entry_price=price, source=source)
         self.positions.append(pos)
         return pos
 
@@ -141,3 +142,21 @@ class DegenLedger:
             "expectancy": round(sum(pnls) / len(pnls), 3),
             "avg_win": round(sum(wins) / len(wins), 2) if wins else 0,
         }
+
+    def source_stats(self) -> Dict:
+        """Per-source stats for kill-criteria comparison (v2 vs v2_spark vs spark)."""
+        out = {}
+        for src in ("v2", "v2_spark", "spark"):
+            ps = [p for p in self.closed if p.source == src]
+            if not ps:
+                out[src] = {"n": 0}
+                continue
+            pnls = [p.pnl for p in ps]
+            wins = [p for p in pnls if p > 0]
+            out[src] = {
+                "n": len(pnls),
+                "net": round(sum(pnls), 2),
+                "win_rate": round(len(wins) / len(pnls), 3),
+                "expectancy": round(sum(pnls) / len(pnls), 3),
+            }
+        return out

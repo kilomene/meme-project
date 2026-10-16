@@ -128,6 +128,88 @@ def send_card(token, result, ledger):
         return False
 
 
+def get_token_price(mint):
+    """Current USD price for a mint via DexScreener. 0 on any failure."""
+    try:
+        d = get_json(
+            "https://api.dexscreener.com/tokens/v1/solana/%s" % mint,
+            tries=2, timeout=15)
+        if not d:
+            return 0
+        p = d[0] if isinstance(d, list) else d
+        return float(p.get("priceUsd") or 0)
+    except Exception:
+        return 0
+
+
+def get_atr_pct(mint, price):
+    """ATR(14) on 5m candles as % of current price, via GeckoTerminal.
+
+    0 on any failure (caller falls back to fixed trail).
+    Used for the 2x ATR trailing stop (2026-10-15 exit research).
+    """
+    try:
+        # Need pool address: find via DexScreener token pairs
+        d = get_json(
+            "https://api.dexscreener.com/tokens/v1/solana/%s" % mint,
+            tries=2, timeout=15)
+        if not d:
+            return 0
+        p = d[0] if isinstance(d, list) else d
+        pair = p.get("pairAddress") or ""
+        if not pair:
+            return 0
+        c = get_json(
+            f"https://api.geckoterminal.com/api/v2/networks/solana/"
+            f"pools/{pair}/ohlcv/minute?aggregate=5&limit=20",
+            tries=2, timeout=15)
+        ohlcv = (c.get("data") or {}).get("attributes", {}).get(
+            "ohlcv_list", [])
+        if len(ohlcv) < 15:
+            return 0
+        # True Range per candle, ATR = mean of last 14
+        trs = []
+        prev_close = float(ohlcv[0][4])
+        for row in ohlcv[1:]:
+            h, l, cl = float(row[2]), float(row[3]), float(row[4])
+            tr = max(h - l, abs(h - prev_close), abs(l - prev_close))
+            trs.append(tr)
+            prev_close = cl
+        atr = sum(trs[-14:]) / min(14, len(trs))
+        if price > 0 and atr > 0:
+            return 100.0 * atr / price
+        return 0
+    except Exception:
+        return 0
+
+
+def check_exits(ledger, now):
+    """Feed current prices to open positions so TP/stop/trail/time exits
+    actually fire. Without this the ledger's exit logic never runs and
+    positions fly blind. Returns list of event strings."""
+    from stacker import TIME_STOP_SEC
+    events = []
+    for pos in ledger.positions:
+        if pos.exit_ts:
+            continue
+        price = get_token_price(pos.mint)
+        if price <= 0:
+            # Price feed dead (delisted/rugged token): if past the time
+            # stop, close it as a total loss rather than letting it sit
+            # OPEN forever. A token with no price is worth $0.
+            if now - pos.entry_ts >= TIME_STOP_SEC:
+                ledger._realize(pos, now, 0.0, "time_stop_noprice", 1.0)
+                msg = f"{pos.symbol} TIME STOP (no price feed, -100%)"
+                log.warning("STACKER EXIT: %s", msg)
+                events.append(msg)
+            continue
+        for ev in ledger.on_price(pos.mint, now, price):
+            log.warning("STACKER EXIT: %s", ev)
+            events.append(ev)
+        time.sleep(0.5)  # DexScreener rate limit
+    return events
+
+
 def main():
     if not killswitch.gate("stacker"):
         log.info("stacker halted by killswitch, skipping")
@@ -139,6 +221,12 @@ def main():
     now = time.time()
     cards_this_hour = 0
     hour_start = now - (now % 3600)
+
+    # Exit monitoring FIRST: open positions need price ticks for
+    # TP1/TP2/trail/hard-stop/time-stop to fire.
+    exited = check_exits(ledger, now)
+    if exited:
+        log.info(f"{len(exited)} exit events")
 
     pools = get_new_pools()
     log.info(f"scanning {len(pools)} new pools")
@@ -232,10 +320,15 @@ def main():
         if not result["pass"]:
             continue
         # Ledger gate: max 3 concurrent, daily loss halt, killswitch
-        pos = ledger.enter(mint, token["symbol"], now, token["price_usd"])
+        # ATR for the 2x ATR trail (0 = fixed 25% fallback)
+        atr = get_atr_pct(mint, token["price_usd"])
+        pos = ledger.enter(mint, token["symbol"], now,
+                           token["price_usd"], atr_pct=atr)
         if not pos:
             log.info(f"{token['symbol']} blocked by ledger gate")
             continue
+        log.info(f"{token['symbol']} entered, ATR {atr:.1f}% "
+                 f"-> trail {pos.trail_pct():.1f}%")
         if send_card(token, result, ledger):
             cards_this_hour += 1
 

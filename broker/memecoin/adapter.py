@@ -176,8 +176,70 @@ class MemecoinAdapter(BrokerAdapter):
         entry = dict(entry)
         entry.setdefault("ts", _utcnow().isoformat())
         entry.setdefault("mode", self._mode)
+        # Ledger hygiene (2026-10-15 forensics): the fills journal had
+        # 16 corrupted records (exit timestamped before entry, incl.
+        # EDWARD) and 6 duplicate (ticket, kind) pairs. Validate
+        # writer-side so bad records can never be appended:
+        #  1. reject duplicate (ticket, kind)
+        #  2. reject CLOSE whose ts precedes its BUY's ts
+        # Both fail LOUD (raise) — a corrupt ledger is worse than a
+        # missed write, and the caller must know.
+        self._validate_fill(entry)
         with open(self._fills_path(), "a") as fh:
             fh.write(json.dumps(entry) + "\n")
+
+    def _seen_fill_keys(self) -> set:
+        """(ticket, kind) pairs already in the journal. Cached per process."""
+        if getattr(self, "_fill_keys_cache", None) is None:
+            keys = set()
+            buy_ts = {}
+            path = self._fills_path()
+            if path.exists():
+                try:
+                    for line in path.read_text(encoding="utf-8").splitlines():
+                        try:
+                            d = json.loads(line)
+                        except Exception:
+                            continue
+                        t, k = d.get("ticket"), d.get("kind")
+                        if t is not None and k:
+                            keys.add((t, k))
+                        if k == "BUY" and t is not None:
+                            buy_ts[t] = d.get("ts")
+                except OSError:
+                    pass
+            self._fill_keys_cache = keys
+            self._fill_buy_ts = buy_ts
+        return self._fill_keys_cache
+
+    def _validate_fill(self, entry: dict) -> None:
+        keys = self._seen_fill_keys()
+        t, k = entry.get("ticket"), entry.get("kind")
+        if t is not None and k and (t, k) in keys:
+            raise ValueError(
+                "fills journal: duplicate (ticket=%r, kind=%r) rejected"
+                % (t, k))
+        if k == "CLOSE" and t is not None:
+            buy_ts = getattr(self, "_fill_buy_ts", {}).get(t)
+            if buy_ts:
+                try:
+                    from datetime import datetime
+                    bts = datetime.fromisoformat(str(buy_ts))
+                    cts = datetime.fromisoformat(str(entry.get("ts")))
+                    if cts < bts:
+                        raise ValueError(
+                            "fills journal: CLOSE ts %s precedes BUY ts %s "
+                            "(ticket=%r) rejected" % (entry.get("ts"),
+                                                      buy_ts, t))
+                except ValueError:
+                    raise
+                except Exception:
+                    pass  # unparseable ts: don't block the write
+        # record the key so intra-process duplicates are caught too
+        if t is not None and k:
+            keys.add((t, k))
+            if k == "BUY":
+                getattr(self, "_fill_buy_ts", {})[t] = entry.get("ts")
 
     def _idempotency_path(self) -> Path:
         return self._data_dir / "idempotency.json"
@@ -700,6 +762,8 @@ class MemecoinAdapter(BrokerAdapter):
             "signal_id": req.signal_id,
             "idempotency_key": req.idempotency_key,
             "balance_sol_after": self._balance_sol,
+            # v2 rich features for the win classifier (when provided)
+            **({"features": req.features} if req.features else {}),
         })
         logger.info("paper BUY %s: %.6f SOL -> %.6f tokens @ %.9f SOL (ticket %s)",
                     symbol, cost_sol, tokens, price_sol, ticket)

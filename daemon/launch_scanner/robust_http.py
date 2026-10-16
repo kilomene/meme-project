@@ -16,6 +16,8 @@ import json
 import random
 import time
 import gzip
+import shutil
+import subprocess
 import urllib.request
 import urllib.error
 import http.client
@@ -95,6 +97,38 @@ def _is_retryable(e):
     return False
 
 
+def _curl_json(url, timeout, headers):
+    """Fetch JSON via curl (arg list only, no shell). Returns parsed dict or None.
+
+    VM egress quirk (proven in safety.py): Python's urllib through the MITM
+    proxy intermittently fails with IncompleteRead / connection reset while
+    curl succeeds consistently. Used as the last-resort fallback in get_json
+    after urllib exhausts its retries. Never raises.
+    """
+    curl = shutil.which("curl")
+    if not curl:
+        return None
+    cmd = [curl, "-sS", "--max-time", str(int(timeout))]
+    for k, v in headers.items():
+        cmd += ["-H", "%s: %s" % (k, v)]
+    cmd.append(url)
+    try:
+        out = subprocess.run(cmd, capture_output=True,
+                             timeout=timeout + 5, check=False)
+    except Exception:
+        return None
+    if out.returncode != 0 or not out.stdout:
+        return None
+    try:
+        raw = out.stdout
+        # curl doesn't auto-decompress unless --compressed; handle gzip magic
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        return json.loads(raw.decode())
+    except Exception:
+        return None
+
+
 def get_json(url, timeout=DEFAULT_TIMEOUT, tries=8,
              headers=None, backoff_base=2.0):
     """GET JSON with full hardening. Raises on final failure."""
@@ -148,6 +182,13 @@ def get_json(url, timeout=DEFAULT_TIMEOUT, tries=8,
             # exponential backoff + jitter
             delay = backoff_base * (2 ** min(attempt, 4)) + random.uniform(0, 1.0)
             time.sleep(delay)
+
+    # urllib exhausted: last-resort curl fallback (egress proxy quirk —
+    # urllib intermittently drops bodies that curl fetches fine).
+    _curl = _curl_json(url, timeout, hdrs)
+    if _curl is not None:
+        _record_success(host)
+        return _curl
 
     raise RuntimeError("get_json failed after %d tries [%s]: %s" % (
         tries, host, last_err))

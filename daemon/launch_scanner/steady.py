@@ -21,7 +21,16 @@ CFG = {
     "mcap_max": 10_000_000,
     "liq_min": 15_000,
     "dd_min_pct": 60.0,   # 60% off high minimum
-    "dd_max_pct": 85.0,   # 85% off high maximum
+    "dd_max_pct": 85.0,   # 85% off high maximum (research: deeper = deader)
+    # Drawdown sub-zones (2026-10-15 research): escalating confirmation
+    "dd_zone_standard_max": 75.0,  # 60-75%: standard confirmation
+    "dd_zone_strong_max": 85.0,   # 75-85%: REQUIRES fresh smart-wallet buys
+    # Panic-flush filter (2026-10-15 research): the drawdown must have
+    # developed fast (panic) not slow (bleed). Max hours to reach dd_min.
+    "dd_max_develop_h": 48.0,
+    # Regime gate (2026-10-15 research): skip all signals when BTC 24h < -5%.
+    # Buying memecoin dips in BTC selloffs is the #1 killer.
+    "btc_regime_min_24h_pct": -5.0,
     # Entry
     "smart_wallets_needed": 3,  # cluster confirmation
     "smart_window_min": 30,
@@ -31,7 +40,7 @@ CFG = {
     "tp2_mult": 2.0, "tp2_frac": 0.25,  # of original
     "trail_pct": 25.0,
     "hard_stop_pct": -25.0,
-    "max_hold_h": 24,
+    "max_hold_h": 6,   # 2026-10-15 research: own data 6h+ = 1W/49L. Was 24h.
     # Risk
     "risk_per_trade_pct": 1.0,
     "max_concurrent": 3,
@@ -116,6 +125,8 @@ class SteadyPosition:
     exit_ts: Optional[float] = None
     exit_reason: str = ""
     pnl: float = 0.0
+    # Drawdown zone at entry (60-75 or 75-85) for sub-zone validation
+    dd_zone: str = "unknown"
 
     def __post_init__(self):
         self.peak_price = self.entry_price
@@ -140,17 +151,18 @@ class SteadyLedger:
         today = self._today(ts)
         if self.daily_pnl.get(today, 0) <= -CFG["daily_loss_limit_pct"]:
             return False, "daily loss limit"
-        # Kill switch
+        # Kill switch (fail closed: an uncheckable gate blocks entries)
         try:
             import killswitch
             if not killswitch.gate("steady"):
                 return False, "killswitch halted"
-        except Exception:
-            pass
+        except Exception as e:
+            return False, f"killswitch gate error: {e}"
         return True, "ok"
 
     def enter(self, mint: str, symbol: str, ts: float,
-              price: float, portfolio_usd: float = 100.0) -> Optional[SteadyPosition]:
+              price: float, portfolio_usd: float = 100.0,
+              dd_zone: str = "unknown") -> Optional[SteadyPosition]:
         ok, reason = self.can_enter(ts)
         if not ok:
             return None
@@ -158,7 +170,8 @@ class SteadyLedger:
             return None
         size = portfolio_usd * CFG["risk_per_trade_pct"] / 100.0
         pos = SteadyPosition(mint=mint, symbol=symbol, entry_ts=ts,
-                             entry_price=price, size_usd=size)
+                             entry_price=price, size_usd=size,
+                             dd_zone=dd_zone)
         self.positions.append(pos)
         return pos
 
@@ -240,3 +253,56 @@ class SteadyLedger:
                 f"WR {wr:.1%} < 40%" if wr < CFG["gate_min_wr"]
                 else "fails ex-top-3 profit test"),
         }
+
+    def to_dict(self) -> Dict:
+        def _p(p):
+            return {k: getattr(p, k) for k in (
+                "mint", "symbol", "entry_ts", "entry_price", "size_usd",
+                "tp1_done", "tp2_done", "peak_price", "exit_ts",
+                "exit_reason", "pnl", "dd_zone")}
+        return {"positions": [_p(p) for p in self.positions],
+                "closed": [_p(p) for p in self.closed],
+                "daily_pnl": self.daily_pnl}
+
+    @classmethod
+    def from_dict(cls, d: Dict) -> "SteadyLedger":
+        led = cls()
+        if not isinstance(d, dict):
+            return led
+        for key in ("positions", "closed"):
+            for pd in d.get(key, []) or []:
+                try:
+                    p = SteadyPosition(
+                        mint=pd["mint"], symbol=pd.get("symbol", "?"),
+                        entry_ts=float(pd["entry_ts"]),
+                        entry_price=float(pd["entry_price"]),
+                        size_usd=float(pd.get("size_usd", 1.0)),
+                        dd_zone=pd.get("dd_zone", "unknown"))
+                    for k in ("tp1_done", "tp2_done", "peak_price",
+                              "exit_ts", "exit_reason", "pnl"):
+                        if k in pd and pd[k] is not None:
+                            setattr(p, k, pd[k])
+                    getattr(led, key).append(p)
+                except Exception:
+                    continue
+        led.daily_pnl = d.get("daily_pnl") or {}
+        return led
+
+    def bucket_stats(self) -> Dict:
+        """Win rate and expectancy per drawdown zone.
+
+        Validates the sub-zone calibration (research #4). Buckets are
+        tagged on position entry via dd_zone in the signal record.
+        """
+        buckets = {}
+        for p in self.closed:
+            zone = getattr(p, "dd_zone", "unknown")
+            b = buckets.setdefault(zone, {"n": 0, "wins": 0, "pnl": 0.0})
+            b["n"] += 1
+            if p.pnl > 0:
+                b["wins"] += 1
+            b["pnl"] += p.pnl
+        for b in buckets.values():
+            b["wr"] = round(b["wins"] / b["n"], 3) if b["n"] else 0
+            b["pnl"] = round(b["pnl"], 4)
+        return buckets

@@ -38,7 +38,9 @@ TP2_MULT = 3.5
 TP2_FRAC = 0.30        # of original position
 TRAIL_PCT = 25.0
 HARD_STOP_PCT = -25.0
-TIME_STOP_SEC = 2 * 3600
+TIME_STOP_SEC = 4 * 3600  # 2026-10-15 research: 2h truncated the proven
+                        # 0.5-6h window (37.8% WR). 4h lets winners work;
+                        # 6h+ is dead (1W/49L). A/B test 4h vs 6h next.
 
 # Risk config
 MAX_CONCURRENT = 3
@@ -171,10 +173,21 @@ class StackerPosition:
     exit_reason: str = ""
     realized_pnl: float = 0.0   # USD net of costs
     frac_remaining: float = 1.0
+    # ATR trail (2026-10-15 research): 2x ATR(5m) instead of fixed 25%.
+    # atr_pct = ATR as % of entry price. 0 = fall back to fixed trail.
+    atr_pct: float = 0.0
+    # A/B variant tag (journaled for exit-optimization experiments)
+    exit_variant: str = "atr2"
 
     def __post_init__(self):
         if self.peak_price <= 0:
             self.peak_price = self.entry_price
+
+    def trail_pct(self):
+        """Trail distance: 2x ATR when known, else fixed 25% fallback."""
+        if self.atr_pct > 0:
+            return 2.0 * self.atr_pct
+        return TRAIL_PCT
 
 
 @dataclass
@@ -209,14 +222,16 @@ class StackerLedger:
         return True, "ok"
 
     def enter(self, mint: str, symbol: str, ts: float,
-              price: float) -> Optional[StackerPosition]:
+              price: float, atr_pct: float = 0.0,
+              exit_variant: str = "atr2") -> Optional[StackerPosition]:
         ok, why = self.can_enter(ts)
         if not ok:
             return None
         if any(p.mint == mint and not p.exit_ts for p in self.positions):
             return None  # already in
         pos = StackerPosition(mint=mint, symbol=symbol,
-                              entry_price=price, entry_ts=ts)
+                              entry_price=price, entry_ts=ts,
+                              atr_pct=atr_pct, exit_variant=exit_variant)
         self.positions.append(pos)
         return pos
 
@@ -274,13 +289,17 @@ class StackerLedger:
                 pos.tp2_done = True
                 events.append(f"{pos.symbol} TP2 3.5x (30%)")
                 continue
-            # Trail 25% on remainder (only after TP1)
+            # Trail on remainder (only after TP1): 2x ATR when known,
+            # else fixed 25% fallback (2026-10-15 research)
             if pos.tp1_done and pos.frac_remaining > 0:
                 dd = (1.0 - price / pos.peak_price) * 100.0
-                if dd >= TRAIL_PCT:
-                    self._realize(pos, ts, price, "trail", 1.0)
+                trail = pos.trail_pct()
+                if dd >= trail:
+                    self._realize(pos, ts, price, "trail_atr"
+                                  if pos.atr_pct > 0 else "trail", 1.0)
                     events.append(
-                        f"{pos.symbol} TRAIL -{dd:.0f}% from peak")
+                        f"{pos.symbol} TRAIL -{dd:.0f}% from peak "
+                        f"(trail {trail:.1f}%)")
                     continue
         return events
 

@@ -1958,6 +1958,7 @@ class LaunchScanner(Daemon):
             "tier": "momentum",
             "confirmed": True,
             "plan": self._trade_plan(degen),
+            "age_min": round((now - entry.get("first_ts", now)) / 60.0, 1),
             "source": "gecko-trending",
             "lane": r.get("lane") or "established",
             "chain": r.get("chain") or "solana",
@@ -4236,6 +4237,50 @@ class LaunchScanner(Daemon):
         """
         from broker import OrderRequest  # noqa: PLC0415
         from core.execution.broker_guard import execution_scope  # noqa: PLC0415
+
+        # Kill-switch gate (2026-10-15): the main lane was halted on
+        # 2026-10-14 (negative rolling expectancy) but entries kept firing
+        # (KINK, 2 fills on 2026-10-15 10:43 UTC) because nothing checked
+        # the gate. Fail-closed: halted lane => no paper entries, alerts
+        # still fire.
+        try:
+            import killswitch  # noqa: PLC0415
+            if not killswitch.gate("main"):
+                card["note"] = ("killswitch: main lane halted — "
+                                "alert only, no paper entry")
+                logger.warning("KILLSWITCH HELD %s %s (main lane halted)",
+                               symbol, mint)
+                return False
+        except Exception as exc:  # fail-closed on any gate error
+            card["note"] = ("killswitch gate error — "
+                            "alert only, no paper entry")
+            logger.warning("KILLSWITCH GATE ERROR %s %s: %r",
+                           symbol, mint, exc)
+            return False
+
+        # Speed-game gate (2026-10-15 forensics): sub-30min tokens lost
+        # -4.51 of -5.61 SOL at 12.6% WR — the launch-snipe window is
+        # insider-dominated. Block paper entries on tokens younger than
+        # speed_game_min_age_min; alerts/cards still fire (watch-only).
+        # Fails OPEN when age is unknown (existing behavior preserved).
+        try:
+            min_age = float(getattr(degen, "speed_game_min_age_min", 30.0)
+                            or 0.0)
+        except (TypeError, ValueError):
+            min_age = 30.0
+        if min_age > 0:
+            age_min = card.get("age_min", card.get("age_minutes"))
+            try:
+                age_min = float(age_min) if age_min is not None else None
+            except (TypeError, ValueError):
+                age_min = None
+            if age_min is not None and age_min < min_age:
+                card["note"] = ("speed-game gate: token %.0fmin old < "
+                                "%.0fmin min — alert only, no paper entry"
+                                % (age_min, min_age))
+                logger.warning("SPEED-GATE HELD %s %s (age %.1fmin)",
+                               symbol, mint, age_min)
+                return False
 
         price_fn = getattr(adapter, "_price_sol_quiet", None)
         entry_price = price_fn(symbol) if price_fn else None

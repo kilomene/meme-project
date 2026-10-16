@@ -167,6 +167,12 @@ class OrderRequest:
     signal_id: Optional[str] = None
     comment: Optional[str] = None
     idempotency_key: Optional[str] = None
+    # Rich entry features for the win classifier (v2). Optional dict of
+    # entry-time signals: score_drawdown, score_smart, score_vol,
+    # score_liq, score_bounce, token_age_min, log_mcap, liq_mcap_ratio.
+    # Journaled on BUY fills so the classifier trains on real entry
+    # features instead of thin journal fields. Never used for exits.
+    features: Optional[dict] = None
 
     def order_comment(self) -> str:
         if self.comment:

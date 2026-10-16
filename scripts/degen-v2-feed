@@ -16,6 +16,21 @@ from robust_http import get_json
 from degen_v2 import score_token, FILTERS
 from degen_v2_ledger import DegenLedger
 import killswitch
+# Deployer filter (2026-10-15 launch research #1): repeat-rug deployers
+# are the strongest pre-launch signal. Promoted from TODO to first-class.
+try:
+    from deployers import resolve_deployer
+    from deployer_tracker import deployer_score
+    _HAS_DEPLOYER = True
+except ImportError:
+    _HAS_DEPLOYER = False
+# Holder acceleration (2026-10-15 research #2): ~64% stronger than tx count.
+try:
+    from holder_tracker import record as holder_record, \
+        wash_detected as holder_wash
+    _HAS_HOLDERS = True
+except ImportError:
+    _HAS_HOLDERS = False
 # Eagle Eye integration: momentum confirmation from shared data layer.
 # Eagle Eye is SILENT (no signals) — lanes read its DB and decide.
 try:
@@ -23,6 +38,13 @@ try:
     _HAS_EAGLE = True
 except ImportError:
     _HAS_EAGLE = False
+# Spark ignition feed: TTL'd ignition signals recorded by scripts/spark-feed.
+# Feed-only by user instruction — Spark never fires its own cards.
+try:
+    import spark as spark_mod
+    _HAS_SPARK = True
+except ImportError:
+    _HAS_SPARK = False
 
 def eagle_momentum_bonus(mint: str) -> tuple:
     """Check Eagle Eye for momentum confirmation. Returns (bonus_pts, reason)."""
@@ -49,6 +71,31 @@ def eagle_momentum_bonus(mint: str) -> tuple:
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 SEEN_FILE = os.path.join(HOME, "degen_v2_seen.json")
 LEDGER_FILE = os.path.join(HOME, "degen_v2_ledger.json")
+# Daily card cap: max 10 cards/day (v1 had 3/day; v2 is more selective
+# so 10 is generous). Prevents spam if scoring goes haywire.
+DAILY_CAP_FILE = os.path.join(HOME, "degen_v2_daily.json")
+MAX_CARDS_PER_DAY = 10
+
+
+def _daily_count():
+    """Cards sent today. Resets at midnight UTC."""
+    try:
+        d = json.load(open(DAILY_CAP_FILE))
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        if d.get("date") == today:
+            return d.get("count", 0)
+    except Exception:
+        pass
+    return 0
+
+
+def _bump_daily_count():
+    try:
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        d = {"date": today, "count": _daily_count() + 1}
+        json.dump(d, open(DAILY_CAP_FILE, "w"))
+    except Exception:
+        pass
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("degen-v2")
@@ -163,8 +210,45 @@ def build_token_data(pool, now, top10_pct=None):
         "holder_velocity": 0,  # TODO: track over polls
         "top10_pct": top10_pct,  # real from RugCheck, or None = honestly unknown
         "has_telegram": False,  # TODO: check metadata
-        "deployer_clean": True,  # TODO: deployer check
+        "deployer_clean": True,  # replaced below by real deployer check
+        "deployer_rugger": False,
+        "deployer_score": 0,
+        "holder_velocity": 0.0,   # replaced below by real tracking
+        "holder_accel": 0.0,
+        "wash_flag": False,
     }
+    # Holder acceleration (2026-10-15 research #2)
+    if _HAS_HOLDERS:
+        try:
+            vel, accel = holder_record(token["mint"])
+            token["holder_velocity"] = vel
+            token["holder_accel"] = accel
+            tx5m = int(pool.get("attributes", {}).get("transactions", {})
+                       .get("m5", {}).get("txns", 0) or 0)
+            if holder_wash(token["mint"], tx5m):
+                token["wash_flag"] = True
+        except Exception:
+            pass
+    # Deployer filter (2026-10-15 research #1): resolve + score the deployer.
+    # Repeat-rug deployers get a near-veto penalty; proven deployers get bonus.
+    if _HAS_DEPLOYER:
+        try:
+            dep = resolve_deployer(token["mint"], "solana")
+            if dep:
+                ds = deployer_score(dep)
+                token["deployer_score"] = ds.get("score", 0)
+                launches = ds.get("launches", 0)
+                runners = ds.get("runners", 0)
+                if ds.get("is_factory"):
+                    token["deployer_clean"] = False
+                    token["deployer_rugger"] = True
+                elif launches >= 3 and runners == 0:
+                    # Repeat launcher, zero survivors: near-veto per research
+                    token["deployer_clean"] = False
+                    token["deployer_rugger"] = True
+        except Exception:
+            pass  # fail-open: unknown deployer doesn't block
+    return token
 
 def send_card(token, score_result):
     """Send Telegram degen card."""
@@ -179,12 +263,21 @@ def send_card(token, score_result):
             f"FDV ${token['fdv']:,.0f} | Liq ${token['liquidity']:,.0f}\n"
             f"Age {token['age_sec']:.0f}s | B/S {token['buy_sell_ratio']:.2f}\n"
             f"{reasons}\n"
-            f"`{token['mint']}`\n"
-            f"📋 Copy CA | 📍 I bought this"
+            f"`{token['mint']}`"
         )
-        data = urllib.parse.urlencode(
-            {"chat_id": "6883056760", "text": text,
-             "parse_mode": "Markdown"}).encode()
+        payload = {"chat_id": "6883056760", "text": text,
+                   "parse_mode": "Markdown"}
+        # Real inline buttons (STANDING requirement): Copy CA + I bought this
+        if token.get("mint"):
+            payload["reply_markup"] = json.dumps({
+                "inline_keyboard": [[
+                    {"text": "📋 Copy CA",
+                     "copy_text": {"text": token["mint"]}},
+                    {"text": "📍 I bought this",
+                     "callback_data": "track:" + token["mint"]},
+                ]],
+            })
+        data = urllib.parse.urlencode(payload).encode()
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{t}/sendMessage", data=data)
         urllib.request.urlopen(req, timeout=15)
@@ -240,6 +333,22 @@ def main():
                 continue
             # Score
             result = score_token(token)
+            spark_src = "v2"
+            # Spark ignition feed (bonus, not gate): +15 when Spark saw
+            # ignition in the 30-180s window. Feed-only by user instruction.
+            if _HAS_SPARK:
+                try:
+                    sig = spark_mod.get_spark(mint)
+                except Exception:
+                    sig = None
+                if sig:
+                    result["score"] = min(100, result["score"] + spark_mod.SPARK_BONUS)
+                    why = "; ".join(sig.get("reasons", [])[:2])
+                    result["reasons"].append(f"spark ignition: {why}")
+                    spark_src = "v2_spark"
+                    # Re-check pass with bonus
+                    if not result["pass"] and result["score"] >= 60:
+                        result["pass"] = True
             # Eagle Eye momentum confirmation (bonus, not gate)
             ee_bonus, ee_reason = eagle_momentum_bonus(mint)
             if ee_bonus > 0:
@@ -250,14 +359,20 @@ def main():
                     result["pass"] = True
             seen.add(mint)
             if result["pass"]:
+                # Daily cap
+                if _daily_count() >= MAX_CARDS_PER_DAY:
+                    log.info("daily card cap reached, skipping")
+                    break
                 log.info(f"🎯 {token['symbol']}: score {result['score']} "
                          f"reasons={result['reasons']}")
                 send_card(token, result)
+                _bump_daily_count()
                 new_cards += 1
                 # Paper entry into the v2 ledger (kill-switch tracked)
                 price = get_token_price(mint)
                 if price > 0:
-                    pos = ledger.enter(mint, token["symbol"], now, price)
+                    pos = ledger.enter(mint, token["symbol"], now, price,
+                                       source=spark_src)
                     if pos:
                         log.info(f"paper entry {token['symbol']} @ ${price:.8f}")
                     else:
@@ -287,7 +402,8 @@ def main():
     save_ledger(ledger)
     save_seen(seen)
     st = ledger.stats()
-    log.info(f"scan done: {new_cards} cards, ledger={st}")
+    src_st = ledger.source_stats()
+    log.info(f"scan done: {new_cards} cards, ledger={st} by_source={src_st}")
 
 if __name__ == "__main__":
     main()

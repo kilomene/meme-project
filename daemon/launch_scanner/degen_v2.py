@@ -68,16 +68,35 @@ def score_token(t: Dict) -> Dict:
     else:
         reasons.append("no telegram (+0)")
 
-    # Holders (+20)
-    holders = t.get("holders", 0)
-    if holders >= FILTERS["min_holders"]:
+    # Holders: velocity + acceleration (2026-10-15 research #2).
+    # ~64% stronger predictor than tx counts. Accelerating holders =
+    # organic demand; flat holders + high txns = bump-bot wash (vetoed).
+    if t.get("wash_flag"):
+        return {"score": 0,
+                "reasons": ["WASH VETO: txns up, holders flat (bump-bot)"],
+                "pass": False}
+    vel = t.get("holder_velocity", 0) or 0
+    accel = t.get("holder_accel", 0) or 0
+    if vel >= 5 and accel > 0:
         score += 20
-        reasons.append(f"+20 holders={holders}")
-    elif holders >= 50:
+        reasons.append(f"+20 holders accelerating ({vel:.0f}/min, accel+)")
+    elif vel >= 5:
+        score += 12
+        reasons.append(f"+12 holder velocity {vel:.0f}/min")
+    elif vel >= 2:
         score += 5
-        reasons.append(f"+5 holders={holders}")
+        reasons.append(f"+5 holders {vel:.0f}/min")
     else:
-        reasons.append(f"low holders={holders} (+0)")
+        # Fall back to static holder count when velocity unavailable
+        holders = t.get("holders", 0)
+        if holders >= FILTERS["min_holders"]:
+            score += 20
+            reasons.append(f"+20 holders={holders}")
+        elif holders >= 50:
+            score += 5
+            reasons.append(f"+5 holders={holders}")
+        else:
+            reasons.append(f"low holders={holders} (+0)")
 
     # Top-10 concentration (+15)
     # Unknown holder data must NOT hard-block: a placeholder value here
@@ -112,13 +131,19 @@ def score_token(t: Dict) -> Dict:
         score += 10
         reasons.append(f"+10 fdv=${fdv:,.0f}")
 
-    # Deployer (+5 / -25)
-    if t.get("deployer_clean"):
-        score += 5
-        reasons.append("+5 deployer ok")
-    elif t.get("deployer_rugger"):
-        score -= 25
-        reasons.append("-25 serial rugger")
+    # Deployer (+5 / -30): 2026-10-15 research #1 — strongest pre-launch
+    # signal. Repeat-rug deployers get near-veto; proven get bonus.
+    if t.get("deployer_rugger"):
+        score -= 30
+        reasons.append("-30 serial rugger/factory")
+    elif t.get("deployer_clean"):
+        ds = t.get("deployer_score", 0)
+        if ds >= 25:
+            score += 10
+            reasons.append(f"+10 proven deployer ({ds})")
+        else:
+            score += 5
+            reasons.append("+5 deployer ok")
 
     # Age window (penalty only)
     age = t.get("age_sec", 0)
