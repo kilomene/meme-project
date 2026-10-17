@@ -37,7 +37,8 @@ class DegenLedger:
     closed: List[DegenPosition] = field(default_factory=list)
 
     def enter(self, mint: str, symbol: str, ts: float, price: float,
-              source: str = "v2") -> Optional[DegenPosition]:
+              source: str = "v2", liquidity_usd: Optional[float] = None,
+              ) -> Optional[DegenPosition]:
         # One position per mint
         if any(p.mint == mint and p.exit_ts is None for p in self.positions):
             return None
@@ -49,14 +50,37 @@ class DegenLedger:
                 return None
         except Exception:
             return None
+        # Exclusion-first veto engine (2026-10-16): hard vetoes apply to
+        # the Degen v2 lane too. No score can override a veto.
+        try:
+            from . import veto as veto_mod
+            v = veto_mod.veto_check(mint, "solana", symbol)
+            if not v["passed"]:
+                return None
+        except Exception:
+            pass  # fail-open on veto infra error
+        # Honest fill (2026-10-16): you never get the quoted price.
+        # Entry fills adverse vs the quote, scaled by pool liquidity.
+        try:
+            from . import fills as fills_mod
+            price = fills_mod.honest_entry(price, 1.0, liquidity_usd)
+        except Exception:
+            pass  # fail-open: fall back to quoted price
         pos = DegenPosition(mint=mint, symbol=symbol, entry_ts=ts,
                             entry_price=price, source=source)
         self.positions.append(pos)
         return pos
 
     def _close(self, pos: DegenPosition, ts: float, price: float,
-               reason: str, fraction: float = 1.0):
-        """Close fraction. PnL in USD net of $1.25 cost."""
+               reason: str, fraction: float = 1.0,
+               liquidity_usd: Optional[float] = None):
+        """Close fraction. PnL in USD net of $1.25 cost + honest exit fill."""
+        # Honest exit fill (2026-10-16): exits fill adverse vs the quote.
+        try:
+            from . import fills as fills_mod
+            price = fills_mod.honest_exit(price, 1.0, liquidity_usd)
+        except Exception:
+            pass  # fail-open: fall back to quoted price
         # Gross: (exit/entry - 1) * $1 * fraction
         gross = (price / pos.entry_price - 1.0) * 1.0 * fraction
         # Cost allocated by fraction

@@ -4258,6 +4258,31 @@ class LaunchScanner(Daemon):
                            symbol, mint, exc)
             return False
 
+        # Exclusion-first veto engine (2026-10-16 research): hard vetoes
+        # that NO score or lane can override. Bundle/entity concentration,
+        # wash-trade patterns, and repeat-rug deployers are vetoed here,
+        # before any paper entry. Vetoed coins are logged for counterfactual
+        # measurement (did vetoed coins later run?).
+        try:
+            from daemon.launch_scanner import veto as veto_mod  # noqa: PLC0415
+            intel_safety = (intel or {}).get("safety") if intel else None
+            v = veto_mod.veto_check(
+                mint, card.get("chain", "solana"), symbol,
+                safety_report=intel_safety,
+                tx_count_5m=(intel or {}).get("tx_count_5m"),
+            )
+            if not v["passed"]:
+                card["note"] = ("veto: " + "; ".join(v["vetoes"]) +
+                                " — alert only, no paper entry")
+                logger.warning("VETO HELD %s %s: %s", symbol, mint,
+                               "; ".join(v["vetoes"]))
+                return False
+        except Exception as exc:
+            # Fail-open on veto infrastructure error (vetoes only fire on
+            # positive evidence, never on missing data)
+            logger.warning("VETO ENGINE ERROR %s %s: %r (fail-open)",
+                           symbol, mint, exc)
+
         # Speed-game gate (2026-10-15 forensics): sub-30min tokens lost
         # -4.51 of -5.61 SOL at 12.6% WR — the launch-snipe window is
         # insider-dominated. Block paper entries on tokens younger than

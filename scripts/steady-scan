@@ -36,7 +36,9 @@ def _check_steady_exits(ledger, now):
     unless something calls on_price(). Also handles dead price feeds.
     """
     events = []
-    for pos in ledger.positions:
+    # Iterate a copy: ledger._close_frac removes fully-closed positions
+    # from ledger.positions (2026-10-16 hygiene fix).
+    for pos in list(ledger.positions):
         if pos.exit_ts is not None:
             continue
         price = 0
@@ -223,8 +225,11 @@ def send_telegram(text, mint=None):
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{t}/sendMessage", data=data)
         urllib.request.urlopen(req, timeout=15)
-    except Exception:
-        pass
+        print("steady telegram card sent ok")
+    except Exception as e:
+        # Never swallow card failures silently: a dropped Steady card
+        # must be visible in the cron log, not invisible.
+        print(f"steady telegram card FAILED: {type(e).__name__}: {e}")
 
 def main():
     if not killswitch.gate("steady"):

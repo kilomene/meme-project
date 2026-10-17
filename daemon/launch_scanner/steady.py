@@ -168,6 +168,21 @@ class SteadyLedger:
             return None
         if any(p.mint == mint and p.exit_ts is None for p in self.positions):
             return None
+        # Exclusion-first veto engine (2026-10-16): hard vetoes apply to
+        # the Steady lane too. No score can override a veto.
+        try:
+            from . import veto as veto_mod
+            v = veto_mod.veto_check(mint, "solana", symbol)
+            if not v["passed"]:
+                return None
+        except Exception:
+            pass  # fail-open on veto infra error
+        # Honest fill (2026-10-16): entry fills adverse vs the quote.
+        try:
+            from . import fills as fills_mod
+            price = fills_mod.honest_entry(price, 1.0, None)
+        except Exception:
+            pass  # fail-open: fall back to quoted price
         size = portfolio_usd * CFG["risk_per_trade_pct"] / 100.0
         pos = SteadyPosition(mint=mint, symbol=symbol, entry_ts=ts,
                              entry_price=price, size_usd=size,
@@ -177,6 +192,12 @@ class SteadyLedger:
 
     def _close_frac(self, pos: SteadyPosition, ts: float, price: float,
                     reason: str, frac: float):
+        # Honest exit fill (2026-10-16): exits fill adverse vs the quote.
+        try:
+            from . import fills as fills_mod
+            price = fills_mod.honest_exit(price, pos.size_usd, None)
+        except Exception:
+            pass  # fail-open: fall back to quoted price
         gross = (price / pos.entry_price - 1.0) * pos.size_usd * frac
         # Cost: 4% round-trip (from research), allocated by fraction
         cost = pos.size_usd * 0.04 * frac
@@ -185,6 +206,10 @@ class SteadyLedger:
             pos.exit_ts = ts
             pos.exit_reason = reason
             self.closed.append(pos)
+            # Ledger hygiene (2026-10-16): a fully-closed position leaves the
+            # open list, so `positions` always means "currently open".
+            # Callers iterating positions must use list(self.positions).
+            self.positions = [p for p in self.positions if p is not pos]
             today = self._today(ts)
             # Daily P&L as % of notional for limit check
             self.daily_pnl[today] = self.daily_pnl.get(today, 0) + (
@@ -192,7 +217,9 @@ class SteadyLedger:
 
     def on_price(self, mint: str, ts: float, price: float) -> List[str]:
         events = []
-        for pos in self.positions:
+        # Iterate a copy: _close_frac now removes fully-closed positions
+        # from self.positions (2026-10-16 hygiene fix).
+        for pos in list(self.positions):
             if pos.exit_ts is not None or pos.mint != mint:
                 continue
             if price > pos.peak_price:
@@ -271,6 +298,10 @@ class SteadyLedger:
             return led
         for key in ("positions", "closed"):
             for pd in d.get(key, []) or []:
+                # Self-healing (2026-10-16): dead rows never belong in the
+                # open list, even if an old save put them there.
+                if key == "positions" and pd.get("exit_ts") is not None:
+                    continue
                 try:
                     p = SteadyPosition(
                         mint=pd["mint"], symbol=pd.get("symbol", "?"),
