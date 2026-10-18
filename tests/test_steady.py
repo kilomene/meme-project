@@ -76,6 +76,18 @@ L5.daily_pnl[today] = -3.5
 ok, reason = L5.can_enter(T0)
 check("daily loss blocks", not ok and "daily loss" in reason)
 
+# --- Daily loss tally: portfolio-percent units (2026-10-17 fix) ---
+# A single -25% stop on a $1 position ($100 portfolio) is ~-0.3% of the
+# portfolio, NOT -30%. The tally must use portfolio-percent units to match
+# daily_loss_limit_pct, or one close blocks the lane for the whole day.
+L14 = SteadyLedger()
+p14 = L14.enter("u1", "U1", T0, 1.0, portfolio_usd=100)
+L14.on_price("u1", T0+60, 0.70)  # hard stop fires
+check("daily tally in portfolio units",
+      abs(L14.daily_pnl[today] - p14.pnl) < 1e-9)
+ok14, _ = L14.can_enter(T0+61)
+check("one stop does not trip daily limit", ok14)
+
 # --- Consistency gate ---
 L6 = SteadyLedger()
 # 20 trades: 12 wins (+$2), 8 losses (-$1) → 60% WR, profitable ex-top-3

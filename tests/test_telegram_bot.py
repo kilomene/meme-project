@@ -1055,3 +1055,94 @@ class HeliusKeyTests(unittest.TestCase):
             self.assertNotIn(self.KEY, str(entry))
         self.assertEqual(self.deleted, [(CHAT, 84)])
         self.assertEqual(self._sm._key_cache, self.KEY)
+
+
+# ----------------------------------------------------------------------
+# tap callbacks: 64-byte budget, alias resolution, non-Solana journaling
+# ----------------------------------------------------------------------
+class TrackCallbackTests(unittest.TestCase):
+    """Phase 0/2 "📍 I bought this" plumbing.
+
+    Telegram caps callback_data at 64 bytes; the full
+    track:<chain>:<source>:<mint> overflows it (BUTTON_DATA_INVALID at
+    send time — the first ETH runner card and a smart-watcher card never
+    delivered, 2026-10-17). Feeds send short source codes; the parser
+    resolves them back to full names. Non-Solana taps journal directly
+    (the old code died in the Solana-only price lookup, so Base/ETH/HL
+    taps were never journaled)."""
+
+    def test_track_callback_fits_64_bytes(self):
+        from daemon.launch_scanner.signal_bus import track_callback
+        cases = [
+            ("solana", "degen-feed", "X" * 44),
+            ("solana", "smart-watcher", "X" * 44),
+            ("base", "base-runner", "0x" + "a" * 40),
+            ("ethereum", "eth-runner", "0x" + "b" * 40),
+            ("hyperliquid", "hl-listing", "HLPURRUSDC"),
+        ]
+        for chain, source, mint in cases:
+            cb = track_callback(chain, source, mint)
+            self.assertLessEqual(len(cb.encode("utf-8")), 64,
+                                 (chain, source, cb))
+            self.assertTrue(cb.startswith("track:"))
+
+    def test_resolve_track_parts(self):
+        r = tg_commands._resolve_track_parts
+        self.assertEqual(r("base:br:0x" + "a" * 40),
+                         ("base", "base-runner", "0x" + "a" * 40))
+        self.assertEqual(r("ethereum:er:0x" + "b" * 40),
+                         ("ethereum", "eth-runner", "0x" + "b" * 40))
+        self.assertEqual(r("hyperliquid:hl:HLNEWUSDC"),
+                         ("hyperliquid", "hl-listing", "HLNEWUSDC"))
+        self.assertEqual(r("solana:df:" + "X" * 44),
+                         ("solana", "degen-feed", "X" * 44))
+        self.assertEqual(r("solana:sw:" + "X" * 44),
+                         ("solana", "smart-watcher", "X" * 44))
+        # legacy track:<mint> still parses
+        self.assertEqual(r("SomeMint123"), ("solana", "unknown", "SomeMint123"))
+        # unknown code passes through unchanged
+        self.assertEqual(r("solana:zz:ABC"), ("solana", "zz", "ABC"))
+
+    def _tap(self, callback_data, price=0.0123, symbol="TKN"):
+        # Patch journal_tap itself: tap_journal binds FOREX_AGENT_HOME at
+        # import time, so file-based assertions are order-dependent.
+        client = FakeTelegramClient()
+        client, ctx, sec, published, audit = make_ctx(client)
+        tg_commands.handle_message(ctx, CHAT, USER, 1, "/start")
+        self.assertTrue(sec.is_paired())
+        answered = []
+        with patch.object(tg_commands, "_track_live_price_chain",
+                          return_value=(price, symbol)), \
+             patch("daemon.launch_scanner.tap_journal.journal_tap") as mj:
+            tg_commands.handle_callback(
+                ctx, CHAT, USER, 11, "cb1", callback_data,
+                answer=lambda cid, t: answered.append(t))
+        calls = [(c.args[0] if c.args else None, c.kwargs)
+                 for c in mj.call_args_list]
+        return answered, calls
+
+    def test_base_tap_journals_with_full_source(self):
+        answered, calls = self._tap("track:base:br:0x" + "a" * 40)
+        self.assertEqual(len(calls), 1)
+        mint, kw = calls[0]
+        self.assertEqual(kw["chain"], "base")
+        self.assertEqual(kw["source"], "base-runner")
+        self.assertEqual(mint, "0x" + "a" * 40)
+        self.assertEqual(kw["entry_price"], 0.0123)
+        self.assertTrue(any("Noted" in t for t in answered))
+
+    def test_eth_tap_journals_with_full_source(self):
+        answered, calls = self._tap("track:ethereum:er:0x" + "b" * 40)
+        self.assertEqual(len(calls), 1)
+        mint, kw = calls[0]
+        self.assertEqual(kw["chain"], "ethereum")
+        self.assertEqual(kw["source"], "eth-runner")
+
+    def test_hl_tap_journals_without_price(self):
+        answered, calls = self._tap("track:hyperliquid:hl:HLNEWUSDC",
+                                    price=0.0, symbol="?")
+        self.assertEqual(len(calls), 1)
+        mint, kw = calls[0]
+        self.assertEqual(kw["chain"], "hyperliquid")
+        self.assertEqual(kw["source"], "hl-listing")
+        self.assertTrue(any("Noted" in t for t in answered))

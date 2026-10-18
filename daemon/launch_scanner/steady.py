@@ -211,9 +211,16 @@ class SteadyLedger:
             # Callers iterating positions must use list(self.positions).
             self.positions = [p for p in self.positions if p is not pos]
             today = self._today(ts)
-            # Daily P&L as % of notional for limit check
+            # Daily P&L as % of PORTFOLIO for the limit check. The limit
+            # (daily_loss_limit_pct) is portfolio-percent, so the tally
+            # must be too — position-percent trips the limit ~100x too
+            # early and blocks entries on almost every trading day
+            # (2026-10-17 fix). size_usd is risk_per_trade_pct of portfolio.
+            risk_frac = CFG["risk_per_trade_pct"] / 100.0
+            portfolio_usd = (pos.size_usd / risk_frac
+                             if risk_frac > 0 else pos.size_usd)
             self.daily_pnl[today] = self.daily_pnl.get(today, 0) + (
-                pos.pnl / pos.size_usd * 100)
+                pos.pnl / portfolio_usd * 100)
 
     def on_price(self, mint: str, ts: float, price: float) -> List[str]:
         events = []

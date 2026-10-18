@@ -85,6 +85,22 @@ mkdir -p "$STAGE"
 [ -f "$WORK/local.db" ] && cp "$WORK/local.db" "$STAGE/local.db"
 [ -d "$HOME_DIR/data" ] && cp -r "$HOME_DIR/data" "$STAGE/data"
 [ -d "$HOME_DIR/launch_scanner" ] && cp -r "$HOME_DIR/launch_scanner" "$STAGE/launch_scanner"
+# Killswitch halt states (audit 2026-10-18): safety-critical. A restore
+# without these would resurrect halted lanes as UNHALTED.
+[ -d "$HOME_DIR/killswitch" ] && cp -r "$HOME_DIR/killswitch" "$STAGE/killswitch"
+# HOME-root state files: paper ledgers (incl. degen_mirror_ledger.json),
+# journals, seen-sets, watchlists. Never secrets.env (excluded by design),
+# logs, tmp files, or lock files.
+for f in "$HOME_DIR"/*.json "$HOME_DIR"/*.jsonl; do
+    [ -e "$f" ] || continue
+    bn=$(basename "$f")
+    case "$bn" in
+        *.tmp*|*.lock) continue;;
+        *) cp "$f" "$STAGE/$bn";;
+    esac
+done
+# Drop junk tmp files from the staged launch_scanner copy.
+find "$STAGE/launch_scanner" -name "*.tmp*" -delete 2>/dev/null
 for f in agent.env install-result.json install-state.json; do
     [ -f "$HOME_DIR/$f" ] && cp "$HOME_DIR/$f" "$STAGE/$f"
 done

@@ -42,10 +42,33 @@ except ImportError:
 # delay). Mints are detected at creation (t=0), then checked for
 # ignition when they enter the 30-180s window.
 try:
-    from logstream import LogStream
+    from logstream import LogStream, HTTP_RPC_URLS
     _HAS_LOGSTREAM = True
 except ImportError:
     _HAS_LOGSTREAM = False
+
+
+def _helius_rpc_urls():
+    """Authenticated Helius RPC URLs, preferred when the key files exist.
+
+    Main key first, discovery key as fallback — the main key hits its
+    monthly cap ("max usage reached"; smart-watcher's get_helius_key does
+    the same main->discovery fallback for exactly this condition), and
+    the public endpoints 403 getTransaction (jsonParsed), which would
+    otherwise silently neuter push mint resolution. Keys live at
+    ``$FOREX_AGENT_HOME/helius/api_key`` / ``api_key_discovery`` (0600)
+    and are never logged (logstream redacts query strings from endpoint
+    labels).
+    """
+    urls = []
+    for name in ("api_key", "api_key_discovery"):
+        try:
+            key = open(os.path.join(HOME, "helius", name)).read().strip()
+        except Exception:
+            continue
+        if key:
+            urls.append("https://mainnet.helius-rpc.com/?api-key=" + key)
+    return urls
 
 try:
     from holder_tracker import record as holder_record, \
@@ -124,7 +147,17 @@ def collect_push_mints():
     if not _HAS_LOGSTREAM:
         return []
     try:
-        ls = LogStream()
+        # Authenticated Helius RPCs win when the key files exist — the
+        # public endpoints 403 getTransaction (jsonParsed), which silently
+        # neuters push mint resolution, and the main key may be at its
+        # monthly cap (discovery key is the fallback). Mirrors
+        # _ensure_logstream in daemon/launch_scanner/__init__.py and the
+        # main->discovery fallback in scripts/smart-watcher.
+        urls = list(HTTP_RPC_URLS)
+        for hurl in reversed(_helius_rpc_urls()):
+            if hurl not in urls:
+                urls.insert(0, hurl)
+        ls = LogStream(http_rpcs=urls)
         ls.start()
         time.sleep(LISTEN_SEC)
         mints = ls.drain()

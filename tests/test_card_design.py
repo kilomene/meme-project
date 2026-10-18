@@ -35,7 +35,20 @@ check("card has mcap", "$500K" in card)
 check("card has buyers", "45 buyers" in card)
 check("card has smart", "🧠" in card)
 check("card has safety", "🛡️" in card)
-check("card scannable (<=8 lines)", len(card.split("\n")) <= 8)
+check("card scannable (<=12 lines)", len(card.split("\n")) <= 12)
+
+# Phase 0: chain/source tagging + exit tempo + tap nudge
+check("card has chain tag", "⛓ Solana" in card)
+card2 = build_card(symbol="T2", score=70, mint="xyz",
+                   chain="ethereum", source="eth-runner")
+check("eth chain tag", "⛓ Ethereum" in card2)
+check("eth source tag", "eth-runner" in card2)
+check("eth exit hint (slow decay)", "breathe" in card2)
+check("solana exit hint (fast decay)", "Fast decay" in card)
+check("tap nudge present", "trains your feed" in card)
+# backward compat: defaults still work
+card3 = build_card(symbol="T3", score=60, mint="qrs")
+check("default chain tag", "⛓ Solana" in card3)
 
 # Runner update
 r = build_runner_update("TEST", "abc123", 0.001, 0.003, 0.004)

@@ -245,8 +245,11 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
             signals["smart_buys_raw"] = len(addrs)
             if addrs and bool(getattr(degen, "sniper_smart_grade_enabled",
                                       True)):
-                from . import smartgrade  # noqa: PLC0415 (lazy)
-                weights = smartgrade.wallet_weights(degen)
+                # 2026-10-17 rebuild: weights now come from simulated
+                # FOLLOWER P&L (follower_grader), not the wallet's own
+                # peak multiples (smartgrade.wallet_weight is superseded).
+                from . import follower_grader  # noqa: PLC0415 (lazy)
+                weights = follower_grader.follower_weights(degen)
                 eff = sum(float(weights.get(a, 1.0)) for a in addrs)
             else:
                 eff = float(len(addrs))

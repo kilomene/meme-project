@@ -29,6 +29,13 @@ CFG = {
     "wallet_monitor": {"window": 30, "min_trades": 10, "halt": False},
     "challenge": {"window": 30, "min_trades": 10, "halt": True},
     "nadir":     {"window": 30, "min_trades": 10, "halt": True},
+    # Degen-card paper mirror lanes (2026-10-17): card -> paper parity.
+    # A halted mirror stops opening paper positions ONLY — cards keep
+    # firing; the user's lane is never touched by the mirror's halt.
+    "degen_mirror": {"window": 30, "min_trades": 15, "halt": True},
+    "base_mirror":  {"window": 30, "min_trades": 15, "halt": True},
+    "eth_mirror":   {"window": 30, "min_trades": 15, "halt": True},
+    "hl_mirror":    {"window": 30, "min_trades": 15, "halt": True},
 }
 
 def _load() -> Dict:

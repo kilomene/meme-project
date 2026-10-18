@@ -32,6 +32,19 @@ after="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 # Degen feed v1: RETIRED 2026-10-14 — 1 win in 101 cards, replaced by Degen v2.
 # (Removed from watchdog; do not restart.)
 
+# Degen feed v3: Solana early-launch -> degen lane cards.
+# NOTE 2026-10-17: found dead since 2026-10-14 (crashed 7 min after start,
+# no supervisor covered it, degen-health has no cron). Added to watchdog
+# supervision — this is one of the two Solana card feeds the user gambles
+# on; it must not silently die. Standalone, not in forex-daemons.
+if ! pgrep -f "scripts/degen-feed$" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-feed \
+        > "$HOME_DIR/log/degen-feed.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-feed" >> "$WLOG"
+    after="$after + degen-feed"
+fi
+
 # Smart watcher: real-time smart-wallet -> degen bridge. Check and restart.
 if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
     cd "$AGENT_ROOT" || exit 2
@@ -55,6 +68,63 @@ fi
 # funded with 0.02 SOL for subscribeAccountTrade (free-only block).
 # Real-time wallet coverage via smart-watcher (Helius polling) instead.
 # Re-enable when PumpPortal key is funded.
+
+# Base runner feed: Signal Refinery Phase 1 (2026-10-17). Base runner
+# signals -> degen lane cards, signals-only, kill-switch gated.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/base-runner-feed" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/base-runner-feed \
+        > "$HOME_DIR/log/base-runner-feed.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead base-runner-feed" >> "$WLOG"
+    after="$after + base-runner-feed"
+fi
+
+# ETH runner feed: Signal Refinery Phase 2 (2026-10-17). ETH runner
+# signals -> degen lane cards, signals-only, kill-switch gated.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/eth-runner-feed" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/eth-runner-feed \
+        > "$HOME_DIR/log/eth-runner-feed.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead eth-runner-feed" >> "$WLOG"
+    after="$after + eth-runner-feed"
+fi
+
+# Locked-liq scan: user-requested 2026-10-18. Verified-locked-liquidity
+# runners (Solana Raydium / Base+ETH V2) -> degen lane CA cards.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/locked-liq-scan" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/locked-liq-scan \
+        > "$HOME_DIR/log/locked-liq-scan.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead locked-liq-scan" >> "$WLOG"
+    after="$after + locked-liq-scan"
+fi
+
+# HL listing watch: Signal Refinery Phase 2 (2026-10-17). New HIP-1 spot
+# listings -> degen lane cards, signals-only, kill-switch gated.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/hl-listing-watch" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/hl-listing-watch \
+        > "$HOME_DIR/log/hl-listing-watch.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead hl-listing-watch" >> "$WLOG"
+    after="$after + hl-listing-watch"
+fi
+
+# Mirror exits: paper-mirror exit engine (2026-10-17). Runs the
+# pre-registered exit ladder on open mirror positions every ~2 min.
+# Paper only; a halted mirror lane stops new entries, this keeps
+# managing open positions to their planned exits.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/mirror-exits" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/mirror-exits \
+        > "$HOME_DIR/log/mirror-exits.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead mirror-exits" >> "$WLOG"
+    after="$after + mirror-exits"
+fi
 
 # Launch radar: deployer funding/mint early warning -> degen lane.
 # Standalone daemon, not in forex-daemons. Check and restart.

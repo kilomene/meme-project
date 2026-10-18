@@ -24,6 +24,20 @@ try:
     _HAS_CARDS = True
 except ImportError:
     _HAS_CARDS = False
+try:
+    from smartwatch_filters import (wallet_group, is_stale, eval_convergence,
+                                    is_expired, load_convergence,
+                                    save_convergence, add_sighting,
+                                    CONVERGENCE_WINDOW_S)
+    from toxicity import check_toxicity
+    _HAS_FILTERS = True
+except ImportError:
+    _HAS_FILTERS = False
+try:
+    import lp_lock
+    _HAS_LPLOCK = True
+except ImportError:
+    _HAS_LPLOCK = False
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -45,6 +59,26 @@ SIG_LIMIT = 30  # was 10: with limit=10, >10 txs between polls meant the
 # on 2026-10-12) -- so a full window pages BACK with `before` until the
 # previous cursor is reached, instead of skipping.
 PAGEBACK_MAX = 3  # extra pages per cycle; caps burst cost at 4 RPC calls
+
+# Hourly card cap (2026-10-18): the watcher had NO cap and fired 11 cards
+# in 15 min (user: "spam of degen ca"). Mirrors degen-feed's standing
+# 3/hour (user 2026-10-14: fewer cards, higher bar — quality over quantity).
+MAX_CARDS_PER_HOUR = 3
+_cards_this_hour = 0
+_cards_hour_start = 0
+
+
+def _cap_allow():
+    """Hourly card budget. Returns True if a card may fire now."""
+    global _cards_this_hour, _cards_hour_start
+    now = time.time()
+    if now - _cards_hour_start >= 3600:
+        _cards_hour_start = now
+        _cards_this_hour = 0
+    if _cards_this_hour >= MAX_CARDS_PER_HOUR:
+        return False
+    _cards_this_hour += 1
+    return True
 
 
 def _http(url, data=None, timeout=15):
@@ -123,44 +157,61 @@ def rpc(method, params, api_key):
     return (resp or {}).get("result")
 
 
-def get_bought_mints(wallet, sig, api_key):
-    """Extract bought mints from a transaction."""
+def get_buy_details(wallet, sig, api_key):
+    """Extract wallet buys from a transaction.
+
+    Returns [{mint, tokens_bought, sol_spent, block_ts}]. sol_spent is the
+    wallet's total SOL outflow in the tx (buy + fee); for multi-mint txs it
+    is split equally across the bought mints (documented approximation —
+    the staleness filter fail-opens when the price can't be parsed).
+    """
     tx = rpc("getTransaction",
              [sig, {"encoding": "json",
                     "maxSupportedTransactionVersion": 0}],
              api_key)
     if not tx:
         return []
-    mints = set()
+    out = []
     try:
         meta = tx.get("meta") or {}
-        # Check token balances changes
-        pre = {b.get("mint"): b for b in (meta.get("preTokenBalances") or [])}
-        post = meta.get("postTokenBalances") or []
-        acct_keys = (tx.get("transaction") or {}).get(
-            "message", {}).get("accountKeys") or []
-        for b in post:
+        acct_keys = ((tx.get("transaction") or {}).get("message")
+                     or {}).get("accountKeys") or []
+        try:
+            widx = acct_keys.index(wallet)
+        except ValueError:
+            return []
+        pre_bal = meta.get("preBalances") or []
+        post_bal = meta.get("postBalances") or []
+        sol_out = 0.0
+        if widx < len(pre_bal) and widx < len(post_bal):
+            sol_out = max(0.0, (pre_bal[widx] - post_bal[widx]) / 1e9)
+        block_ts = tx.get("blockTime") or 0
+        pre = {}
+        for b in (meta.get("preTokenBalances") or []):
+            if b.get("owner") == wallet:
+                pre[b.get("mint")] = float(
+                    (b.get("uiTokenAmount") or {}).get("uiAmount") or 0)
+        buys = []
+        for b in (meta.get("postTokenBalances") or []):
+            if b.get("owner") != wallet:
+                continue
             mint = b.get("mint", "")
             if not mint.endswith("pump"):
                 continue
-            owner_idx = b.get("owner", "")
-            # Check if this wallet gained tokens
-            pre_amt = 0
-            for pb in (meta.get("preTokenBalances") or []):
-                if (pb.get("mint") == mint and
-                        pb.get("owner") == b.get("owner")):
-                    pre_amt = float(
-                        (pb.get("uiTokenAmount") or {}).get("uiAmount") or 0)
             post_amt = float(
                 (b.get("uiTokenAmount") or {}).get("uiAmount") or 0)
-            if post_amt > pre_amt and post_amt > 0:
-                # Check owner is our wallet
-                owner = b.get("owner", "")
-                if isinstance(owner, str) and owner == wallet:
-                    mints.add(mint)
+            bought = post_amt - pre.get(mint, 0)
+            if bought > 0:
+                buys.append({"mint": mint, "tokens_bought": bought,
+                             "block_ts": block_ts})
+        if buys:
+            per_mint = sol_out / len(buys) if sol_out > 0 else 0.0
+            for bd in buys:
+                bd["sol_spent"] = per_mint
+                out.append(bd)
     except Exception:
         pass
-    return list(mints)
+    return out
 
 
 def get_sold_mints(wallet, sig, api_key):
@@ -316,6 +367,243 @@ def check_token_gates(mint, symbol="", report=None):
     return True, "ok"
 
 
+# ---------------------------------------------------------------------------
+# Staleness + convergence filters (2026-10-17 smart-wallet rebuild).
+# Research: skip signals where the token already pumped >=50% since the
+# wallet's buy; fire only on >=2 INDEPENDENT wallets within 15 min.
+# ---------------------------------------------------------------------------
+
+_sol_usd_cache = {"ts": 0.0, "price": 0.0}
+
+
+def get_sol_usd():
+    """Cached SOL/USD (5 min). 0.0 on failure -> staleness fail-open."""
+    now = time.time()
+    if now - _sol_usd_cache["ts"] < 300 and _sol_usd_cache["price"] > 0:
+        return _sol_usd_cache["price"]
+    try:
+        pairs = _http(
+            "https://api.dexscreener.com/tokens/v1/solana/"
+            "So11111111111111111111111111111111111111112",
+            timeout=8)
+        if pairs:
+            p = float(pairs[0].get("priceUsd") or 0)
+            if p > 0:
+                _sol_usd_cache["ts"] = now
+                _sol_usd_cache["price"] = p
+                return p
+    except Exception:
+        pass
+    return _sol_usd_cache["price"]
+
+
+def load_registry():
+    """Full wallet registry {addr: {...}} for group mapping."""
+    try:
+        with open(os.path.join(HOME, "launch_scanner",
+                               "smart_wallets.json")) as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
+def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
+    """Build + send the converged smart-money card; track the outcome."""
+    price = float(info.get("price", 0) or 0)
+    if _HAS_CARDS:
+        card_text = build_card(
+            symbol=info["symbol"],
+            score=85,  # converged smart money = high conviction
+            mint=mint,
+            entry_price=price,
+            current_price=price,
+            mcap=info["mcap"],
+            liquidity=info["liq"],
+            smart_wallets=n_wallets,
+            safety=safety_reason,
+            risk_note="💸 If this rugs, you lose 0.010 SOL.",
+            chain="solana",
+            source="smart-watcher",
+            supply=(lp_lock.token_supply("solana", mint)
+                    if _HAS_LPLOCK else ""),
+        )
+    else:
+        card_text = "\n".join([
+            "🎲 DEGEN — $%s 🧠 SMART MONEY ×%d" % (info["symbol"],
+                                                  n_wallets),
+            "⚡ Wallets %s just bought (converged)" % wallet_names,
+            "⚠️ HIGH RISK — real-money gamble, not a pick.",
+            "CA: %s" % mint,
+            "mcap %s · vol %s · liq %s" % (
+                fmt(info["mcap"]), fmt(info["vol"]), fmt(info["liq"])),
+            "🛡️ safety: %s" % safety_reason,
+            "💸 If this rugs, you lose 0.010 SOL.",
+        ])
+    if send_card(card_text, mint=mint, chain="solana",
+                 source="smart-watcher"):
+        # Phase 0: publish the fired signal to the normalized bus.
+        try:
+            from signal_bus import make_signal, publish
+            publish(make_signal(
+                "solana", "smart-watcher", mint, symbol=info["symbol"],
+                score=85, tier="converged",
+                mcap=info.get("mcap", 0), liquidity=info.get("liq", 0),
+                evidence={"smart_wallets": n_wallets,
+                          "wallet_names": wallet_names,
+                          "safety": safety_reason}))
+        except Exception:
+            pass
+        # Paper mirror (2026-10-17): every Solana card opens a $1 paper
+        # position with honest fills + the user's exit ladder. Never
+        # affects the card. Solana only.
+        try:
+            from mirror import mirror_card
+            opened, why = mirror_card(
+                "solana", "smart-watcher", mint, symbol=info["symbol"],
+                score=85, tier="converged",
+                mcap=info.get("mcap", 0), liquidity=info.get("liq", 0),
+                evidence={"smart_wallets": n_wallets,
+                          "wallet_names": wallet_names,
+                          "safety": safety_reason})
+            if not opened:
+                logger.warning("mirror skip %s: %s", mint[:12], why)
+        except Exception:
+            pass
+        try:
+            outcomes = {}
+            if os.path.exists(TRACK_FILE):
+                with open(TRACK_FILE) as f:
+                    outcomes = json.load(f)
+            outcomes[mint] = {
+                "symbol": info["symbol"],
+                "alert_ts": time.time(),
+                "alert_price": info["price"],
+                "alert_mcap": info["mcap"],
+                "source": "smart_wallet",
+                "smart_wallets": n_wallets,
+                "converged": True,
+            }
+            with open(TRACK_FILE, "w") as f:
+                json.dump(outcomes, f)
+        except Exception:
+            pass
+        return True
+    return False
+
+
+def try_fire_converged_card(mint, rec, n_groups):
+    """Safety + enrich + token gates + staleness, then fire.
+
+    Returns one of "fired" / "blocked" / "stale".
+    """
+    logger.warning("CONVERGENCE FIRE: %d independent wallets on %s",
+                   n_groups, mint[:8])
+    safe, reason, report = check_safety(mint)
+    if not safe:
+        logger.warning("SAFETY BLOCK %s", mint[:8])
+        return "blocked"
+    info = enrich(mint)
+    if not info or info["mcap"] < 10000:
+        return "blocked"
+    gate_ok, gate_reason = check_token_gates(
+        mint, info.get("symbol", ""), report)
+    if not gate_ok:
+        logger.warning("GATE BLOCK %s: %s", mint[:8], gate_reason)
+        return "blocked"
+    # Toxicity veto (2026-10-17 rebuild): copier-farming fingerprints —
+    # bump bots, one-sided wash flow, sniper-swarm launches. Fail-open.
+    toxic, tox_reason = check_toxicity(info)
+    if toxic:
+        logger.warning("TOXIC BLOCK %s: %s", mint[:8], tox_reason)
+        return "blocked"
+    # Staleness: 50%-pump skip vs the FIRST wallet's real buy price.
+    sightings = sorted(rec.get("sightings") or [],
+                       key=lambda s: s.get("buy_ts") or 0)
+    first = sightings[0] if sightings else {}
+    if is_stale(first.get("buy_price_sol"), info.get("price"),
+                get_sol_usd()):
+        logger.warning("STALE SKIP %s: pumped >=50%% since first "
+                       "wallet buy", mint[:8])
+        return "stale"
+    wallet_names = ", ".join(sorted({str(s.get("wallet") or "")[:6]
+                                     for s in sightings if s.get("wallet")}))
+    if not _cap_allow():
+        logger.warning("CAP SKIP %s: hourly card cap (%d) reached",
+                       mint[:8], MAX_CARDS_PER_HOUR)
+        return "capped"
+    if fire_card(mint, info, reason, n_groups, wallet_names):
+        return "fired"
+    return "blocked"
+
+
+def handle_sighting(wallet, buy, registry, seen):
+    """Route one detected wallet buy through the convergence filter.
+
+    Single-wallet buy: recorded, no card (awaits a 2nd independent wallet
+    within 5 min). Converged: full pipeline + staleness check, then card.
+    Resolved mints (fired/blocked/stale) are added to `seen`.
+    """
+    if not _HAS_FILTERS:
+        logger.error("FILTERS MISSING: smartwatch_filters not importable; "
+                     "refusing to fire unfiltered card")
+        return
+    now = time.time()
+    mint = buy.get("mint", "")
+    if not mint:
+        return
+    ledger = load_convergence()
+    rec = ledger.get(mint) or {}
+    if rec.get("card_fired") or mint in seen:
+        return
+    group = wallet_group(wallet, registry)
+    buy_ts = buy.get("block_ts") or now
+    tokens = buy.get("tokens_bought") or 0
+    sol_spent = buy.get("sol_spent") or 0
+    buy_price = (sol_spent / tokens) if tokens > 0 and sol_spent > 0 else 0.0
+    rec = add_sighting(ledger, mint, wallet, group, buy_ts, buy_price,
+                       sol_spent, now)
+    n_groups, converged = eval_convergence(rec.get("sightings") or [])
+    if not converged:
+        save_convergence(ledger)
+        logger.warning("CONVERGENCE HOLD: %s bought %s (1 group, "
+                       "awaiting 2nd wallet)", wallet[:6], mint[:8])
+        return
+    outcome = try_fire_converged_card(mint, rec, n_groups)
+    rec["card_fired"] = True
+    save_convergence(ledger)
+    seen.add(mint)
+    if outcome == "fired":
+        logger.warning("SMART CARD sent (converged x%d) %s",
+                       n_groups, mint[:8])
+
+
+def sweep_expired_convergence(seen):
+    """Expire single-wallet sightings past the 5-min window (no card)."""
+    if not _HAS_FILTERS:
+        return
+    ledger = load_convergence()
+    now = time.time()
+    changed = False
+    for mint, rec in list(ledger.items()):
+        if not isinstance(rec, dict) or rec.get("card_fired"):
+            continue
+        if mint in seen:
+            rec["card_fired"] = True
+            changed = True
+            continue
+        n, converged = eval_convergence(rec.get("sightings") or [])
+        if converged:
+            continue  # fires on the next sighting; keep waiting
+        if is_expired(rec.get("first_ts", 0), now, CONVERGENCE_WINDOW_S):
+            logger.warning("CONVERGENCE EXPIRED %s: %d group(s) in 30m, "
+                           "no card", mint[:8], n)
+            rec["card_fired"] = True
+            seen.add(mint)
+            changed = True
+    if changed:
+        save_convergence(ledger)
+
+
 def enrich(mint):
     pairs = _http(
         "https://api.dexscreener.com/tokens/v1/solana/%s" % mint)
@@ -328,15 +616,35 @@ def enrich(mint):
         "vol": float((p0.get("volume") or {}).get("h24") or 0),
         "liq": float((p0.get("liquidity") or {}).get("usd") or 0),
         "symbol": (p0.get("baseToken") or {}).get("symbol") or "?",
+        # Toxicity veto inputs (2026-10-17 rebuild)
+        "txns": p0.get("txns") or {},
+        "volume": p0.get("volume") or {},
+        "pairCreatedAt": p0.get("pairCreatedAt") or 0,
     }
 
 
-def send_card(text, mint=""):
+def _tap_cb(chain, source, mint):
+    """64-byte-safe tap callback via signal_bus.track_callback.
+
+    The full "track:<chain>:<source>:<mint>" overflows Telegram's
+    64-byte callback_data cap (BUTTON_DATA_INVALID — the card never
+    delivers). Short source codes resolve back to full names in the
+    telegram tap parser, so the journal keeps full attribution."""
+    try:
+        from signal_bus import track_callback
+        return track_callback(chain, source, mint)
+    except Exception:
+        return "track:%s:%s:%s" % (chain, source, mint)
+
+
+def send_card(text, mint="", chain="solana", source="smart-watcher"):
     try:
         with open(os.path.join(HOME, "telegram", "bot_token")) as f:
             token = f.read().strip()
         keyboard = None
         if mint:
+            # Phase 0: chain+source ride in the callback so the tap journal
+            # can attribute the user's manual buy to this card's provenance.
             keyboard = json.dumps({
                 "inline_keyboard": [[
                     {
@@ -345,7 +653,9 @@ def send_card(text, mint=""):
                     },
                     {
                         "text": "📍 I bought this",
-                        "callback_data": "track:" + mint,
+                        "callback_data": _tap_cb(chain or "solana",
+                                                 source or "smart-watcher",
+                                                 mint),
                     },
                 ]],
             })
@@ -398,6 +708,7 @@ def main():
         logger.warning("no wallets, exiting")
         return
     logger.warning("smart watcher started: %d wallets", len(wallets))
+    registry = load_registry()
 
     seen = load_seen()
     last_sig = {}
@@ -411,6 +722,7 @@ def main():
 
     while True:
         try:
+            registry = load_registry()  # pick up label/mute changes
             for wallet in wallets:
                 first_page = rpc("getSignaturesForAddress",
                                  [wallet, {"limit": SIG_LIMIT}], api_key) or []
@@ -457,15 +769,15 @@ def main():
                 # Resolve buys in parallel (I/O bound). The old sequential
                 # loop + 0.3s/sig sleep made busy cycles take minutes,
                 # stretching the effective poll cadence far past POLL_SECS.
-                bought = []
+                buys = []   # [{mint, tokens_bought, sol_spent, block_ts}]
                 sold = []  # Phase 1: track sells for hold-time analysis
                 if new_sigs:
                     with ThreadPoolExecutor(max_workers=6) as ex:
-                        for mints in ex.map(
-                                lambda sg: get_bought_mints(
+                        for details in ex.map(
+                                lambda sg: get_buy_details(
                                     wallet, sg, api_key),
                                 reversed(new_sigs)):
-                            bought.extend(mints or [])
+                            buys.extend(details or [])
                     # Sell detection (same sigs, check for exits)
                     with ThreadPoolExecutor(max_workers=6) as ex:
                         for sells in ex.map(
@@ -479,75 +791,21 @@ def main():
                         _record_sells(wallet, sold)
                     except Exception:
                         pass
-                for mint in bought:
-                    if mint in seen:
+                # Convergence filter (2026-10-17 rebuild): a single wallet's
+                # buy only records a sighting — the card fires when a 2nd
+                # INDEPENDENT wallet buys the same mint within 15 min, and
+                # is skipped when the token already pumped >=50% since the
+                # first wallet's real on-chain buy price.
+                seen_this_cycle = set()
+                for buy in buys:
+                    mint = buy.get("mint", "")
+                    if not mint or mint in seen or mint in seen_this_cycle:
                         continue
-                    seen.add(mint)
-                    logger.warning("SMART BUY: %s bought %s",
-                                   wallet[:6], mint[:8])
-                    # Safety check (returns report for reuse in gates)
-                    safe, reason, report = check_safety(mint)
-                    if not safe:
-                        logger.warning("SAFETY BLOCK %s", mint[:8])
-                        continue
-                    info = enrich(mint)
-                    if not info or info["mcap"] < 10000:
-                        continue
-                    # Phase 1 token gates: scam names, bundle check, copycats
-                    # (Research: token filters separate 38.9% from 0.6%)
-                    gate_ok, gate_reason = check_token_gates(
-                        mint, info.get("symbol", ""), report)
-                    if not gate_ok:
-                        logger.warning("GATE BLOCK %s: %s", mint[:8], gate_reason)
-                        continue
-                    # Fire degen card — Nova's 3-second design
-                    if _HAS_CARDS:
-                        price = float(info.get("price", 0) or 0)
-                        card_text = build_card(
-                            symbol=info["symbol"],
-                            score=85,  # smart money = high conviction
-                            mint=mint,
-                            entry_price=price,
-                            current_price=price,
-                            mcap=info["mcap"],
-                            liquidity=info["liq"],
-                            smart_wallets=1,
-                            safety=reason,
-                            risk_note="💸 If this rugs, you lose 0.010 SOL.",
-                        )
-                    else:
-                        card_text = "\n".join([
-                            "🎲 DEGEN — $%s 🧠 SMART MONEY" % info["symbol"],
-                            "⚡ Wallet %s just bought" % wallet[:6],
-                            "⚠️ HIGH RISK — real-money gamble, not a pick.",
-                            "CA: %s" % mint,
-                            "mcap %s · vol %s · liq %s" % (
-                                fmt(info["mcap"]), fmt(info["vol"]),
-                                fmt(info["liq"])),
-                            "🛡️ safety: %s" % reason,
-                            "💸 If this rugs, you lose 0.010 SOL.",
-                        ])
-                    if send_card(card_text, mint=mint):
-                        logger.warning("SMART CARD sent %s",
-                                       info["symbol"])
-                        # Track
-                        try:
-                            outcomes = {}
-                            if os.path.exists(TRACK_FILE):
-                                with open(TRACK_FILE) as f:
-                                    outcomes = json.load(f)
-                            outcomes[mint] = {
-                                "symbol": info["symbol"],
-                                "alert_ts": time.time(),
-                                "alert_price": info["price"],
-                                "alert_mcap": info["mcap"],
-                                "source": "smart_wallet",
-                            }
-                            with open(TRACK_FILE, "w") as f:
-                                json.dump(outcomes, f)
-                        except Exception:
-                            pass
+                    # oldest-first order: the earliest buy wins the anchor
+                    seen_this_cycle.add(mint)
+                    handle_sighting(wallet, buy, registry, seen)
                 time.sleep(0.5)
+            sweep_expired_convergence(seen)
             save_seen(seen)
         except Exception:
             logger.exception("watcher loop failed")

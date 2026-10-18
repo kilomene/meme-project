@@ -25,6 +25,11 @@ try:
     _HAS_CARDS = True
 except ImportError:
     _HAS_CARDS = False
+try:
+    import lp_lock
+    _HAS_LPLOCK = True
+except ImportError:
+    _HAS_LPLOCK = False
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -508,12 +513,28 @@ def score_pool(pool, intel=None, skip_gates=False):
     return round(max(0, score), 1), reasons, sm_hit, sm_wallet, components
 
 
-def send_card(text, mint=""):
+def _tap_cb(chain, source, mint):
+    """64-byte-safe tap callback via signal_bus.track_callback.
+
+    The full "track:<chain>:<source>:<mint>" overflows Telegram's
+    64-byte callback_data cap (BUTTON_DATA_INVALID — the card never
+    delivers). Short source codes resolve back to full names in the
+    telegram tap parser, so the journal keeps full attribution."""
+    try:
+        from signal_bus import track_callback
+        return track_callback(chain, source, mint)
+    except Exception:
+        return "track:%s:%s:%s" % (chain, source, mint)
+
+
+def send_card(text, mint="", chain="solana", source="degen-feed"):
     try:
         with open(os.path.join(HOME, "telegram", "bot_token")) as f:
             token = f.read().strip()
         keyboard = None
         if mint:
+            # Phase 0: chain+source ride in the callback so the tap journal
+            # can attribute the user's manual buy to this card's provenance.
             keyboard = json.dumps({
                 "inline_keyboard": [[
                     {
@@ -522,7 +543,9 @@ def send_card(text, mint=""):
                     },
                     {
                         "text": "📍 I bought this",
-                        "callback_data": "track:" + mint,
+                        "callback_data": _tap_cb(chain or "solana",
+                                                 source or "degen-feed",
+                                                 mint),
                     },
                 ]],
             })
@@ -723,7 +746,7 @@ def main():
                     candidates.append(pool)
             # --- safety checks in parallel (I/O bound); order preserved ---
             # check_safety() itself is UNCHANGED: same hard-blocks, same
-            # fail-open-on-outage policy. Speed never weakens safety.
+            # fail-CLOSED-on-outage policy (2026-10-12). Speed never weakens safety.
             results = []
             if candidates:
                 with ThreadPoolExecutor(max_workers=4) as ex:
@@ -765,6 +788,10 @@ def main():
                         safety=safety_reason,
                         is_fresh=True,
                         risk_note="💸 If this rugs, you lose 0.010 SOL.",
+                        chain="solana",
+                        source="degen-feed",
+                        supply=(lp_lock.token_supply("solana", mint)
+                                if _HAS_LPLOCK else ""),
                     )
                 else:
                     lines = [
@@ -784,8 +811,41 @@ def main():
                     lines.append("🛡️ safety: %s" % safety_reason)
                     lines.append("💸 If this rugs, you lose 0.010 SOL.")
                     card_text = "\n".join(lines)
-                if send_card(card_text, mint=mint):
+                if send_card(card_text, mint=mint, chain="solana",
+                             source="degen-feed"):
                     cards_this_hour += 1
+                    # Phase 0: publish the fired signal to the normalized bus.
+                    try:
+                        from signal_bus import make_signal, publish
+                        publish(make_signal(
+                            "solana", "degen-feed", mint,
+                            symbol=pool["name"], score=score,
+                            tier="pick", age_min=pool.get("age_min", 0),
+                            mcap=pool.get("fdv", 0),
+                            liquidity=pool.get("reserve", 0),
+                            buys=tx.get("buys", 0), sells=tx.get("sells", 0),
+                            evidence={"smart_hit": bool(sm_hit),
+                                      "safety": safety_reason}))
+                    except Exception:
+                        pass
+                    # Paper mirror (2026-10-17): every Solana card opens a
+                    # $1 paper position with honest fills + the user's exit
+                    # ladder. Never affects the card. Solana only.
+                    try:
+                        from mirror import mirror_card
+                        opened, why = mirror_card(
+                            "solana", "degen-feed", mint,
+                            symbol=pool["name"], score=score, tier="pick",
+                            mcap=pool.get("fdv", 0),
+                            liquidity=pool.get("reserve", 0),
+                            evidence={"smart_hit": bool(sm_hit),
+                                      "safety": safety_reason,
+                                      "age_min": pool.get("age_min", 0)})
+                        if not opened:
+                            logger.warning("mirror skip %s: %s",
+                                           mint[:12], why)
+                    except Exception:
+                        pass
                     logger.warning("DEGEN CARD %s score=%.0f age=%.0fm",
                                    pool["name"], score, pool["age_min"])
                     record_alert(mint, pool["name"], pool["fdv"], components,

@@ -189,7 +189,8 @@ EVENT_SCHEMAS: Dict[str, Dict[str, List[str]]] = {
     "degen.alert": {
         "required": ["symbol", "mint"],
         "optional": ["source", "chain", "name", "url", "usd_market_cap",
-                     "vol_usd", "liq_usd", "degen_score", "degen_reasons",
+                     "vol_usd", "vol_24h_usd", "liq_usd", "price_usd",
+                     "degen_score", "degen_reasons",
                      "degen_risks", "degen_buyers", "degen_size_note",
                      "degen_entry_sol"],
     },

@@ -13,7 +13,15 @@ Card format:
     📊 MC $850K · Liq $42K · 45 buyers
     ⚡ 8m old · 24b/4s · 🧠 2 smart in
     🛡️ Clean
+    ⛓ Solana · degen-feed
+    ⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven
     [📋 Copy CA] [📍 I bought this]
+
+Phase 0 (Signal Refinery): every card carries a chain + source tag. The
+per-chain exit-tempo hint is written into the card spec (user-approved
+2026-10-17): ETH decays slowest so the runner portion can breathe;
+Solana/Base decay fast so profit is taken aggressively. A tap nudge
+("it trains your feed") reminds the user their taps journal outcomes.
 
 Signal colors:
     🟢 Strong: score 80+, or smart money + safety clean
@@ -92,6 +100,15 @@ def build_card(
     is_fresh: bool = False,
     is_steady: bool = False,
     risk_note: str = "",
+    # Signal Refinery Phase 0: chain + source tagging
+    chain: str = "solana",
+    source: str = "",
+    # LP-lock badge (EVM runner feeds): pre-rendered badge line from
+    # lp_lock.badge(), e.g. "🔒 LP burned 96%". Empty = no line.
+    lp_lock: str = "",
+    # Total token supply, preformatted ("1.0B") via lp_lock.token_supply().
+    # Empty = omitted (chain doesn't expose it or the lookup failed).
+    supply: str = "",
 ) -> str:
     """Build a 3-second scannable card."""
     color = signal_color(score, smart_wallets > 0, is_runner)
@@ -121,6 +138,8 @@ def build_card(
         ctx.append(f"Liq {fmt_mc(liquidity)}")
     if buyers > 0:
         ctx.append(f"{buyers} buyers")
+    if supply:
+        ctx.append(f"Supply {supply}")
     if ctx:
         lines.append("📊 " + " · ".join(ctx))
 
@@ -142,12 +161,47 @@ def build_card(
     safety_clean = safety.lower() in ("clean", "passed", "ok", "safe")
     lines.append(f"🛡️ {'Clean' if safety_clean else safety}")
 
+    # Line 5b: LP-LOCK — EVM runner feeds only (Solana/HL pass "")
+    if lp_lock:
+        lines.append(lp_lock)
+
+    # Phase 0: chain + source tag (the card's provenance)
+    chain_key = (chain or "solana").lower()
+    chain_label, exit_hint = None, ""
+    for _mod in ("daemon.launch_scanner.signal_bus", "signal_bus"):
+        try:
+            _sb = __import__(_mod, fromlist=["CHAIN_LABEL"])
+            chain_label = _sb.CHAIN_LABEL.get(chain_key, chain_key.title())
+            exit_hint = _sb.CHAIN_EXIT_HINT.get(chain_key, "")
+            break
+        except Exception:
+            continue
+    if chain_label is None:
+        # Last-resort local fallback (kept in sync with signal_bus.py)
+        chain_label = {"solana": "Solana", "base": "Base",
+                       "ethereum": "Ethereum",
+                       "hyperliquid": "Hyperliquid"}.get(chain_key,
+                                                         chain_key.title())
+        exit_hint = {"solana": "⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven",
+                     "base": "⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven",
+                     "ethereum": "🐢 ETH decays slowest — let the runner portion breathe",
+                     "hyperliquid": "📋 Listing event — trade the listing, not a meme runner"}.get(chain_key, "")
+    tag_bits = [chain_label]
+    if source:
+        tag_bits.append(str(source)[:32])
+    lines.append("⛓ " + " · ".join(tag_bits))
+    if exit_hint:
+        lines.append(exit_hint)
+
     # Risk note (for degen gambles)
     if risk_note:
         lines.append(risk_note)
 
     # CA (required, never bare)
     lines.append(f"`{mint}`")
+
+    # Tap nudge: the user's taps are the measurement loop
+    lines.append("_tap 📍 if you buy — it trains your feed_")
 
     return "\n".join(lines)
 

@@ -48,6 +48,28 @@ POLL_TIMEOUT_S = 15      # long-poll window inside one cycle
 JOURNAL_LIMIT = 100
 TOKEN_FILE = "telegram/bot_token"
 
+# Telegram Bot API hard limit for sendMessage text. 2026-10-17: an alert
+# longer than this retried every poll for 6 days (1,301 failed sends) and
+# head-of-line blocked every alert behind it. Never send longer; truncate
+# honestly instead of dropping or stalling the queue.
+TELEGRAM_MAX_TEXT_LEN = 4096
+_TRUNC_MARKER = "\n…(message truncated to Telegram's 4096-char limit)"
+
+
+def _fit_text(text: str) -> str:
+    """Truncate text to Telegram's sendMessage limit, honestly marked."""
+    if len(text) <= TELEGRAM_MAX_TEXT_LEN:
+        return text
+    cut = TELEGRAM_MAX_TEXT_LEN - len(_TRUNC_MARKER)
+    return text[:cut] + _TRUNC_MARKER
+
+
+def _is_permanent_send_error(exc: BaseException) -> bool:
+    """True for Telegram 400-class errors: the message will never send no
+    matter how often we retry, so retrying only blocks the queue."""
+    msg = str(exc)
+    return "HTTP 400" in msg or "Bad Request" in msg
+
 
 def _home_dir() -> str:
     return os.environ.get("FOREX_AGENT_HOME") or os.path.join(os.path.expanduser("~"), ".forex-agent")
@@ -171,7 +193,7 @@ class TelegramDaemon(Daemon):
             delete_message=self._make_deleter(client),
             security=sec,
             tools=self._tools(),
-            publish=lambda e, sev=None: event_bus.publish(dict(e), severity=sev),
+            publish=lambda e, severity=None: event_bus.publish(dict(e), severity=severity),
         )
 
         # 1. pull updates -------------------------------------------------
@@ -336,6 +358,10 @@ class TelegramDaemon(Daemon):
             # first line (green while running, red while dumping).
             blink_line = _blink.initial_line(event)
             send_text = (blink_line + "\n" + text) if blink_line else text
+            # 2026-10-17: truncate to the Bot API limit BEFORE sending —
+            # an over-long message fails with a permanent 400 and must
+            # never reach the API, let alone block the queue retrying.
+            send_text = _fit_text(send_text)
             try:
                 result = client.send_message(chat_id, send_text,
                                              reply_markup=markup)
@@ -353,6 +379,21 @@ class TelegramDaemon(Daemon):
                     pass
                 break  # do NOT advance past the unsent alert
             except TelegramError as exc:
+                if _is_permanent_send_error(exc):
+                    # 2026-10-17: a permanent 400 (e.g. message too long,
+                    # bad markup) will fail identically on every retry —
+                    # retrying it head-of-line blocked ALL alerts for 6
+                    # days. Log loudly, mark it seen, and ADVANCE past it
+                    # so the queue keeps flowing. Truncation above should
+                    # make the length case unreachable; this is the net.
+                    logger.error(
+                        "telegram alert permanently undeliverable, "
+                        "skipping (event=%s ts=%s): %s",
+                        event.get("event"), ts, exc)
+                    if event_id:
+                        sec.mark_alert(event_id)
+                    advanced = max(advanced, ts)
+                    continue
                 logger.warning("telegram alert send failed: %s", exc)
                 break  # do NOT advance past a failed send; retry next poll
             except Exception:
@@ -403,7 +444,8 @@ class TelegramDaemon(Daemon):
             logger.exception("quiet digest build crashed")
             return
         try:
-            client.send_message(chat_id, digest, reply_markup=None)
+            # Same 4096 guard as the main fan-out (2026-10-17).
+            client.send_message(chat_id, _fit_text(digest), reply_markup=None)
         except TelegramError as exc:
             logger.warning("quiet digest send failed: %s", exc)
             return  # keep the queue; retry next cycle

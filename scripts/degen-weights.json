@@ -1,12 +1,12 @@
 {
   "_note": "ANTI-RUG fix 2026-10-11 23:01 WAT \u2014 5/5 recent alerts rugged, all were $12-25k FDV with fake 5m spikes",
-  "_updated": "2026-10-15T01:58:39.394966Z",
+  "_updated": "2026-10-18T02:01:43.917228Z",
   "weights": {
-    "freshness": 1.1,
-    "buy_pressure": 1.3,
-    "buyer_count": 1.0,
-    "momentum": 0.8,
-    "fdv_zone": 0.8,
+    "freshness": 1.0,
+    "buy_pressure": 1.2,
+    "buyer_count": 0.9,
+    "momentum": 0.7,
+    "fdv_zone": 0.7,
     "smart_money_bonus": 25.0
   },
   "thresholds": {

@@ -234,10 +234,51 @@ def handle_callback(ctx: HandlerContext, chat_id: Any, user_id: Any,
         intent, status = sec.claim_confirm(data[len("cancel:"):], chat_id, user_id)
         answer(callback_id, "cancelled" if status == "ok" else "already gone (%s)" % status)
     elif data.startswith("track:"):
-        _do_track(ctx, chat_id, user_id, update_id, data[len("track:"):],
-                  answer_cb=lambda t: answer(callback_id, t))
+        _t_chain, _t_source, _t_mint = _resolve_track_parts(
+            data[len("track:"):])
+        _do_track(ctx, chat_id, user_id, update_id, _t_mint,
+                  answer_cb=lambda t: answer(callback_id, t),
+                  chain=_t_chain, source=_t_source)
     else:
         answer(callback_id, "unknown button")
+
+
+# Short source codes for tap callbacks. Telegram caps callback_data at
+# 64 bytes, and the full "track:<chain>:<source>:<mint>" overflows it
+# (BUTTON_DATA_INVALID at send time — real bug, 2026-10-17: the first
+# ETH runner card and a smart-watcher card never delivered). Feeds send
+# the short code; the journal records the full source name via the
+# reverse map below. Single source of truth: signal_bus.TRACK_SOURCE_CODES.
+def _track_source_aliases():
+    try:
+        from daemon.launch_scanner.signal_bus import TRACK_SOURCE_CODES
+        return {v: k for k, v in TRACK_SOURCE_CODES.items()}
+    except Exception:
+        try:
+            from signal_bus import TRACK_SOURCE_CODES as _codes
+            return {v: k for k, v in _codes.items()}
+        except Exception:
+            return {"df": "degen-feed", "sw": "smart-watcher",
+                    "br": "base-runner", "er": "eth-runner",
+                    "hl": "hl-listing"}
+
+
+def _resolve_track_parts(rest):
+    """Parse a track: callback body -> (chain, source, mint).
+
+    New cards send track:<chain>:<source-code>:<mint>; old cards sent
+    track:<mint>. Mints never contain colons. Source codes resolve via
+    the signal_bus map; unknown codes pass through unchanged.
+    Pure function (unit-tested). Never raises."""
+    try:
+        aliases = _track_source_aliases()
+        parts = (rest or "").split(":")
+        if len(parts) >= 3:
+            chain, code, mint = parts[0], parts[1], ":".join(parts[2:])
+            return chain or "solana", aliases.get(code, code), mint
+        return "solana", "unknown", rest or ""
+    except Exception:
+        return "solana", "unknown", rest or ""
 
 
 # ----------------------------------------------------------------------
@@ -257,9 +298,21 @@ def _positions_path():
 
 def _track_live_price(mint):
     """(price_usd, symbol) via DexScreener; (0.0, '?') on any failure."""
+    return _track_live_price_chain(mint, "solana")
+
+
+def _track_live_price_chain(mint, chain):
+    """Chain-aware price lookup. DexScreener covers solana/base/ethereum;
+    anything else (e.g. hyperliquid listings) returns (0.0, '?') — the tap
+    still journals with price 0.0 (honest unknown) instead of failing.
+    Never raises."""
+    ds_chain = {"solana": "solana", "base": "base",
+                "ethereum": "ethereum"}.get((chain or "").lower())
+    if not ds_chain:
+        return 0.0, "?"
     try:
         req = urllib.request.Request(
-            "https://api.dexscreener.com/tokens/v1/solana/%s" % mint,
+            "https://api.dexscreener.com/tokens/v1/%s/%s" % (ds_chain, mint),
             headers={"User-Agent": "forex-agent/1.0"})
         with urllib.request.urlopen(req, timeout=10) as r:
             pairs = json.loads(r.read().decode())
@@ -280,11 +333,32 @@ def _fmt_price(price):
         return "$?"
 
 
-def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb):
+def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb,
+              chain="solana", source="unknown"):
     """Register a manual buy for sell-signal tracking. Alerts only."""
     mint = (mint or "").strip()
     if not mint or len(mint) > 64 or not re.fullmatch(r"[A-Za-z0-9]+", mint):
         answer_cb("bad mint")
+        return
+    chain = (chain or "solana").lower()
+    if chain != "solana":
+        # Non-Solana tap: the position-tracker + its sell alerts are
+        # Solana-only, and the old code path died here (Solana price
+        # lookup for a Base/ETH/HL mint -> "price unavailable" -> the tap
+        # was NEVER journaled, silently breaking the per-chain measurement
+        # loop). Journal the tap directly so the user's manual buy still
+        # trains their feed; entry price is best-effort via DexScreener.
+        price, symbol = _track_live_price_chain(mint, chain)
+        try:
+            from daemon.launch_scanner import tap_journal
+            tap_journal.journal_tap(mint, chain=chain, source=source,
+                                    entry_price=price, symbol=symbol)
+        except Exception:
+            pass
+        _audit(ctx, chat_id, user_id, update_id, "track_register_non_sol",
+               "%s %s @ %s" % (chain, mint, price), True)
+        answer_cb("Noted 📍 $%s (%s) — logged, training your feed"
+                  % (symbol, chain))
         return
     # Dedup: already tracking this mint?
     try:
@@ -301,6 +375,15 @@ def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb):
                 return
     price, symbol = _track_live_price(mint)
     if not price:
+        # Journal the tap even with no price (honest-unknown 0.0) so the
+        # measurement loop never silently loses a tap when DexScreener is
+        # down — same rule as the non-Solana path (audit 2026-10-18).
+        try:
+            from daemon.launch_scanner import tap_journal
+            tap_journal.journal_tap(mint, chain=chain, source=source,
+                                    entry_price=0.0, symbol=symbol)
+        except Exception:
+            pass
         answer_cb("price unavailable, try again in a few seconds")
         _audit(ctx, chat_id, user_id, update_id, "track_no_price", mint, False)
         return
@@ -325,6 +408,14 @@ def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb):
         return
     _audit(ctx, chat_id, user_id, update_id, "track_register",
            "%s @ %s" % (mint, price), True)
+    # Phase 0: journal the tap per chain-source — the user's manual buys
+    # are the ground truth for card quality (the measurement loop).
+    try:
+        from daemon.launch_scanner import tap_journal
+        tap_journal.journal_tap(mint, chain=chain, source=source,
+                                entry_price=price, symbol=symbol)
+    except Exception:
+        pass
     answer_cb("Tracking $%s from %s — sell alerts armed 📍"
               % (symbol, _fmt_price(price)))
 

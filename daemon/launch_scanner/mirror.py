@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""Degen-card paper mirror (2026-10-17): card -> paper parity, all chains.
+
+The blueprint's load-bearing rule: "mirror every card to paper with
+honest fills, no exceptions." Every fired degen-lane card opens a $1
+paper position (the user's own $1/shot rule) so the ledger — not the
+designer — judges card quality. This feeds the live-mode gates
+("Top Picks winning more than losing on paper").
+
+Per-chain honesty (the "perfect and productive" requirement):
+- Solana: fills.py adverse fills (liquidity-scaled slippage, 0.5% floor).
+- Base/Ethereum: fills.py price impact + chain_costs gas per tx.
+- Hyperliquid: 0.035% taker fee per tx, no gas, mark-price quoting.
+- COST GATE (pre-registered): if modeled worst-case round-trip tx costs
+  exceed 25% of the $1 notional, the mirror does NOT open — it logs
+  COST-BLOCKED with the math. On Ethereum ($5 gas), this correctly
+  proves $1 strategies can't survive; that IS the productive result.
+- Exits follow the USER's ladder (the mirror measures what the user
+  does): 50% @ 2x, 25% @ 3x, 25% on a 30% trailing stop, −50% hard stop
+  on the remainder, 24h time-stop hygiene.
+
+Killswitch: one lane per chain (degen_mirror, base_mirror, eth_mirror,
+hl_mirror), pre-registered halt on negative rolling expectancy after
+15 closes. A halted mirror stops opening paper positions ONLY — cards
+keep firing; the user's lane is never touched by the mirror's halt.
+
+No paper trading happens anywhere except through this module, and only
+for fired cards. Nothing here touches real money, keys, or wallets.
+
+Free-only: stdlib HTTP (DexScreener, Hyperliquid public APIs).
+"""
+import json
+import logging
+import os
+import time
+import urllib.request
+
+logger = logging.getLogger("forex_agent.daemon.launch_scanner.mirror")
+
+try:
+    from daemon.launch_scanner import fills as _fills
+    from daemon.launch_scanner import chain_costs as _costs
+    from daemon.launch_scanner import killswitch as _ks
+    from daemon.launch_scanner import veto as _veto
+    from daemon.launch_scanner import safety as _safety
+    _HAS_DEPS = True
+except Exception:
+    try:
+        import fills as _fills
+        import chain_costs as _costs
+        import killswitch as _ks
+        import veto as _veto
+        import safety as _safety
+        _HAS_DEPS = True
+    except Exception:
+        _HAS_DEPS = False
+
+HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
+LEDGER_PATH = os.path.join(HOME, "degen_mirror_ledger.json")
+_LOCK_PATH = os.path.join(HOME, "degen_mirror_ledger.lock")
+MAX_CLOSES = 500
+
+# The user's own $1/shot rule — the mirror measures what the user does.
+NOTIONAL_USD = 1.0
+
+# Pre-registered exit plan (the user's ladder, stated 2026-10-17):
+LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0   # sell half at 2x
+LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # half the remainder at 3x
+LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30   # final quarter on 30% trailing stop
+HARD_STOP_MULT = 0.50                  # hard exit at -50%
+TIME_STOP_H = 24                       # hygiene backstop
+
+LANE_BY_CHAIN = {
+    "solana": "degen_mirror",
+    "base": "base_mirror",
+    "ethereum": "eth_mirror",
+    "hyperliquid": "hl_mirror",
+}
+
+DS_CHAIN = {"solana": "solana", "base": "base", "ethereum": "ethereum"}
+HL_INFO = "https://api.hyperliquid.xyz/info"
+
+
+# ---- ledger -------------------------------------------------------------
+# Inter-process locking (audit 2026-10-18): mirror_card runs in 5 separate
+# feed processes and mirror-exits polls every 120s. Lock-free
+# read-modify-write allowed last-writer-wins clobbering (lost leg closes
+# -> double-counted P&L, or dropped new positions). _read/_write are the
+# bare file ops; every read-modify-write section must hold _ledger_lock.
+
+import fcntl
+
+
+class _ledger_lock:
+    """Exclusive inter-process lock spanning a read-modify-write section."""
+
+    def __enter__(self):
+        self._lf = open(_LOCK_PATH, "w")
+        fcntl.flock(self._lf, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        try:
+            fcntl.flock(self._lf, fcntl.LOCK_UN)
+        finally:
+            self._lf.close()
+        return False
+
+
+def _read():
+    """Bare ledger read. Hold _ledger_lock if you will modify+write."""
+    try:
+        with open(LEDGER_PATH) as f:
+            d = json.load(f)
+            if isinstance(d, dict):
+                d.setdefault("positions", {})
+                d.setdefault("closes", [])
+                return d
+    except Exception:
+        pass
+    return {"positions": {}, "closes": []}
+
+
+def _write(d):
+    """Bare ledger write (atomic tmp+rename). Hold _ledger_lock."""
+    try:
+        tmp = LEDGER_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, LEDGER_PATH)
+        return True
+    except Exception:
+        return False
+
+
+def _load():
+    """Locked single read (for read-only callers)."""
+    with _ledger_lock():
+        return _read()
+
+
+def _save(d):
+    """Locked single write (for single-op callers)."""
+    with _ledger_lock():
+        return _write(d)
+
+
+def lane_stats():
+    """{lane: {n_closes, wins, win_rate, total_pnl_usd}} from the ledger."""
+    d = _load()
+    out = {}
+    for c in d.get("closes", []):
+        lane = c.get("lane", "?")
+        s = out.setdefault(lane, {"n_closes": 0, "wins": 0,
+                                  "total_pnl_usd": 0.0})
+        s["n_closes"] += 1
+        if (c.get("pnl_usd") or 0) > 0:
+            s["wins"] += 1
+        s["total_pnl_usd"] = round(
+            s["total_pnl_usd"] + float(c.get("pnl_usd") or 0), 4)
+    for s in out.values():
+        n = s["n_closes"]
+        s["win_rate"] = round(s["wins"] / n, 3) if n else 0.0
+    return out
+
+
+# ---- price feeds --------------------------------------------------------
+
+def _http_json(url, timeout=12, payload=None):
+    try:
+        data = None
+        headers = {"User-Agent": "forex-agent/1.0"}
+        if payload is not None:
+            data = json.dumps(payload).encode()
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except Exception:
+        return None
+
+
+def quote_price(chain, mint, spot_index=None):
+    """Live quoted price in USD. 0.0 on any failure (caller skips)."""
+    try:
+        chain = (chain or "").lower()
+        if chain == "hyperliquid":
+            return _hl_mark_price(spot_index)
+        ds = DS_CHAIN.get(chain)
+        if not ds:
+            return 0.0
+        pairs = _http_json(
+            "https://api.dexscreener.com/tokens/v1/%s/%s" % (ds, mint))
+        if not pairs:
+            return 0.0
+        return float(pairs[0].get("priceUsd") or 0)
+    except Exception:
+        return 0.0
+
+
+def _hl_mark_price(spot_index):
+    try:
+        d = _http_json(HL_INFO, payload={"type": "spotMetaAndAssetCtxs"})
+        if not isinstance(d, list) or len(d) < 2:
+            return 0.0
+        universe = (d[0] or {}).get("universe") or []
+        ctxs = d[1] or []
+        for u, c in zip(universe, ctxs):
+            try:
+                if int(u.get("index")) == int(spot_index):
+                    return float((c or {}).get("markPx") or 0)
+            except (TypeError, ValueError):
+                continue
+    except Exception:
+        pass
+    return 0.0
+
+
+# ---- entry --------------------------------------------------------------
+
+def _veto_ok(chain, mint, liquidity):
+    """Re-verify hard vetoes at mirror entry. Fail-open on exception
+    (vetoes only on positive evidence); fail-CLOSED on unknown EVM
+    safety (same rule as the cards)."""
+    try:
+        if chain == "solana":
+            # run_bundle=False: the card pipeline just ran the full safety
+            # suite seconds ago; re-running the expensive RPC walk here
+            # would stall the feed's card loop on a slow (not failing) RPC
+            # (audit 2026-10-18). Vetoes still apply on positive evidence.
+            rep = _veto.veto_check(mint, "solana", run_bundle=False)
+            return bool(rep.get("passed")), "; ".join(rep.get("vetoes", []))
+        if chain in ("base", "ethereum"):
+            rep = _safety.check_token(chain, mint, timeout=10)
+            if rep.get("unknown"):
+                return False, "safety unknown at mirror entry"
+            if not rep.get("passed"):
+                return False, "; ".join(rep.get("fails", []))[:120]
+            return True, ""
+        if chain == "hyperliquid":
+            return True, ""  # exchange-settled; no contract veto applies
+        return False, "unsupported chain"
+    except Exception as e:
+        return True, "veto unavailable (%s)" % e
+
+
+def mirror_card(chain, source, mint, symbol="", score=0.0, tier="",
+                mcap=0.0, liquidity=0.0, evidence=None, extra=None):
+    """Open a $1 paper position mirroring a fired card.
+
+    Called at the card-fire site, right after the card sends. Returns
+    (opened: bool, reason: str). Never raises. Cards are never affected
+    by the mirror's decisions.
+    """
+    try:
+        return _mirror_card(chain, source, mint, symbol, score, tier,
+                            mcap, liquidity, evidence, extra)
+    except Exception as e:
+        logger.warning("mirror_card failed for %s: %s", mint, e)
+        return False, "mirror error: %s" % e
+
+
+def _mirror_card(chain, source, mint, symbol, score, tier,
+                 mcap, liquidity, evidence, extra):
+    if not _HAS_DEPS:
+        return False, "mirror deps missing"
+    chain = (chain or "").lower()
+    lane = LANE_BY_CHAIN.get(chain)
+    if not lane:
+        return False, "chain %s not mirrored" % chain
+    if not mint:
+        return False, "no mint"
+
+    # The mirror's halt never touches cards — it only stops new paper.
+    try:
+        if _ks.is_halted(lane):
+            return False, "mirror lane %s halted" % lane
+    except Exception:
+        pass
+
+    # Locked read-modify-write: two feeds firing the same mint at once
+    # must not double-open (audit 2026-10-18).
+    with _ledger_lock():
+        d = _read()
+        if mint in d["positions"]:
+            return False, "already mirrored (open)"
+        if any(c.get("mint") == mint for c in d["closes"]):
+            return False, "already mirrored (closed)"
+
+    # Pre-registered cost gate: the productive ETH answer.
+    blocked, why = _costs.cost_gate(chain, NOTIONAL_USD)
+    if blocked:
+        logger.warning("mirror %s: %s", mint, why)
+        return False, why
+
+    extra = extra or {}
+    spot_index = extra.get("spot_index")
+    quoted = quote_price(chain, mint, spot_index)
+    if quoted <= 0:
+        # HL listings carry their mark price from the watcher.
+        quoted = float(extra.get("mark_px") or 0)
+    if quoted <= 0:
+        return False, "no live quote"
+
+    ok, why = _veto_ok(chain, mint, liquidity)
+    if not ok:
+        return False, "veto at entry: %s" % why
+
+    # Honest entry: adverse fill vs quoted (fills.py) on the $1 notional
+    # minus the chain's per-tx cost.
+    gas_in = _costs.tx_cost_usd(chain, NOTIONAL_USD)
+    eff_notional = NOTIONAL_USD - gas_in
+    if eff_notional <= 0:
+        return False, "costs exceed notional"
+    try:
+        filled = _fills.honest_entry(quoted, eff_notional, liquidity or None)
+    except Exception:
+        filled = quoted
+    if filled <= 0:
+        return False, "bad fill price"
+    tokens = eff_notional / filled
+
+    pos = {
+        "mint": mint, "symbol": (symbol or "?")[:32], "chain": chain,
+        "source": (source or "unknown")[:32], "lane": lane,
+        "score": round(float(score or 0), 1), "tier": (tier or "")[:32],
+        "entry_ts": time.time(), "quoted_price": quoted,
+        "entry_price": filled, "notional_usd": NOTIONAL_USD,
+        "tokens": tokens, "gas_in_usd": round(gas_in, 6),
+        "legs": {
+            "a": {"frac": LEG_A_FRAC, "target": LEG_A_TARGET,
+                  "done": False, "exit_price": 0, "realized_usd": 0},
+            "b": {"frac": LEG_B_FRAC, "target": LEG_B_TARGET,
+                  "done": False, "exit_price": 0, "realized_usd": 0},
+            "c": {"frac": LEG_C_FRAC, "trail": LEG_C_TRAIL, "peak": filled,
+                  "done": False, "exit_price": 0, "realized_usd": 0},
+        },
+        "realized_usd": 0.0,
+        "status": "open",
+        "spot_index": spot_index, "pair": extra.get("pair", ""),
+        "entry_snapshot": {
+            "score": round(float(score or 0), 1), "tier": (tier or "")[:32],
+            "mcap": float(mcap or 0), "liquidity": float(liquidity or 0),
+            "quoted_price": quoted, "filled_price": filled,
+            "cost_summary": _costs.cost_summary(chain, NOTIONAL_USD),
+            "evidence": dict(evidence or {}),
+        },
+    }
+    d["positions"][mint] = pos
+    with _ledger_lock():
+        # Re-check under lock: another feed may have opened it while we
+        # were quoting/vetoing (idempotency must hold under concurrency).
+        d = _read()
+        if mint in d["positions"] or any(
+                c.get("mint") == mint for c in d["closes"]):
+            return False, "already mirrored (race)"
+        d["positions"][mint] = pos
+        _write(d)
+    logger.warning("mirror OPEN %s %s %s @ %s ($1, %s)",
+                   chain, pos["symbol"], mint[:12], filled, lane)
+    return True, "opened"
+
+
+# ---- exits --------------------------------------------------------------
+
+def _close_leg(pos, leg_key, exit_price, reason):
+    """Close one leg at an honest exit. Returns realized USD for the leg."""
+    chain = pos["chain"]
+    leg = pos["legs"][leg_key]
+    if leg["done"]:
+        return 0.0
+    leg_tokens = pos["tokens"] * leg["frac"]
+    try:
+        leg_usd = leg_tokens * exit_price
+        filled_exit = _fills.honest_exit(
+            exit_price, leg_usd, pos["entry_snapshot"].get("liquidity") or None)
+    except Exception:
+        filled_exit = exit_price
+    gross = leg_tokens * filled_exit
+    gas_out = _costs.tx_cost_usd(chain, gross)
+    net = gross - gas_out
+    leg.update(done=True, exit_price=filled_exit,
+               realized_usd=round(net, 6), exit_reason=reason)
+    pos["realized_usd"] = round(pos["realized_usd"] + net, 6)
+    return net
+
+
+def _close_remaining(pos, exit_price, reason):
+    """Close all remaining legs as ONE combined exit (one tx cost).
+
+    Audit 2026-10-18: looping _close_leg charged one gas per leg (3x on
+    Base) while the cost model prices the stop as a single tx. The
+    remainder exits together, so it pays once; net is split pro-rata
+    across legs for the ledger.
+    """
+    chain = pos["chain"]
+    open_legs = [k for k in ("a", "b", "c") if not pos["legs"][k]["done"]]
+    if not open_legs:
+        return 0.0
+    total_tokens = sum(pos["tokens"] * pos["legs"][k]["frac"]
+                       for k in open_legs)
+    try:
+        leg_usd = total_tokens * exit_price
+        filled_exit = _fills.honest_exit(
+            exit_price, leg_usd, pos["entry_snapshot"].get("liquidity") or None)
+    except Exception:
+        filled_exit = exit_price
+    gross = total_tokens * filled_exit
+    gas_out = _costs.tx_cost_usd(chain, gross)  # ONE tx for the combined exit
+    net = gross - gas_out
+    for key in open_legs:
+        leg = pos["legs"][key]
+        share = (pos["tokens"] * leg["frac"]) / total_tokens if total_tokens else 0
+        leg.update(done=True, exit_price=filled_exit,
+                   realized_usd=round(net * share, 6), exit_reason=reason)
+    pos["realized_usd"] = round(pos["realized_usd"] + net, 6)
+    return net
+
+
+def _finalize(d, mint, pos, closed_reason):
+    """Move an open position to closes, record the lane trade.
+
+    Must be called with _ledger_lock held; writes via _write (no re-lock,
+    which would deadlock).
+    """
+    pnl = round(pos["realized_usd"] - NOTIONAL_USD, 4)
+    rec = {
+        "mint": mint, "symbol": pos["symbol"], "chain": pos["chain"],
+        "source": pos["source"], "lane": pos["lane"],
+        "entry_ts": pos["entry_ts"], "close_ts": time.time(),
+        "entry_price": pos["entry_price"],
+        "pnl_usd": pnl,
+        "closed_reason": closed_reason,
+        "legs": {k: {"done": v["done"],
+                      "exit_price": v.get("exit_price", 0),
+                      "realized_usd": v.get("realized_usd", 0),
+                      "exit_reason": v.get("exit_reason", "")}
+                 for k, v in pos["legs"].items()},
+        "entry_snapshot": pos["entry_snapshot"],
+    }
+    d["closes"].append(rec)
+    d["closes"] = d["closes"][-MAX_CLOSES:]
+    del d["positions"][mint]
+    _write(d)  # lock held by caller (_poll_exits)
+    try:
+        _ks.record_trade(pos["lane"], pnl)
+        _ks.check_lane(pos["lane"])
+    except Exception:
+        pass
+    logger.warning("mirror CLOSE %s %s pnl=$%.2f (%s)",
+                   pos["chain"], pos["symbol"], pnl, closed_reason)
+    return rec
+
+
+def poll_exits(price_fn=None):
+    """Evaluate exits for all open mirror positions. Called every ~2 min
+    by scripts/mirror-exits. price_fn(chain, mint, spot_index) -> float
+    override for tests. Returns list of close records. Never raises."""
+    try:
+        return _poll_exits(price_fn)
+    except Exception as e:
+        logger.warning("poll_exits failed: %s", e)
+        return []
+
+
+def _poll_exits(price_fn):
+    # Phase 1: snapshot open positions (locked read). Network I/O for
+    # price quotes happens OUTSIDE the lock in phase 2, so a slow feed
+    # never blocks mirror_card entries.
+    with _ledger_lock():
+        snapshot = {m: p for m, p in _read()["positions"].items()}
+    if not snapshot:
+        return []
+    # Phase 2: fetch quotes (no lock).
+    hl_marks = {}
+    if any(p["chain"] == "hyperliquid" for p in snapshot.values()):
+        hl_marks = _hl_all_marks()  # one HL context fetch per cycle
+    quotes = {}
+    for mint, pos in snapshot.items():
+        try:
+            if price_fn:
+                px = float(price_fn(pos["chain"], mint,
+                                    pos.get("spot_index")) or 0)
+            elif pos["chain"] == "hyperliquid":
+                px = float(hl_marks.get(str(pos.get("spot_index")), 0) or 0)
+            else:
+                px = quote_price(pos["chain"], mint)
+        except Exception:
+            px = 0.0
+        quotes[mint] = px
+    # Phase 3: mutate under lock (fresh read; positions opened between
+    # phase 1 and 3 simply wait for the next cycle).
+    with _ledger_lock():
+        d = _read()
+        closes = []
+        now = time.time()
+        for mint, pos in list(d["positions"].items()):
+            try:
+                px = quotes.get(mint, 0)
+                if px <= 0:
+                    continue  # unknown price: skip cycle, never force-close
+                entry = pos["entry_price"]
+                mult = px / entry if entry > 0 else 0
+
+                # Hard stop first: -50% closes everything immediately.
+                if mult <= HARD_STOP_MULT:
+                    _close_remaining(pos, px, "hard_stop_-50pct")
+                    closes.append(_finalize(d, mint, pos, "hard_stop_-50pct"))
+                    continue
+                # Time stop: 24h hygiene backstop.
+                if now - pos["entry_ts"] > TIME_STOP_H * 3600:
+                    _close_remaining(pos, px, "time_stop_24h")
+                    closes.append(_finalize(d, mint, pos, "time_stop_24h"))
+                    continue
+                # Leg A: 50% at 2x.
+                la = pos["legs"]["a"]
+                if not la["done"] and mult >= LEG_A_TARGET:
+                    _close_leg(pos, "a", px, "leg_a_2x")
+                # Leg B: 25% at 3x.
+                lb = pos["legs"]["b"]
+                if not lb["done"] and mult >= LEG_B_TARGET:
+                    _close_leg(pos, "b", px, "leg_b_3x")
+                # Leg C: 25% on 30% trailing stop from peak.
+                lc = pos["legs"]["c"]
+                if not lc["done"]:
+                    if px > lc["peak"]:
+                        lc["peak"] = px
+                    elif px <= lc["peak"] * (1 - LEG_C_TRAIL):
+                        _close_leg(pos, "c", px, "leg_c_trail_30pct")
+                # All legs done -> finalize.
+                if all(pos["legs"][k]["done"] for k in ("a", "b", "c")):
+                    closes.append(_finalize(d, mint, pos, "ladder_complete"))
+                else:
+                    _write(d)
+            except Exception as e:
+                logger.warning("poll_exits %s failed: %s", mint, e)
+                continue
+        return closes
+
+
+def _hl_all_marks():
+    """{spot_index: markPx} for one poll cycle. Best effort."""
+    out = {}
+    try:
+        d = _http_json(HL_INFO, payload={"type": "spotMetaAndAssetCtxs"})
+        if not isinstance(d, list) or len(d) < 2:
+            return out
+        for u, c in zip((d[0] or {}).get("universe") or [], d[1] or []):
+            try:
+                out[str(int(u.get("index")))] = float(
+                    (c or {}).get("markPx") or 0)
+            except (TypeError, ValueError):
+                continue
+    except Exception:
+        pass
+    return out
+
+
+def open_positions():
+    """{mint: position} currently open. Never raises."""
+    try:
+        return _load()["positions"]
+    except Exception:
+        return {}
