@@ -60,6 +60,17 @@ check("prefilter rejects too old",
       not passes_prefilter(pool(age_min=200), cfg)[0])
 check("prefilter rejects low liq",
       not passes_prefilter(pool(liq=1000), cfg)[0])
+check("RUNNER-ONLY rule: $25k liq floor on solana",
+      not passes_prefilter(pool(liq=24_999), CHAINS["solana"])[0]
+      and passes_prefilter(pool(liq=25_001), CHAINS["solana"])[0])
+check("RUNNER-ONLY rule: $25k liq floor on base",
+      not passes_prefilter(pool(liq=24_999), CHAINS["base"])[0]
+      and passes_prefilter(pool(liq=25_001), CHAINS["base"])[0])
+check("RUNNER-ONLY rule: $25k liq floor on ethereum",
+      not passes_prefilter(pool(liq=24_999), CHAINS["ethereum"])[0]
+      and passes_prefilter(pool(liq=25_001), CHAINS["ethereum"])[0])
+check("unknown liq rejected fail-closed",
+      not passes_prefilter(pool(liq=None), CHAINS["solana"])[0])
 check("prefilter rejects dust mcap",
       not passes_prefilter(pool(mcap=1000), cfg)[0])
 check("prefilter rejects mega mcap",

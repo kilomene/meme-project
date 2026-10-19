@@ -67,6 +67,12 @@ MAX_CARDS_PER_HOUR = 3
 _cards_this_hour = 0
 _cards_hour_start = 0
 
+# RUNNER-ONLY standing rule (2026-10-18, user order): every lane hunts ONLY
+# real running signals — real runners with serious liquidity. Hard floor.
+RUNNER_MIN_LIQ = 25_000.0
+RUNNER_MIN_MCAP = 50_000.0
+RUNNER_BIG_MCAP = 500_000.0  # big established buys count as runners
+
 
 def _cap_allow():
     """Hourly card budget. Returns True if a card may fire now."""
@@ -505,6 +511,11 @@ def try_fire_converged_card(mint, rec, n_groups):
     info = enrich(mint)
     if not info or info["mcap"] < 10000:
         return "blocked"
+    # RUNNER-ONLY (2026-10-18): real runners with serious liquidity only.
+    ok, why = passes_runner_gate(info)
+    if not ok:
+        logger.warning("RUNNER BLOCK %s: %s", mint[:8], why)
+        return "blocked"
     gate_ok, gate_reason = check_token_gates(
         mint, info.get("symbol", ""), report)
     if not gate_ok:
@@ -604,18 +615,44 @@ def sweep_expired_convergence(seen):
         save_convergence(ledger)
 
 
+def passes_runner_gate(info):
+    """RUNNER-ONLY gate (2026-10-18 standing rule): real runners with
+    serious liquidity. Fail-closed on unknown liq. Big established buys
+    (mcap >= $500k) count as runners without needing a green candle.
+    Returns (True, "") or (False, reason)."""
+    liq = info.get("liq") or 0
+    if liq < RUNNER_MIN_LIQ:
+        return False, "runner: liq < $25k"
+    mcap = info.get("mcap") or 0
+    if mcap < RUNNER_MIN_MCAP:
+        return False, "runner: mcap < $50k"
+    if mcap >= RUNNER_BIG_MCAP:
+        return True, ""
+    if not info.get("has_mom"):
+        return False, "runner: no momentum data"
+    if not (info.get("chg_m5", 0) > 0 or info.get("chg_h1", 0) > 0):
+        return False, "runner: not rising"
+    return True, ""
+
+
 def enrich(mint):
     pairs = _http(
         "https://api.dexscreener.com/tokens/v1/solana/%s" % mint)
     if not pairs:
         return None
     p0 = pairs[0]
+    chg = p0.get("priceChange") or {}
     return {
         "mcap": float(p0.get("marketCap") or p0.get("fdv") or 0),
         "price": float(p0.get("priceUsd") or 0),
         "vol": float((p0.get("volume") or {}).get("h24") or 0),
         "liq": float((p0.get("liquidity") or {}).get("usd") or 0),
         "symbol": (p0.get("baseToken") or {}).get("symbol") or "?",
+        "chg_m5": float(chg.get("m5") or 0),
+        "chg_h1": float(chg.get("h1") or 0),
+        # RUNNER-ONLY: absent momentum fields must fail closed, not read as 0.
+        # (DexScreener tokens/v1 carries m5/h1/h6/h24 — no m15.)
+        "has_mom": chg.get("m5") is not None or chg.get("h1") is not None,
         # Toxicity veto inputs (2026-10-17 rebuild)
         "txns": p0.get("txns") or {},
         "volume": p0.get("volume") or {},

@@ -85,17 +85,17 @@ MAX_CARDS_PER_DAY_PER_CHAIN = 1  # tight: user complained about lane spam
 CHAINS = {
     "solana": {
         "network": "solana", "prefix": "solana_",
-        "min_liq": 8_000.0, "min_mcap": 30_000.0, "max_mcap": 10_000_000.0,
+        "min_liq": 25_000.0, "min_mcap": 30_000.0, "max_mcap": 10_000_000.0,
         "dexes": ("raydium",),
     },
     "base": {
         "network": "base", "prefix": "base_",
-        "min_liq": 10_000.0, "min_mcap": 50_000.0, "max_mcap": 10_000_000.0,
+        "min_liq": 25_000.0, "min_mcap": 50_000.0, "max_mcap": 10_000_000.0,
         "dexes": ("uniswap-v2-base", "sushiswap", "base-swap"),
     },
     "ethereum": {
         "network": "eth", "prefix": "eth_",
-        "min_liq": 20_000.0, "min_mcap": 100_000.0, "max_mcap": 10_000_000.0,
+        "min_liq": 25_000.0, "min_mcap": 100_000.0, "max_mcap": 10_000_000.0,
         "dexes": ("uniswap_v2", "uniswap-v2-ethereum", "sushiswap",
                   "sushiswap-ethereum"),
     },
@@ -223,12 +223,15 @@ def get_pools(chain, cfg, pages):
 
 
 def passes_prefilter(pool, cfg):
-    """Stage 1: age / liquidity / mcap / DEX. Returns (ok, why)."""
+    """Stage 1: age / liquidity / mcap / DEX. Returns (ok, why).
+    Fail-closed: unknown/missing liq or mcap (None) counts as 0 → reject."""
     if not (MIN_AGE_MIN <= pool["age_min"] <= MAX_AGE_MIN):
         return False, "age %.0fm outside 10-120m" % pool["age_min"]
-    if pool["liq"] < cfg["min_liq"]:
-        return False, "liq $%.0f < $%.0f" % (pool["liq"], cfg["min_liq"])
-    if pool["mcap"] < cfg["min_mcap"]:
+    liq = pool["liq"] or 0.0
+    if liq < cfg["min_liq"]:
+        return False, "liq $%.0f < $%.0f" % (liq, cfg["min_liq"])
+    mcap = pool["mcap"] or 0.0
+    if mcap < cfg["min_mcap"]:
         return False, "mcap dust"
     if pool["mcap"] > cfg["max_mcap"]:
         return False, "mcap above runner zone"

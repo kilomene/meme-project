@@ -94,10 +94,17 @@ def get_weights():
 MIN_SCORE = 45
 MIN_FDV = 8_000.0
 MAX_FDV = 600_000.0
-MIN_RESERVE = 4_000.0
+MIN_RESERVE = 25_000.0  # 2026-10-18 RUNNER-ONLY rule: was $4k
 MIN_BUYERS_M5 = 3
 MIN_BUY_SELL_RATIO = 0.8
 MAX_AGE_MINUTES = 15
+
+# RUNNER-ONLY standing rule (2026-10-18, user order): every lane hunts ONLY
+# real running signals — real runners with serious liquidity. Hard floor,
+# deliberately NOT learner-tunable (the nightly learner only tightens
+# weights; it cannot loosen this gate).
+RUNNER_MIN_LIQ = 25_000.0
+RUNNER_MIN_MCAP = 50_000.0
 
 
 def _http(url, timeout=10):
@@ -258,6 +265,7 @@ def _parse_pools(data, now):
         # Must be pump mint (not random SOL pairs)
         if not mint.endswith("pump"):
             continue
+        pcp = a.get("price_change_percentage") or {}
         fresh.append({
             "mint": mint,
             "name": a.get("name", "?").split(" / ")[0],
@@ -267,9 +275,12 @@ def _parse_pools(data, now):
             "reserve": float(a.get("reserve_in_usd") or 0),
             "txns_m5": (a.get("transactions") or {}).get("m5") or {},
             "txns_m15": (a.get("transactions") or {}).get("m15") or {},
-            "chg_m5": float((a.get("price_change_percentage") or {}).get("m5") or 0),
-            "chg_m15": float((a.get("price_change_percentage") or {}).get("m15") or 0),
-            "chg_h1": float((a.get("price_change_percentage") or {}).get("h1") or 0),
+            "chg_m5": float(pcp.get("m5") or 0),
+            "chg_m15": float(pcp.get("m15") or 0),
+            "chg_h1": float(pcp.get("h1") or 0),
+            # RUNNER-ONLY: momentum presence tracked separately — absent
+            # fields coerce to 0 above, but "no data" must fail closed.
+            "has_mom": pcp.get("m15") is not None or pcp.get("h1") is not None,
         })
     return fresh
 
@@ -303,6 +314,25 @@ def get_new_pools(pages=(1,)):
     return merged
 
 
+def passes_runner_gate(pool):
+    """RUNNER-ONLY gate (2026-10-18 standing rule): real runners with
+    serious liquidity. Knob-independent hard floor — the nightly learner
+    cannot loosen it. Fail-closed on unknown liq/mcap/momentum.
+    fdv is the mcap proxy (pump.fun 1B supply => fdv ~= mcap), consistent
+    with the rest of this script. Returns (True, "") or (False, reason)."""
+    liq = pool.get("reserve") or 0
+    if liq < RUNNER_MIN_LIQ:
+        return False, "runner: liq < $25k"
+    mcap = pool.get("fdv") or 0
+    if mcap < RUNNER_MIN_MCAP:
+        return False, "runner: mcap < $50k"
+    if not pool.get("has_mom"):
+        return False, "runner: no momentum data"
+    if not (pool.get("chg_m15", 0) > 0 or pool.get("chg_h1", 0) > 0):
+        return False, "runner: not rising"
+    return True, ""
+
+
 def passes_hard_filters(pool, knobs):
     """Cheap pre-filter using ONLY already-in-hand market data (no HTTP).
 
@@ -310,6 +340,10 @@ def passes_hard_filters(pool, knobs):
     actually score. Returns (True, "") or (False, reason).
     Quality filter only — safety hard-blocks are unchanged and still apply
     to every survivor via check_safety()."""
+    # RUNNER-ONLY (2026-10-18): hard gate first — dust dies cheapest here.
+    ok, why = passes_runner_gate(pool)
+    if not ok:
+        return False, why
     fdv = pool["fdv"]
     reserve = pool["reserve"]
     tx = pool["txns_m5"]
@@ -683,6 +717,8 @@ def enrich_ws_mint(mint, first_seen_ts):
         "chg_m5": float(chg.get("m5") or 0),
         "chg_m15": float(chg.get("m15") or 0),
         "chg_h1": float(chg.get("h1") or 0),
+        # RUNNER-ONLY: absent momentum fields must fail closed, not read as 0.
+        "has_mom": chg.get("m15") is not None or chg.get("h1") is not None,
         "source": "ws",
     }
 

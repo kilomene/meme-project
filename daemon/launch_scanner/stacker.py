@@ -23,7 +23,8 @@ MCAP_MIN = 6_000       # 2x zone sweet spot
 MCAP_MAX = 50_000      # allow post-grad runners
 MCAP_SWEET_MIN = 6_000
 MCAP_SWEET_MAX = 12_000
-LIQ_MIN = 5_000
+LIQ_MIN = 25_000  # RUNNER-ONLY rule 2026-10-18: serious liquidity everywhere
+                # (fail-closed: unknown/missing liquidity → 0 → blocked below)
 HOLDERS_PER_MIN_MIN = 50
 BUY_SELL_MIN = 1.2
 CURVE_MIN_PCT = 15     # bonding curve fill %

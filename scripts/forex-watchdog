@@ -126,15 +126,10 @@ if ! pgrep -f "scripts/mirror-exits" > /dev/null 2>&1; then
     after="$after + mirror-exits"
 fi
 
-# Launch radar: deployer funding/mint early warning -> degen lane.
-# Standalone daemon, not in forex-daemons. Check and restart.
-if ! pgrep -f "scripts/launch-radar" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/launch-radar \
-        > "$HOME_DIR/log/launch-radar.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead launch-radar" >> "$WLOG"
-    after="$after + launch-radar"
-fi
+# Launch radar: PAUSED 2026-10-18 per user (birth-anticipation obsolete under
+# runner-only rule; alerts were warnings, never actionable picks).
+# Daemon intentionally not supervised; script kept on disk for possible revival.
+# (removed pgrep/restart block)
 
 # Position tracker: sell-signal alerts for user manual positions (degen lane).
 # Standalone daemon, not in forex-daemons. Check and restart.

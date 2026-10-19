@@ -212,6 +212,12 @@ def main():
                     continue
                 if pool.get("reserve", 0) < min_reserve:
                     continue
+                # RUNNER-ONLY standing rule (2026-10-18, user order):
+                # early warnings are still user-facing cards — only real
+                # runners with serious liquidity. Fail-closed.
+                _rok, _rwhy = df.passes_runner_gate(pool)
+                if not _rok:
+                    continue
                 # Safety: fail-CLOSED via feed's check_safety.
                 safe, reason, _intel = df.check_safety(mint)
                 if not safe:

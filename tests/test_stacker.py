@@ -19,7 +19,7 @@ def check(name, cond):
         fails.append(name)
 
 def good_token(**kw):
-    t = {"multiple_from_launch": 2.2, "mcap": 9_000, "liquidity": 12_000,
+    t = {"multiple_from_launch": 2.2, "mcap": 9_000, "liquidity": 30_000,
          "holders_per_min": 60, "buy_sell_ratio": 1.8, "curve_pct": 22,
          "safety": "clean", "eagle_momentum": 0, "age_min": 8}
     t.update(kw)
@@ -35,6 +35,13 @@ check("dirty safety hard-gated", not r["pass"] and r["score"] == 0)
 
 r = score_stacker(good_token(liquidity=1_000))
 check("low liq hard-gated", not r["pass"])
+
+r = score_stacker(good_token(liquidity=24_999))
+check("RUNNER-ONLY rule: 24_999 liq blocked", not r["pass"])
+r = score_stacker(good_token(liquidity=25_001))
+check("RUNNER-ONLY rule: 25_001 liq passes gate", r["pass"])
+t_noliq = good_token(); del t_noliq["liquidity"]
+check("unknown liq blocked fail-closed", not score_stacker(t_noliq)["pass"])
 
 r = score_stacker(good_token(multiple_from_launch=1.2))
 check("pre-2x rejected", not r["pass"])

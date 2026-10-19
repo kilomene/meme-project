@@ -19,7 +19,8 @@ CFG = {
     # Universe
     "mcap_min": 50_000,
     "mcap_max": 10_000_000,
-    "liq_min": 15_000,
+    "liq_min": 25_000,  # RUNNER-ONLY rule 2026-10-18: serious liquidity everywhere
+                      # (fail-closed: unknown/missing liquidity → 0 → HARD BLOCK below)
     "dd_min_pct": 60.0,   # 60% off high minimum
     "dd_max_pct": 85.0,   # 85% off high maximum (research: deeper = deader)
     # Drawdown sub-zones (2026-10-15 research): escalating confirmation

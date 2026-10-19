@@ -51,12 +51,27 @@ _V2_DEXES = {
 
 # Free public RPCs. Only ~2 eth_calls per card-fire; rate limits are a
 # non-issue at that volume. curl-first (egress-proxy quirk, see safety.py).
+#
+# Base endpoints are intermittently unreachable from this network
+# (egress-level: on 2026-10-18 all 8 candidates below timed out on a
+# live probe while api.hyperliquid.xyz stayed reachable). The list is
+# deliberately wide — _v2_burned_share tries each with 1 retry and stays
+# fail-soft, so a dead endpoint only costs its timeouts. Re-probe live
+# before reordering "fastest-first".
 _RPCS = {
     "base": ("https://mainnet.base.org",
-             "https://base.publicnode.com"),
+             "https://base.publicnode.com",
+             "https://base.llamarpc.com",
+             "https://rpc.base.org",
+             "https://base.meowrpc.com",
+             "https://base-rpc.publicnode.com",
+             "https://1rpc.io/base",
+             "https://base.drpc.org"),
     "ethereum": ("https://ethereum.publicnode.com",
                  "https://rpc.ankr.com/eth"),
 }
+
+_RPC_RETRIES = 1  # one retry per endpoint before moving to the next
 
 _DEAD = "0x000000000000000000000000000000000000dEaD"
 _BURNED_PCT = 0.90  # >=90% of LP supply in the dead address = locked forever
@@ -122,14 +137,28 @@ def _eth_call(rpc: str, to_addr: str, data: str,
     return None
 
 
+def _eth_call_retry(rpc: str, to_addr: str, data: str,
+                    timeout: float) -> int | None:
+    """eth_call with one retry per endpoint. Returns the uint256 (0 is a
+    valid answer), or None when every attempt failed. Never raises."""
+    for _ in range(_RPC_RETRIES + 1):
+        try:
+            val = _eth_call(rpc, to_addr, data, timeout)
+        except Exception:
+            val = None
+        if val is not None:
+            return val
+    return None
+
+
 def _v2_burned_share(chain: str, pair: str,
                      timeout: float) -> float | None:
     """Fraction of the V2 LP supply held by the dead address. None = unknown."""
     for rpc in _RPCS.get(chain, ()):  # try each RPC, first success wins
-        total = _eth_call(rpc, pair, _TOTAL_SUPPLY, timeout)
+        total = _eth_call_retry(rpc, pair, _TOTAL_SUPPLY, timeout)
         if not total:
             continue
-        burned = _eth_call(rpc, pair, _BALANCE_OF_DEAD, timeout)
+        burned = _eth_call_retry(rpc, pair, _BALANCE_OF_DEAD, timeout)
         if burned is None:
             continue
         return burned / total
@@ -226,10 +255,10 @@ def token_supply(chain: str, mint: str, timeout: float = 10) -> str:
             if not _ADDR_RE.match(mint or ""):
                 return ""
             for rpc in _RPCS[chain]:
-                total = _eth_call(rpc, mint, _TOTAL_SUPPLY, timeout)
+                total = _eth_call_retry(rpc, mint, _TOTAL_SUPPLY, timeout)
                 if not total:
                     continue
-                dec = _eth_call(rpc, mint, _DECIMALS, timeout)
+                dec = _eth_call_retry(rpc, mint, _DECIMALS, timeout)
                 if dec is None:
                     continue
                 return _fmt_supply(total / (10 ** dec))

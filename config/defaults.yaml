@@ -464,6 +464,7 @@ memecoin:
     FSR: "J5ny2yBL2fuVYUZPtq39yR8t2qxDr9A1pehbiBnxpump"
     ALOOOONG: "C93crDKjUpgRAF9Nedwg3D1xsgnGHP394ohoQvyRpump"
     SR: "5e8GPzhqxLKFVU6gb87aJLZMoSQnbjBhQupXvCCZpump"
+    MUCRON: "3A3qjns31YZA6Ung91ZpoPD7J3p1bDFbTJ4ANFAPpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -911,6 +912,7 @@ symbols:
   - FSR
   - ALOOOONG
   - SR
+  - MUCRON
 
 timeframes:
   - H1

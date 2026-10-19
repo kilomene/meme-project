@@ -80,18 +80,27 @@ check("parse carries tx windows", got[0]["tx"]["m15"]["buyers"] == 60)
 check("parse skips quote==base", _parse_pools({"data": [raw_pool(base="base_0x" + "b" * 40, quote="base_0x" + "b" * 40)]}, now) == [])
 check("parse skips non-0x mint", _parse_pools({"data": [raw_pool(base="base_notanaddress")]}, now) == [])
 check("parse skips unknown dex", _parse_pools({"data": [raw_pool(dex="random-dex")]}, now) == [])
+check("parse accepts aerodrome-slipstream",
+      len(_parse_pools({"data": [raw_pool(dex="aerodrome-slipstream")]}, now)) == 1)
+check("parse accepts aerodrome-base",
+      len(_parse_pools({"data": [raw_pool(dex="aerodrome-base")]}, now)) == 1)
+check("parse accepts aerodrome-slipstream-3",
+      len(_parse_pools({"data": [raw_pool(dex="aerodrome-slipstream-3")]}, now)) == 1)
 
 
 # ---- 2. survival pre-filter (HIGHER bar than Solana) ----
 ok, _ = passes_prefilter(pool())
 check("good runner passes pre-filter", ok)
 check("too young rejected", not passes_prefilter(pool(age_min=5))[0])
-check("too old rejected", not passes_prefilter(pool(age_min=90))[0])
-check("liq floor is $10k (not Solana's $4k)",
-      not passes_prefilter(pool(liq=9000))[0]
-      and passes_prefilter(pool(liq=10001))[0])
+check("no max age on trending source: 30d-old surge pool passes age gate",
+      passes_prefilter(pool(age_min=43_200))[0])
+check("RUNNER-ONLY rule: liq floor is $25k",
+      not passes_prefilter(pool(liq=24_999))[0]
+      and passes_prefilter(pool(liq=25_001))[0])
 check("mcap floor $50k", not passes_prefilter(pool(mcap=40_000))[0])
-check("mcap cap $5M", not passes_prefilter(pool(mcap=6_000_000))[0])
+check("mcap cap $20M (trending runners run bigger)",
+      not passes_prefilter(pool(mcap=25_000_000))[0]
+      and passes_prefilter(pool(mcap=6_000_000))[0])
 check("1-holder mass rejected",
       not passes_prefilter(pool(tx={"m5": txw(40, 8, 30, 5),
                                     "m15": txw(120, 30, 8, 6),
@@ -188,6 +197,50 @@ sig = make_signal("base", "base-runner", MINT, symbol="RUNR", score=72.0,
                   buys=40, sells=8, evidence={"safety": "ok"})
 ok, errs = validate(sig)
 check("base runner signal validates on bus", ok and not errs)
+
+# ---- 10. trending source: merge + dedupe by pool address (no network) ----
+def canned_pool(addr, suffix, dex="uniswap-v3-base", age_min=60):
+    rp = raw_pool(base="base_0x" + suffix * 40, dex=dex, age_min=age_min)
+    rp["attributes"]["address"] = addr
+    rp["id"] = "base_" + addr
+    return rp
+
+
+_calls = []
+
+
+def fake_http(url, timeout=12):
+    _calls.append(url)
+    if "trending_pools" in url:
+        return {"data": [canned_pool("0x" + "1" * 40, "c"),
+                         canned_pool("0x" + "2" * 40, "d")]}
+    if "aerodrome-slipstream" in url:
+        # 0x11..11 repeats the trending pool -> must dedupe; 0x33..33 new
+        return {"data": [canned_pool("0x" + "1" * 40, "c",
+                                     dex="aerodrome-slipstream"),
+                         canned_pool("0x" + "3" * 40, "e",
+                                     dex="aerodrome-slipstream")]}
+    return None
+
+
+_ns["_http"] = fake_http
+merged = _ns["get_pools"]((1,))
+addrs = [p["pair"] for p in merged]
+check("merges trending + aerodrome pools", len(merged) == 3)
+check("dedupes by pool address", len(set(addrs)) == 3 == len(addrs))
+check("polls both endpoints",
+      any("trending_pools" in u for u in _calls)
+      and any("aerodrome-slipstream" in u for u in _calls))
+check("empty address falls back to pool id (no '' collapse)",
+      all(p["pair"] for p in merged))
+
+
+# ---- 11. score FDV zone widened for trending runners ----
+big = pool(mcap=8_000_000.0)
+score_b, reasons_b = score_pool(big, ["volume accelerating"])
+check("large runner (8M mcap) gets partial zone credit",
+      any("large runner" in r for r in reasons_b))
+check("strong large runner still clears the 60 bar", score_b >= 60.0)
 
 print()
 if fails:

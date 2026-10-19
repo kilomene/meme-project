@@ -86,7 +86,16 @@ def feed_cards_this_hour():
 
 
 def passes_watchlist_filters(pool, knobs):
-    """Light gates only: FDV range, liquidity, age. No buy-pressure gates."""
+    """Light gates only: FDV range, liquidity, age. No buy-pressure gates.
+
+    RUNNER-ONLY standing rule (2026-10-18, user order): the watchlist is a
+    second-chance list, not a dust backdoor — the runner gate applies here
+    too. Fail-closed on unknown liq/mcap/momentum.
+    """
+    # Runner gate first: $25k liq, $50k mcap, rising. Knob-independent.
+    ok, _why = df.passes_runner_gate(pool)
+    if not ok:
+        return False
     fdv = pool["fdv"]
     if fdv < knobs["min_fdv"] or fdv > knobs["max_fdv"]:
         return False

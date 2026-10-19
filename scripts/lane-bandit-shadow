@@ -6,8 +6,7 @@ Reads:
   - main lane:    ~/.forex-agent/data/memecoin/fills.jsonl (CLOSE records)
   - stacker:      ~/.forex-agent/stacker_ledger.json
   - degen_v2:     ~/.forex-agent/degen_v2_ledger.json
-  - steady:       ~/.forex-agent/steady_signals.jsonl (signals only for now;
-                  outcomes tracked when the steady ledger lands)
+  - steady:       ~/.forex-agent/steady_ledger.json (closed list, $1 paper)
   - nadir:        (no paper trades yet)
 
 Writes: ~/.forex-agent/launch_scanner/lane_bandit.json
@@ -103,6 +102,22 @@ def sync_degen_v2(bandit, seen):
     return n
 
 
+def sync_steady(bandit, seen):
+    d = _load_json(os.path.join(HOME, "steady_ledger.json"), {})
+    n = 0
+    closed = d.get("closed", []) if isinstance(d, dict) else []
+    for p in closed:
+        key = ("steady", p.get("mint"), p.get("entry_ts"))
+        if key in seen:
+            continue
+        seen.add(key)
+        pnl = float(p.get("pnl") or 0)
+        size = float(p.get("size_usd") or 1.0)
+        bandit.update("steady", pnl, size, ts=p.get("exit_ts"))
+        n += 1
+    return n
+
+
 def main():
     verbose = "--verbose" in sys.argv
     bandit = LaneBandit.load()
@@ -116,6 +131,7 @@ def main():
         "main": sync_main(bandit, seen),
         "stacker": sync_stacker(bandit, seen),
         "degen_v2": sync_degen_v2(bandit, seen),
+        "steady": sync_steady(bandit, seen),
     }
     total = bandit.total_closes()
 

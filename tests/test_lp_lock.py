@@ -136,6 +136,37 @@ card2 = build_card(symbol="T", score=80, mint="0x" + "c" * 40,
                    safety="clean", chain="solana", source="degen-feed")
 check("card omits Supply when empty", "Supply" not in card2)
 
+# ---- per-RPC retry (2026-10-18: Base endpoints flap) ----
+_orig_call = lp_lock._eth_call
+calls = []
+lp_lock._eth_call = lambda rpc, to, data, t: calls.append(rpc) or 42
+check("retry: first-try success, one call",
+      lp_lock._eth_call_retry("http://x", PAIR, "0x", 1) == 42
+      and len(calls) == 1)
+
+attempts = iter([None, 99])
+lp_lock._eth_call = lambda rpc, to, data, t: next(attempts)
+check("retry: fail-then-success returns value",
+      lp_lock._eth_call_retry("http://x", PAIR, "0x", 1) == 99)
+
+lp_lock._eth_call = lambda rpc, to, data, t: None
+check("retry: all attempts fail -> None",
+      lp_lock._eth_call_retry("http://x", PAIR, "0x", 1) is None)
+
+lp_lock._eth_call = lambda rpc, to, data, t: 0
+check("retry: 0 is a valid answer (not retried as failure)",
+      lp_lock._eth_call_retry("http://x", PAIR, "0x", 1) == 0)
+
+lp_lock._eth_call = lambda rpc, to, data, t: (_ for _ in ()).throw(
+    RuntimeError("boom"))
+check("retry: raising _eth_call never propagates",
+      lp_lock._eth_call_retry("http://x", PAIR, "0x", 1) is None)
+lp_lock._eth_call = _orig_call
+
+check("base RPC list widened",
+      len(lp_lock._RPCS["base"]) >= 4
+      and lp_lock._RPCS["base"][0] == "https://mainnet.base.org")
+
 print()
 if fails:
     print("FAILURES:", fails)

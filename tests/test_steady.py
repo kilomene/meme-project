@@ -28,6 +28,13 @@ check("too deep rejected", not score_steady(t3)["pass"])
 t4 = dict(t); t4["liquidity"] = 5000
 check("low liq hard block", not score_steady(t4)["pass"])
 
+t4b = dict(t); t4b["liquidity"] = 24_999
+check("RUNNER-ONLY rule: 24_999 liq blocked", not score_steady(t4b)["pass"])
+t4c = dict(t); t4c["liquidity"] = 25_001
+check("RUNNER-ONLY rule: 25_001 liq passes gate", score_steady(t4c)["pass"])
+t4d = dict(t); del t4d["liquidity"]
+check("unknown liq blocked fail-closed", not score_steady(t4d)["pass"])
+
 # --- Ledger ---
 T0 = 1_700_000_000
 L = SteadyLedger()

@@ -9,13 +9,20 @@ cheap wash — the per-chain roles from nova-design.md).
 What this is NOT:
 - No paper entries, no paper lanes, no positions on Base. The bot trades
   nothing from this feed; every buy stays manual.
-- Not a launch sniper: it hunts MIDDLES, not births — 10-60 min old
-  coins already running, with a continuation check confirming the run
-  has room left (inverted whale-exit markers). Base discovery latency of
-  60-90s is fine for that target (locked scope, 00-READ-FIRST-SCOPE.md).
+- Not a launch sniper: it hunts MIDDLES, not births — coins already
+  running with a current volume surge, with a continuation check
+  confirming the run has room left (inverted whale-exit markers).
+  Pool age is not a filter on the trending source (it ranks by surge,
+  not recency); the $20M mcap cap + buyer/volume filters keep blue
+  chips and dust out. Base discovery latency of ~120s is fine for
+  that target (locked scope, 00-READ-FIRST-SCOPE.md).
 
 Six stages (per-chain retune of the nova-design.md funnel):
-  1. DISCOVERY: GeckoTerminal base/new_pools, staggered pages (rate-safe).
+  1. DISCOVERY: GeckoTerminal base/trending_pools (pages 1-2) PLUS the
+     Aerodrome Slipstream dex pool list (pages 1-2) — new_pools proved
+     dust-dominated (73 pools, 0 passes, 2026-10-18) and missed
+     Aerodrome entirely (~half of Base DEX volume). Rate-safe:
+     4 req / 120 s poll.
   2. SURVIVAL PRE-FILTER: cheap fields only (age, liq, mcap, txns).
   3. SAFETY VETOES: GoPlus token_security + Honeypot.is sell simulation,
      via daemon/launch_scanner/safety.py. Fail-CLOSED on unknown
@@ -87,15 +94,20 @@ SEEN_FILE = os.path.join(HOME, "base_runner_seen.json")
 OUTCOME_FILE = os.path.join(HOME, "base_runner_outcomes.json")
 DAILY_FILE = os.path.join(HOME, "base_runner_daily.json")
 
-POLL_SECS = 60  # runner target (10-60m old) needs minutes, not seconds
+POLL_SECS = 120  # trending runners move in minutes, not seconds
 MAX_CARDS_PER_DAY = 1  # Phase 1: higher bar, tiny budget; Solana untouched
 
 # ---- survival pre-filter knobs (HIGHER bar than Solana's degen-feed) ----
 MIN_AGE_MIN = 10        # runners, not births
-MAX_AGE_MIN = 60
-MIN_LIQ_USD = 10_000.0  # Solana: $4k. Base wash is cheap — higher floor.
+# No max age: trending_pools ranks by *current* volume surge, not
+# recency — pool age is not a quality signal on this source. Live
+# 2026-10-18: a 12h cap killed 100% of trending pools (youngest was
+# 23h old; median ~514d). The $20M mcap cap + buyer/volume filters
+# exclude blue chips; the surge itself is the "already running" proof.
+MAX_AGE_MIN = None
+MIN_LIQ_USD = 25_000.0  # RUNNER-ONLY rule 2026-10-18: serious liquidity everywhere.
 MIN_MCAP_USD = 50_000.0  # runner zone; Solana launches at $8k-$600k
-MAX_MCAP_USD = 5_000_000.0
+MAX_MCAP_USD = 20_000_000.0  # trending runners run bigger than launches
 MIN_M15_BUYERS = 15     # escape from the 1-holder mass (distinct buyers)
 MIN_M5_BUYERS = 3
 MIN_H1_VOL_USD = 5_000.0
@@ -111,7 +123,8 @@ MIN_VOL_HOLD = 0.35       # m15 volume vs h1 run-rate: not -40% off peak
 MIN_SCORE = 60.0          # Solana: 45. Higher bar, per the user's contract.
 
 DEXES = ("uniswap-v2-base", "uniswap-v3-base", "uniswap-v4-base",
-         "aerodrome", "base-swap", "sushiswap")
+         "aerodrome", "aerodrome-base", "aerodrome-slipstream",
+         "aerodrome-slipstream-3", "base-swap", "sushiswap")
 
 
 def _http(url, timeout=12):
@@ -143,9 +156,17 @@ def _i(v):
         return 0
 
 
-def _fetch_page(page):
+def _fetch_trending(page):
     return _http("https://api.geckoterminal.com/api/v2/networks/base/"
-                 "new_pools?page=%d" % page)
+                 "trending_pools?page=%d" % page)
+
+
+def _fetch_aerodrome(page):
+    # Aerodrome Slipstream (concentrated liquidity) — verified live
+    # 2026-10-18: slug "aerodrome-slipstream" returns 20 pools/page;
+    # bare "aerodrome" returns 0.
+    return _http("https://api.geckoterminal.com/api/v2/networks/base/dexes/"
+                 "aerodrome-slipstream/pools?page=%d" % page)
 
 
 def _parse_pools(data, now):
@@ -189,7 +210,12 @@ def _parse_pools(data, now):
                 "name": (a.get("name", "?") or "?").split(" / ")[0],
                 "age_min": age_min,
                 "dex": dex_id or "?",
-                "pair": a.get("address", "") or "",
+                # Pool address = merge/dedupe key. Fall back to the
+                # top-level pool id (base_0x...) if attributes.address
+                # is ever empty, so dedupe never collapses distinct
+                # pools onto "".
+                "pair": (a.get("address", "") or ""
+                         or (p.get("id", "") or "").replace("base_", "")),
                 "mcap": mcap,
                 "fdv": _f(a.get("fdv_usd")),
                 "liq": _f(a.get("reserve_in_usd")),
@@ -207,27 +233,39 @@ def _parse_pools(data, now):
     return out
 
 
-def get_pools(pages):
+def get_pools(pages=(1, 2)):
+    """Merge trending_pools + Aerodrome dex pools, deduped by pool address.
+
+    4 requests per 120s poll (~2 req/min, far under GeckoTerminal's
+    30/min free cap). Same token on two DEXes yields two pool entries;
+    the seen-set (by mint) in main() keeps it to one evaluation.
+    """
     now = datetime.now(timezone.utc)
-    merged, seen = [], set()
-    for page in pages:
-        data = _fetch_page(page)
+    merged, seen_addr = [], set()
+    jobs = ([("trending", p) for p in pages]
+            + [("aerodrome", p) for p in pages])
+    for kind, page in jobs:
+        data = (_fetch_trending(page) if kind == "trending"
+                else _fetch_aerodrome(page))
         if not data:
             continue
         for pool in _parse_pools(data, now):
-            if pool["mint"] in seen:
+            addr = pool["pair"]
+            if addr in seen_addr:
                 continue
-            seen.add(pool["mint"])
+            seen_addr.add(addr)
             merged.append(pool)
     return merged
 
 
 def passes_prefilter(pool):
     """Survival pre-filter on cheap fields. (ok, reason)."""
-    if not (MIN_AGE_MIN <= pool["age_min"] <= MAX_AGE_MIN):
-        return False, "age outside 10-60m"
+    if pool["age_min"] < MIN_AGE_MIN:
+        return False, "too young (<10m)"
+    if MAX_AGE_MIN is not None and pool["age_min"] > MAX_AGE_MIN:
+        return False, "age above cap"
     if pool["liq"] < MIN_LIQ_USD:
-        return False, "liq < $10k"
+        return False, "liq < $25k"
     if not (MIN_MCAP_USD <= pool["mcap"] <= MAX_MCAP_USD):
         return False, "mcap out of runner zone"
     m5, m15 = pool["tx"]["m5"], pool["tx"]["m15"]
@@ -375,12 +413,15 @@ def score_pool(pool, ev_hits):
         score += 8
 
     # FDV zone (0-10): middles — big enough to be real, small enough
-    # to run.
+    # to run. Trending runners run bigger than fresh launches, so the
+    # zone stretches to $20M (partial credit past $5M).
     mcap = pool["mcap"]
-    if 150_000 <= mcap <= 1_000_000:
+    if 150_000 <= mcap <= 2_000_000:
         score += 10; reasons.append("mcap $%dk (runner zone)" % (mcap / 1000))
-    elif 50_000 <= mcap <= 2_000_000:
+    elif 50_000 <= mcap <= 5_000_000:
         score += 6
+    elif 5_000_000 < mcap <= 20_000_000:
+        score += 3; reasons.append("mcap $%.1fM (large runner)" % (mcap / 1e6))
 
     # Evidence gate reasons ride along for the card + bus.
     reasons.extend(ev_hits[:2])
@@ -530,7 +571,7 @@ def build_text(pool, score, reasons, safety_reason, lp_badge=""):
 
 
 def main():
-    logger.warning("base-runner feed started (Phase 1, signals-only)")
+    logger.warning("base-runner feed started (trending-source, signals-only)")
     seen = set(load_json(SEEN_FILE, []))
     poll_n = 0
     feed_paused_logged = False
@@ -553,19 +594,11 @@ def main():
                 continue
 
             poll_n += 1
-            # Staggered depth: page 1 every poll; page 2 every 2nd;
-            # page 3 every 4th; page 4 every 8th. ~1.9 req/min total,
-            # far under GeckoTerminal's 30/min free cap. Deeper pages
-            # catch 10-60m runners that aged off page 1.
-            if poll_n % 8 == 0:
-                pages = (1, 2, 3, 4)
-            elif poll_n % 4 == 0:
-                pages = (1, 2, 3)
-            elif poll_n % 2 == 0:
-                pages = (1, 2)
-            else:
-                pages = (1,)
-            pools = get_pools(pages)
+            # Trending runners move in minutes: trending_pools pages 1-2
+            # + Aerodrome Slipstream pages 1-2 every 120s poll.
+            # 4 requests/poll = ~2 req/min, far under GeckoTerminal's
+            # 30/min free cap.
+            pools = get_pools((1, 2))
 
             candidates = []
             for pool in pools:
