@@ -253,5 +253,48 @@ class SafetyConfigTest(unittest.TestCase):
         self.assertEqual(cfg.evm_sell_sim_timeout_s, 3.0)
 
 
+class GraduatedSolanaScoreTest(unittest.TestCase):
+    """2026-10-19: RugCheck's score_normalised is degenerate for newborn
+    memes (verified live: clean payload, score exactly 1). The Solana
+    path must therefore produce a graduated own-evidence score instead
+    of parroting RugCheck's 1 — while keeping every gating outcome
+    identical (fails block via `passed`, never via the score)."""
+
+    def _sol(self, payload, limits=None):
+        with patch.object(safety, "_get_json", return_value=payload):
+            return safety.check_token("solana", "MINT1", limits=limits)
+
+    def test_degenerate_rugcheck_1_becomes_own_evidence_100(self):
+        # Clean payload RugCheck scores 1 -> own evidence: no fails, no
+        # flags -> 100. Still passes the 1/100 floor, now with a number
+        # the feedback loop can measure.
+        r = self._sol(_rug(score_normalised=1))
+        self.assertTrue(r["passed"])
+        self.assertEqual(r["score"], 100)
+        self.assertEqual(r["rugcheck_score"], 1)
+
+    def test_flags_deduct_five_each(self):
+        r = self._sol(_rug(score_normalised=1, freezeAuthority="abc"))
+        self.assertTrue(r["passed"])
+        self.assertEqual(r["score"], 95)  # 100 - 5*1 flag
+
+    def test_fails_deduct_twenty_five_each(self):
+        r = self._sol(_rug(score_normalised=1, mintAuthority="abc"))
+        self.assertFalse(r["passed"])  # still blocked by `passed`, not score
+        self.assertEqual(r["score"], 75)  # 100 - 25*1 fail
+
+    def test_rugcheck_zero_stays_zero(self):
+        # Max-danger opinion from RugCheck must never be overridden into
+        # a passing score.
+        r = self._sol(_rug(score_normalised=0))
+        self.assertEqual(r["score"], 0)
+
+    def test_real_rugcheck_score_kept(self):
+        # When RugCheck has a real opinion (>= 2) it stands.
+        r = self._sol(_rug(score_normalised=62))
+        self.assertTrue(r["passed"])
+        self.assertEqual(r["score"], 62)
+
+
 if __name__ == "__main__":
     unittest.main()

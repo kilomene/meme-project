@@ -138,10 +138,14 @@ class QualifyTest(unittest.TestCase):
         self.assertEqual(r["symbol"], "FWOG")
         self.assertEqual(r["source"], "gecko-trending")
 
-    def test_anti_top_guard(self):
+    def test_no_gain_ceiling(self):
+        # 2026-10-19: the 24h-gain ceiling was retired per the
+        # runner-only rule — a high h24 gain with serious liquidity
+        # runner, not a top. Anti-top-buying is the 1h dump guard
+        # (see test_dumping_rejected).
         s = momentum.MomentumScanner()
-        self.assertIsNone(s.qualify(_degen(), _pool(chg_24h_pct=500.0),
-                                    now=1000.0))
+        r = s.qualify(_degen(), _pool(chg_24h_pct=500.0), now=1000.0)
+        self.assertIsNotNone(r)
 
     def test_weak_move_rejected(self):
         s = momentum.MomentumScanner()

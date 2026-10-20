@@ -7,5 +7,10 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
-exec /home/hatch/workspace/Forex-agent/.venv/bin/python \
+# The sections below run weekly_review.py as a script, which puts
+# daemon/launch_scanner (not the repo root) on sys.path. Put the repo
+# root on PYTHONPATH so `from storage.store ...` and
+# `from daemon.launch_scanner ...` resolve the same way they do when
+# imported as a package (fixes the 5 "read failed" sections).
+PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" exec /home/hatch/workspace/Forex-agent/.venv/bin/python \
     daemon/launch_scanner/weekly_review.py "$@"

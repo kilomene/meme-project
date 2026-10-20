@@ -224,9 +224,33 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
     elif len(creator_tokens) > 10:
         flags.append("deployer has %d tokens" % len(creator_tokens))
 
-    score = int(data.get("score_normalised") or 0)
+    # Graduated own-evidence score (2026-10-19): RugCheck's
+    # score_normalised is degenerate for newborn memes — virtually every
+    # launch scores exactly 1, so the number carries no signal (verified
+    # live: 81 of the recent paper closes journaled safety=1/100 with a
+    # clean RugCheck payload — no risks, not rugged). Compute a real
+    # 0-100 score from the bot's own evidence, same convention as the
+    # EVM path (100 - 25*fails - 5*flags), but never override a real
+    # RugCheck opinion and never let a RugCheck 0 slip through:
+    #   rc == 0  -> score 0 (max danger; fails the 1/100 floor, as before)
+    #   rc == 1  -> own-evidence score (RugCheck has no opinion here)
+    #   rc >= 2  -> keep RugCheck's score
+    # Gating outcomes are unchanged: hard fails still block via `passed`
+    # (never via the score), and the floor sees the same pass/block
+    # verdicts as before. Only the displayed/journaled number gains
+    # variance, so the feedback loop can finally measure it.
+    rc_score = int(data.get("score_normalised") or 0)
+    own = 100 - 25 * len(fails) - 5 * len(flags)
+    own = max(0, min(100, own))
+    if rc_score == 0:
+        score = 0
+    elif rc_score <= 1:
+        score = own
+    else:
+        score = rc_score
     return {"passed": not fails, "score": score, "flags": flags,
-            "fails": fails, "unknown": False}
+            "fails": fails, "unknown": False,
+            "rugcheck_score": rc_score}
 
 
 def _apply_sell_simulation(chain_id: str, mint: str,

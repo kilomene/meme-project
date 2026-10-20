@@ -268,6 +268,19 @@ check("exits: zero price skips (no force-close)",
       closes == [] and "MINTL" in M.open_positions())
 _unpatch(ps)
 
+# unknown price BUT past the 24h backstop: dead/delisted -> write off at 0
+ps = _open_at(0.01)
+pos = M.open_positions()["MINTL"]
+pos["entry_ts"] = time.time() - 25 * 3600
+with open(M.LEDGER_PATH, "w") as f:
+    json.dump({"positions": {"MINTL": pos}, "closes": []}, f)
+closes = M.poll_exits(price_fn=_prices([0.0]))
+check("exits: unquotable + past 24h closes as full loss",
+      closes != [] and closes[0]["closed_reason"] == "time_stop_24h_unquotable"
+      and "MINTL" not in M.open_positions()
+      and closes[0]["pnl_usd"] < -0.9)
+_unpatch(ps)
+
 # ledger stats
 ps = _patch_all(price=0.01)
 M.mirror_card(chain="solana", source="t", mint="S1", symbol="A",

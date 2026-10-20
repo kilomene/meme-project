@@ -121,7 +121,7 @@ fi
 if ! pgrep -f "scripts/mirror-exits" > /dev/null 2>&1; then
     cd "$AGENT_ROOT" || exit 2
     FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/mirror-exits \
-        > "$HOME_DIR/log/mirror-exits.log" 2>&1 &
+        >> "$HOME_DIR/log/mirror-exits.log" 2>&1 &  # append: restart must not wipe crash evidence (2026-10-19)
     echo "$(ts) watchdog: restarted dead mirror-exits" >> "$WLOG"
     after="$after + mirror-exits"
 fi

@@ -499,7 +499,20 @@ def _poll_exits(price_fn):
             try:
                 px = quotes.get(mint, 0)
                 if px <= 0:
-                    continue  # unknown price: skip cycle, never force-close
+                    # Unknown price: a transient feed blip skips this cycle,
+                    # never force-close on missing data. But if the position
+                    # is ALSO past the 24h backstop, the token is almost
+                    # certainly dead/delisted (no DexScreener pair after
+                    # 24h+ is a rug, not a blip) — finalize it at 0 so the
+                    # ledger judges a full loss instead of holding it open
+                    # forever. (Fixed 2026-10-19: 12 positions sat open 42h+
+                    # because the skip made the time stop unreachable.)
+                    if now - pos["entry_ts"] > TIME_STOP_H * 3600:
+                        _close_remaining(pos, 0.0,
+                                         "time_stop_24h_unquotable")
+                        closes.append(_finalize(
+                            d, mint, pos, "time_stop_24h_unquotable"))
+                    continue
                 entry = pos["entry_price"]
                 mult = px / entry if entry > 0 else 0
 

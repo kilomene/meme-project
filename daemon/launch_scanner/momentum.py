@@ -87,11 +87,14 @@ class MomentumScanner:
         vol24 = _f(pool.get("vol_24h_usd"))
         liq = _f(pool.get("liq_usd"))
         min24 = self._cfg(degen, "momentum_min_gain_24h", 20.0)
-        max24 = self._cfg(degen, "momentum_max_gain_24h", 300.0)
         if chg24 < min24:
             return None
-        if chg24 > max24:
-            return None  # anti-top-buying: already mooned, skip
+        # No 24h-gain ceiling (2026-10-19): the runner-only rule hunts
+        # real runners with serious liquidity with no upper bound on
+        # the run — the old 300% cap was my invention, not the user's
+        # rule, and it blocked genuine runners (e.g. $91k-$325k-liq
+        # coins at +500-2900% h24). Anti-top-buying is handled by the
+        # 1h dump guard below plus the positive-momentum requirement.
         max_dd = self._cfg(degen, "momentum_max_drawdown_1h", 15.0)
         if chg1 < -abs(max_dd):
             return None  # run already dumping

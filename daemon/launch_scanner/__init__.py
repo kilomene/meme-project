@@ -3396,6 +3396,11 @@ class LaunchScanner(Daemon):
                     pos.get("entry_ts") or now)) / 60.0), 1),
                 "sentiment": pos.get("sentiment"),
                 "sentiment_verdict": pos.get("sentiment_verdict"),
+                # Entry-time feature snapshot (journaled going forward
+                # 2026-10-19): the #6 feedback loop's raw material for
+                # grading which entry features predicted runners. None
+                # on pre-2026-10-19 closes.
+                "entry_features": pos.get("entry_features"),
                 "snapshots": snaps,
                 "verdict": "confirm",
             }
@@ -4162,13 +4167,64 @@ class LaunchScanner(Daemon):
             })
 
     @staticmethod
+    def _entry_features(card: Dict[str, Any]) -> Dict[str, Any]:
+        """Snapshot entry-time market/score features into a compact dict.
+
+        Feeds the #6 feedback loop: every paper close is journaled with
+        these features so the next review can grade which entry
+        features actually predicted runners. Fail-soft by design —
+        missing keys become None, never an exception, never a blocked
+        entry.
+        """
+        def _f(v):
+            try:
+                f = float(v)
+                return f if f == f else None  # NaN -> None
+            except (TypeError, ValueError):
+                return None
+
+        def _i(v):
+            try:
+                return int(v)
+            except (TypeError, ValueError):
+                return None
+
+        ev = card.get("evidence") or {}
+        if not isinstance(ev, dict):
+            ev = {}
+        buys = _i(ev.get("buys_m5"))
+        sells = _i(ev.get("sells_m5"))
+        buy_share = None
+        if buys is not None and sells is not None and (buys + sells) > 0:
+            buy_share = round(buys / (buys + sells), 3)
+        return {
+            "mcap_usd": _f(card.get("usd_market_cap")),
+            "liq_usd": _f(ev.get("liquidity")),
+            "vol_m5_usd": _f(ev.get("vol_m5")),
+            "gain_mult": _f(ev.get("gain_mult")),
+            "rising_polls": _i(ev.get("rising_polls")),
+            "buys_m5": buys,
+            "sells_m5": sells,
+            "buy_share_m5": buy_share,
+            "age_min": _f(card.get("age_minutes")),
+            "tier": card.get("tier"),
+            "source": card.get("source") or "",
+            "chain": card.get("chain") or "",
+            "safety_score": _f(card.get("safety_score")),
+            "smart_buys": _i(card.get("smart_buys")),
+            "winner_score": _f(card.get("winner_score")),
+        }
+
+    @staticmethod
     def _leg_pos_dict(ticket: int, symbol: str, mint: str, wave: int,
                       tag: str, entry_price: float, tier: str, sl: float,
                       tp: Optional[float], volume_sol: float,
                       max_hold_hours: float, leg: Optional[str],
                       card: Dict[str, Any], intel: Dict[str, Any],
                       saf: Dict[str, Any],
-                      deployer: Optional[str]) -> Dict[str, Any]:
+                      deployer: Optional[str],
+                      entry_features: Optional[Dict[str, Any]] = None,
+                      ) -> Dict[str, Any]:
         """One leg's position record. ``leg`` is "A"/"B" for two-tier
         entries, None for legacy single-leg positions. Leg B carries
         ``tp=None`` (no fixed take-profit) and the longer max hold."""
@@ -4208,6 +4264,9 @@ class LaunchScanner(Daemon):
             "safety_score": saf.get("score"),
             "safety_fails": saf.get("fails") or [],
             "deployer": deployer,
+            # Entry-time feature snapshot — journaled to the backtest
+            # dataset on close; the #6 feedback loop's raw material.
+            "entry_features": entry_features,
         }
 
     def _paper_enter(self, config, adapter, state: Dict[str, Any],
@@ -4397,7 +4456,8 @@ class LaunchScanner(Daemon):
             _pos_deployer = None
         _leg_kw = dict(symbol=symbol, mint=mint, wave=w, tag=tag,
                        tier=card.get("tier") or "?", sl=sl, card=card,
-                       intel=intel, saf=saf, deployer=_pos_deployer)
+                       intel=intel, saf=saf, deployer=_pos_deployer,
+                       entry_features=self._entry_features(card))
         state["degen_positions"][pos_key] = self._leg_pos_dict(
             ticket=result.ticket, entry_price=float(result.price),
             tp=tp, volume_sol=leg_vol,

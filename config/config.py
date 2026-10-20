@@ -510,7 +510,7 @@ class DegenConfig:
     momentum_scan_seconds: int = field(default_factory=lambda: _int("DEGEN_MOMENTUM_SCAN_SECONDS", _y("degen", "momentum_scan_seconds", default=300)))
     momentum_networks: List[str] = field(default_factory=lambda: _list("DEGEN_MOMENTUM_NETWORKS", _y("degen", "momentum_networks", default=["solana", "base", "eth"])))
     momentum_min_gain_24h: float = field(default_factory=lambda: _float("DEGEN_MOMENTUM_MIN_GAIN_24H", _y("degen", "momentum_min_gain_24h", default=20.0)))
-    momentum_max_gain_24h: float = field(default_factory=lambda: _float("DEGEN_MOMENTUM_MAX_GAIN_24H", _y("degen", "momentum_max_gain_24h", default=300.0)))
+    # momentum_max_gain_24h retired 2026-10-19: no 24h-gain ceiling per the runner-only rule.
     momentum_max_drawdown_1h: float = field(default_factory=lambda: _float("DEGEN_MOMENTUM_MAX_DRAWDOWN_1H", _y("degen", "momentum_max_drawdown_1h", default=15.0)))
     momentum_min_vol_24h_usd: float = field(default_factory=lambda: _float("DEGEN_MOMENTUM_MIN_VOL_24H_USD", _y("degen", "momentum_min_vol_24h_usd", default=100000.0)))
     momentum_min_liq_usd: float = field(default_factory=lambda: _float("DEGEN_MOMENTUM_MIN_LIQ_USD", _y("degen", "momentum_min_liq_usd", default=50000.0)))
