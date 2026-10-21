@@ -98,6 +98,93 @@ def resolve_pool(chain, mint):
     return None, None, None, "evm lookup failed (%s)" % last_err
 
 
+def dexscreener_fallback(chain, mint):
+    """Gecko-shaped pool record built from DexScreener.
+
+    Gecko's /tokens/{id}/pools route 404s on tokens it has not indexed
+    yet — exactly the fresh runners this autopsy gets handed (DACITY,
+    2026-10-20: the autopsy FATAL'd instead of reporting). Fall back to
+    DexScreener's best-liquidity pair and synthesize the Gecko shape
+    the lane funnels consume. Returns (net, token_id, data, err).
+    """
+    # Endpoint choice matters on this VM: /latest/dex/tokens/ drops
+    # through the egress proxy (RemoteDisconnected), while the v1
+    # per-chain route answers. EVM keeps /latest/ with retries.
+    pairs = None
+    last_err = None
+    if chain == "solana":
+        data = http_get("https://api.dexscreener.com/tokens/v1/"
+                        "solana/%s" % mint)
+        if isinstance(data, list):
+            pairs = data
+        elif isinstance(data, dict) and not data.get("_error"):
+            pairs = data.get("pairs") or []
+        else:
+            last_err = (data or {}).get("_error", "bad response")
+    if pairs is None:
+        url = "https://api.dexscreener.com/latest/dex/tokens/%s" % mint
+        for _try in range(3):
+            data = http_get(url)
+            if isinstance(data, dict) and not data.get("_error"):
+                pairs = data.get("pairs") or []
+                break
+            last_err = (data or {}).get("_error", "bad response")
+    if pairs is None:
+        return None, None, None, "dexscreener: %s" % last_err
+    best = None
+    best_liq = -1.0
+    for p in pairs:
+        if not isinstance(p, dict):
+            continue
+        cid = p.get("chainId") or ""
+        if chain == "solana" and cid != "solana":
+            continue
+        if chain == "evm" and cid not in ("base", "ethereum"):
+            continue
+        try:
+            liq = float(((p.get("liquidity") or {}).get("usd")) or 0)
+        except (TypeError, ValueError):
+            liq = 0.0
+        if liq > best_liq:
+            best, best_liq = p, liq
+    if best is None:
+        return None, None, None, "dexscreener: no pairs for this mint"
+    cid = best.get("chainId") or "solana"
+    net = {"solana": "solana", "base": "base", "ethereum": "eth"}[cid]
+    pc = best.get("priceChange") or {}
+    created_ms = best.get("pairCreatedAt") or 0
+    created_iso = ""
+    if created_ms:
+        created_iso = datetime.fromtimestamp(
+            created_ms / 1000, timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%S.000Z")
+    base = best.get("baseToken") or {}
+    quote = best.get("quoteToken") or {}
+    raw = {
+        "attributes": {
+            "name": "%s / %s" % (base.get("symbol") or "?",
+                                 quote.get("symbol") or "?"),
+            "address": best.get("pairAddress") or "",
+            "base_token_price_usd": best.get("priceUsd"),
+            "reserve_in_usd": ((best.get("liquidity") or {}).get("usd"))
+                              or 0,
+            "market_cap_usd": best.get("marketCap") or 0,
+            "fdv_usd": best.get("fdv") or 0,
+            "price_change_percentage": {
+                "m5": pc.get("m5"), "m15": None, "h1": pc.get("h1"),
+                "h6": pc.get("h6"), "h24": pc.get("h24")},
+            "transactions": best.get("txns") or {},
+            "volume_usd": best.get("volume") or {},
+            "pool_created_at": created_iso,
+        },
+        "relationships": {
+            "base_token": {"data": {"id": "%s_%s" % (cid, mint)}},
+            "dex": {"data": {"id": best.get("dexId") or "?"}},
+        },
+    }
+    return net, "%s_%s" % (cid, mint), {"data": [raw]}, None
+
+
 def raw_pool_for_mint(data, chain, mint):
     """Find the raw JSON:API pool entry for this mint (best reserve)."""
     best, best_r = None, -1
@@ -396,17 +483,43 @@ SEEN_FILES = {
 
 def seen_history(chain_key, mint):
     hits = []
+    low = mint.lower()
     for fn in SEEN_FILES.get(chain_key, []):
         path = os.path.join(HOME, fn)
         try:
             items = json.load(open(path))
         except Exception:
             continue
-        if not isinstance(items, list):
+        if isinstance(items, list):
+            if any((str(x).lower() == low) for x in items):
+                hits.append(fn)
+        elif isinstance(items, dict):
+            if any(str(k).lower() == low for k in items):
+                hits.append(fn)
+    # Dict-shaped sighting ledgers + the judge's replay dataset: this
+    # is where a "bot saw it but never carded it" coin actually shows
+    # up — the list-only check used to report NO for coins the bot had
+    # in fact evaluated (DACITY was in all three, 2026-10-20).
+    for fn in ("launch_scanner/smart_convergence.json",
+               "stacker_track.json", "spark_seen.json"):
+        path = os.path.join(HOME, fn)
+        try:
+            items = json.load(open(path))
+        except Exception:
             continue
-        low = mint.lower()
-        if any((str(x).lower() == low) for x in items):
+        if isinstance(items, dict) and any(
+                str(k).lower() == low for k in items):
             hits.append(fn)
+    try:
+        with open(os.path.join(
+                HOME, "launch_scanner/backtest_dataset.jsonl")) as f:
+            for line in f:
+                if low in line.lower():
+                    hits.append("launch_scanner/backtest_dataset.jsonl"
+                                " (judge)")
+                    break
+    except Exception:
+        pass
     return hits
 
 
@@ -516,8 +629,14 @@ def main():
 
     net, token_id, data, err = resolve_pool(chain, mint)
     if err:
-        print("\nFATAL: %s" % err)
-        return 1
+        # Fail-soft (2026-10-20): a Gecko indexing gap must not kill
+        # the autopsy — fall back to DexScreener-shaped pool data.
+        net, token_id, data, derr = dexscreener_fallback(chain, mint)
+        if derr:
+            print("\nFATAL: %s | fallback: %s" % (err, derr))
+            return 1
+        print("gecko lookup failed (%s)" % err)
+        print("continuing with DexScreener fallback data")
     print("gecko network: %s" % net)
     raw = raw_pool_for_mint(data, chain, mint)
     if raw is None:
@@ -557,7 +676,8 @@ def main():
         print("\n== smart-watcher (Solana wallet-triggered lane) ==")
         print("  [info] trigger-based: fires ONLY when a tracked smart wallet")
         print("         buys the mint; convergence = 2 independent wallets")
-        print("         within 30 min. No historical replay possible here —")
+        print("         within 5 min; a blocked first attempt retries for")
+        print("         30 min (2026-10-20). No historical replay possible —")
         print("         seen-history below shows whether it ever evaluated it.")
     elif net == "base":
         pool, stages = _evm_lane("base-runner-feed", data, mint)

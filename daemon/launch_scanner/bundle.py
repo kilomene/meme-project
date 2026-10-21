@@ -150,6 +150,7 @@ def analyze(mint: str, max_cluster_pct: float = 30.0,
     deep scan must never stall the scanner cycle.
     """
     out = {"passed": True, "cluster_pct": 0.0, "clusters": [],
+           "cluster_wallets": [],
            "flags": [], "fails": [], "unknown": False}
     deadline = time.time() + max(budget_s, 5.0)
 
@@ -205,14 +206,23 @@ def analyze(mint: str, max_cluster_pct: float = 30.0,
     denom = total_supply if total_supply > 0 else top_sum
     clustered_amt = 0.0
     clusters = []
+    cluster_wallets: List[Dict[str, Any]] = []
     for funder, members in by_funder.items():
         if len(members) >= 2:
             amt = sum(a for _, a in members)
             clustered_amt += amt
             clusters.append({"funder": funder,
                              "wallets": len(members),
+                             "members": [w for w, _a in members],
                              "pct_of_supply": round(100 * amt / denom, 2)
                              if denom else 0.0})
+            for w, a in members:
+                cluster_wallets.append({
+                    "wallet": w, "amount": a,
+                    "pct_of_supply": round(100 * a / denom, 2)
+                    if denom else 0.0})
+    cluster_wallets.sort(key=lambda e: e["amount"], reverse=True)
+    out["cluster_wallets"] = cluster_wallets
     pct = round(100 * clustered_amt / denom, 2) if denom else 0.0
     out["cluster_pct"] = pct
     out["total_supply"] = total_supply
@@ -225,3 +235,139 @@ def analyze(mint: str, max_cluster_pct: float = 30.0,
     elif pct > max_cluster_pct / 2:
         out["flags"].append("possible bundle: %.1f%% clustered" % pct)
     return out
+
+
+# ------------------------------------------------------- cluster behavior
+# Distribution-behavior check (user-approved change, 2026-10-20): a
+# funding cluster's mere EXISTENCE is not a veto signal — in the
+# largest launch dataset, bundled tokens were ~2x MORE likely to
+# become large tokens. The signal is whether the cluster is DUMPING.
+# cluster_distribution() samples the largest cluster wallets' recent
+# activity for this token and reports net-selling vs holding.
+# Fail-open doctrine: any data gap yields "unknown", never a
+# veto-grade verdict — vetoes fire only on positive evidence.
+
+_BEHAVIOR_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_BEHAVIOR_TTL_S = 120.0
+_BEHAVIOR_MAX_WALLETS = 5
+_BEHAVIOR_MAX_TXS = 25
+_BEHAVIOR_BUDGET_S = 30.0
+
+
+def _behavior_rpc(method: str, params: List[Any]) -> Any:
+    """RPC for the behavior walk: Helius endpoint chain (discovery key
+    -> main key -> public endpoint) via instant_safety's helper, which
+    reads the same key files; falls back to this module's public-RPC
+    _rpc when that import is unavailable. Never raises."""
+    try:
+        from . import instant_safety
+        return instant_safety._rpc(method, params, 10.0)
+    except Exception:
+        return _rpc(method, params)
+
+
+def _wallet_token_flow(wallet: str, mint: str,
+                       deadline: float) -> Optional[Tuple[float, float]]:
+    """(inflow, outflow) in raw token units for one wallet across its
+    last ~25 token-related transactions, from pre/post token-balance
+    deltas in parsed txs (exact direction — no DEX-program guessing).
+    None when the wallet shows no activity in this token (or the data
+    could not be fetched)."""
+    sigs = _behavior_rpc("getSignaturesForAddress",
+                         [wallet, {"limit": _BEHAVIOR_MAX_TXS}]) or []
+    if not sigs:
+        return None
+    inflow = 0.0
+    outflow = 0.0
+    related = 0
+    for entry in sigs:
+        if time.time() > deadline:
+            break
+        sig = (entry or {}).get("signature")
+        if not sig:
+            continue
+        tx = _behavior_rpc(
+            "getTransaction",
+            [sig, {"encoding": "jsonParsed",
+                   "maxSupportedTransactionVersion": 0}])
+        if not tx:
+            continue
+        meta = tx.get("meta") or {}
+        if meta.get("err"):
+            continue
+        pre: Dict[Any, float] = {}
+        for b in meta.get("preTokenBalances") or []:
+            if b.get("mint") == mint and b.get("owner") == wallet:
+                pre[b.get("accountIndex")] = _f(
+                    (b.get("uiTokenAmount") or {}).get("amount"))
+        post_seen = False
+        delta = 0.0
+        for b in meta.get("postTokenBalances") or []:
+            if b.get("mint") == mint and b.get("owner") == wallet:
+                post_seen = True
+                delta += _f((b.get("uiTokenAmount") or {}).get("amount")) \
+                    - pre.get(b.get("accountIndex"), 0.0)
+        if not post_seen and not pre:
+            continue  # tx never touched this token for this wallet
+        related += 1
+        if not post_seen:
+            outflow += sum(pre.values())  # balance gone: closed/sold out
+        elif delta > 0:
+            inflow += delta
+        elif delta < 0:
+            outflow += -delta
+    if related == 0:
+        return None
+    return inflow, outflow
+
+
+def cluster_distribution(mint: str,
+                         wallets: List[str]) -> Dict[str, Any]:
+    """Is this mint's funding cluster distributing (net selling)?
+
+    Samples up to 5 of the largest cluster wallets (callers pass them
+    largest-first, e.g. analyze()'s ``cluster_wallets``). A wallet is
+    DISTRIBUTING when token outflows exceed inflows across its last
+    ~25 token-related transactions; the cluster is distributing when
+    >= half of the sampled wallets WITH any token activity are
+    distributing. Returns {"verdict": "distributing"|"holding"|
+    "unknown", "sampled", "distributing"} — "unknown" (RPC down, no
+    activity) must fail open to a flag, never a veto. Cached 120s per
+    mint. Never raises.
+    """
+    unknown = {"verdict": "unknown", "sampled": 0, "distributing": 0}
+    if not mint or not wallets:
+        return dict(unknown)
+    now = time.time()
+    hit = _BEHAVIOR_CACHE.get(mint)
+    if hit and now - hit[0] < _BEHAVIOR_TTL_S:
+        return hit[1]
+    verdict = dict(unknown)
+    try:
+        deadline = now + _BEHAVIOR_BUDGET_S
+        sampled = 0
+        distributing = 0
+        sample = [str(w) for w in wallets
+                  if w][:_BEHAVIOR_MAX_WALLETS]
+        for wallet in sample:
+            if time.time() > deadline:
+                break
+            flow = _wallet_token_flow(wallet, mint, deadline)
+            if flow is None:
+                continue
+            sampled += 1
+            if flow[1] > flow[0]:
+                distributing += 1
+        if sampled > 0:
+            verdict = {
+                "verdict": "distributing"
+                           if distributing * 2 >= sampled else "holding",
+                "sampled": sampled,
+                "distributing": distributing,
+            }
+    except Exception as exc:
+        logger.warning("cluster_distribution %s failed: %s",
+                       mint[:8], exc)
+        verdict = dict(unknown)
+    _BEHAVIOR_CACHE[mint] = (now, verdict)
+    return verdict

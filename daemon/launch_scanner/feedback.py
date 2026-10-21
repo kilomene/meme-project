@@ -140,7 +140,7 @@ KNOB_DEFAULTS: Dict[str, float] = {
     "second_wave_pullback_pct": 40.0,
     "second_wave_releg_gain_pct": 50.0,
     "second_wave_reentry_window_min": 45.0,
-    "sniper_weight_smart": 35.0,
+    "sniper_weight_smart": 0.0,  # watchlist-only since 2026-10-20 (sync with defaults.yaml)
     "sniper_weight_fp": 30.0,
     "sniper_weight_velocity": 20.0,
     "sniper_weight_pressure": 10.0,

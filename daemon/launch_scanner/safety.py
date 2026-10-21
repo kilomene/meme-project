@@ -4,10 +4,16 @@ Solana  -> RugCheck report API (free, no key):
             https://api.rugcheck.xyz/v1/tokens/{mint}/report
           mint/freeze authority, top-holder concentration, insider
           graphs, LP lock state, scored risk list.
-          HARD GATES on the insider fields most bots ignore:
-          ``insiderNetworks`` (funding-graph bundle clusters — combined
-          share of supply), ``graphInsidersDetected`` (insider wallet
-          count), ``creatorTokens`` (serial-deployer history).
+          Insider fields (``insiderNetworks`` funding-graph clusters,
+          ``graphInsidersDetected`` wallet count): cluster EXISTENCE is
+          a flag, not a gate — bundled launches were ~2x MORE likely
+          to become large tokens in the largest launch dataset
+          (user-approved change 2026-10-20). Only an EXTREME combined
+          cluster share (> ``insider_cluster_hard_pct``, default 50%)
+          hard-fails here; whether a mid-size cluster is accumulating
+          or dumping is distribution behavior, judged by veto.py's
+          bundle check, not by this screen. ``creatorTokens``
+          (serial-deployer history) remains a hard gate.
 Base/ETH -> GoPlus token_security (free, no key):
             https://api.gopluslabs.io/api/v1/token_security/{chain_id}
           honeypot flag, buy/sell tax, mintable, blacklist, PLUS a real
@@ -152,8 +158,36 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
         graph_insiders_max = int(graph_insiders_max)
     except (TypeError, ValueError):
         graph_insiders_max = 5
+    # Extreme-share hard limit (2026-10-20): cluster existence at or
+    # below insider_cluster_max_pct is flag-only; only a combined
+    # share above this hard line still fails on size alone.
+    insider_cluster_hard_pct = limits.get("insider_cluster_hard_pct",
+                                          50.0)
+    try:
+        insider_cluster_hard_pct = float(insider_cluster_hard_pct)
+    except (TypeError, ValueError):
+        insider_cluster_hard_pct = 50.0
     data = _get_json(_RUGCHECK_URL.format(mint=mint), timeout)
     if not data:
+        # Instant on-chain fallback (2026-10-20): RugCheck has not
+        # indexed this token yet (or is unreachable) — the window in
+        # which runners live and die used to be a forced "unknown".
+        # Compute the rug vectors from chain instead (mint/freeze
+        # authority, user-holder concentration). A definitive instant
+        # verdict is a KNOWN report; only when the chain data itself
+        # cannot be fetched does the coin stay unknown (fail-closed
+        # at the gates, exactly as before).
+        rep = None
+        try:
+            try:
+                from . import instant_safety
+            except ImportError:
+                import instant_safety  # top-level import context
+            rep = instant_safety.check(mint, timeout=timeout)
+        except Exception:
+            rep = None
+        if rep and not rep.get("unknown"):
+            return rep
         return {"passed": True, "score": 0, "flags": [],
                 "fails": [], "unknown": True}
     if data.get("rugged"):
@@ -188,16 +222,20 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
         elif top5 > 70:
             flags.append("top 5 holders own %.0f%%" % top5)
 
-    # Insider / bundle clustering — the #1 hole in a score-only screen.
-    # Bundled launches split supply across fresh wallets so top-holder
-    # concentration looks clean; RugCheck's insiderNetworks lists the
-    # funding-graph clusters. Gate HARD on their combined share of
-    # supply, and on the insider-wallet count.
+    # Insider / bundle clustering (2026-10-20 doctrine change):
+    # existence is NOT a fail. In the largest launch dataset, bundled
+    # tokens were ~2x MORE likely to become large tokens — the signal
+    # is whether the cluster is buying/holding or dumping, and that
+    # distribution behavior is veto.py's bundle check, not this
+    # screen. Here: any detected cluster flags; only an EXTREME
+    # combined share (> insider_cluster_hard_pct, default 50%) still
+    # hard-fails on size alone. The insider-wallet COUNT never fails
+    # on its own at any value.
     networks = data.get("insiderNetworks") or []
     cluster_pct = _insider_cluster_pct(networks)
-    if networks and cluster_pct > insider_cluster_max_pct:
-        fails.append("insider cluster holds %.0f%% (limit %.0f%%)" %
-                     (cluster_pct, insider_cluster_max_pct))
+    if networks and cluster_pct > insider_cluster_hard_pct:
+        fails.append("insider cluster holds %.0f%% (hard limit %.0f%%)" %
+                     (cluster_pct, insider_cluster_hard_pct))
     elif networks:
         if cluster_pct > 0.0:
             flags.append("insider network holds %.0f%%" % cluster_pct)
@@ -210,10 +248,7 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
         graph_insiders = int(data.get("graphInsidersDetected") or 0)
     except (TypeError, ValueError):
         graph_insiders = 0
-    if graph_insiders > graph_insiders_max:
-        fails.append("graph insiders detected: %d (limit %d)" %
-                     (graph_insiders, graph_insiders_max))
-    elif graph_insiders > 0 and not networks:
+    if graph_insiders > 0 and not networks:
         flags.append("insider network detected")
 
     # Serial deployer check — creators behind many tokens are often
@@ -349,8 +384,9 @@ def check_token(chain: str, mint: str, timeout: float = _TIMEOUT,
 
     ``timeout`` bounds the HTTP wait — the instant-alert flash check
     passes a short timeout so a slow API can't stall detection.
-    ``limits`` tunes the hard gates (insider cluster share, graph
-    insider count, EVM sell simulation) — see ``daemon`` config.
+    ``limits`` tunes the gates (insider cluster flag share, insider
+    cluster hard-fail share, EVM sell simulation) — see ``daemon``
+    config.
     """
     chain = (chain or "").lower()
     if not mint:

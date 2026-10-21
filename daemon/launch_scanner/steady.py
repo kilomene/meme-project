@@ -173,7 +173,7 @@ class SteadyLedger:
         # the Steady lane too. No score can override a veto.
         try:
             from . import veto as veto_mod
-            v = veto_mod.veto_check(mint, "solana", symbol)
+            v = veto_mod.veto_check(mint, "solana", symbol, lane="steady")
             if not v["passed"]:
                 return None
         except Exception:

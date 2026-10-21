@@ -77,18 +77,70 @@ check("prefilter rejects mega mcap",
       not passes_prefilter(pool(mcap=50_000_000), cfg)[0])
 
 # ---- stage 2: LP-lock gate, Solana (RugCheck, monkeypatched) ----
+# Fixtures use the real RugCheck shape: the candidate pool's own market is
+# matched by pubkey == pool address (verified live 2026-10-20).
+RAY_PAIR = "RayPoolAddr1111111111111111111111111111"
 _ns["_rugcheck_report"] = lambda mint: {"markets": [
-    {"lp": {"lpLockedPct": 96.0}}]}
-ok, badge, why = check_lp_locked(pool(chain="solana"))
+    {"marketType": "raydium", "pubkey": RAY_PAIR,
+     "lp": {"lpLockedPct": 96.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="raydium",
+                                      pair=RAY_PAIR))
 check("solana 96% locked -> pass + badge",
       ok and badge.startswith("🔒"))
 _ns["_rugcheck_report"] = lambda mint: {"markets": [
-    {"lp": {"lpLockedPct": 40.0}}]}
-ok, badge, why = check_lp_locked(pool(chain="solana"))
+    {"marketType": "raydium", "pubkey": RAY_PAIR,
+     "lp": {"lpLockedPct": 40.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="raydium",
+                                      pair=RAY_PAIR))
 check("solana 40% locked -> fail", not ok and not badge)
 _ns["_rugcheck_report"] = lambda mint: None
-ok, badge, why = check_lp_locked(pool(chain="solana"))
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="raydium",
+                                      pair=RAY_PAIR))
 check("solana RugCheck down -> fail-CLOSED", not ok)
+
+# ---- stage 2b: PumpSwap candidates — lock on the candidate's OWN market ----
+PUMP_PAIR = "PumpPoolAddr11111111111111111111111111111"
+_ns["_rugcheck_report"] = lambda mint: {"markets": [
+    {"marketType": "pump_fun_amm", "pubkey": PUMP_PAIR,
+     "lp": {"lpLockedPct": 100.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="pumpswap",
+                                      pair=PUMP_PAIR))
+check("pumpswap graduated 100% locked -> pass", ok)
+check("pumpswap badge records venue", "pump_fun_amm" in badge)
+_ns["_rugcheck_report"] = lambda mint: {"markets": [
+    {"marketType": "pump_fun_amm", "pubkey": PUMP_PAIR,
+     "lp": {"lpLockedPct": 40.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="pumpswap",
+                                      pair=PUMP_PAIR))
+check("pumpswap direct pool 40% locked -> fail (venue not trusted)",
+      not ok and not badge)
+_ns["_rugcheck_report"] = lambda mint: {"markets": [
+    {"marketType": "raydium", "pubkey": RAY_PAIR,
+     "lp": {"lpLockedPct": 100.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="pumpswap",
+                                      pair=PUMP_PAIR))
+check("pumpswap candidate, only a locked raydium market -> fail "
+      "(different market never rescues)", not ok)
+_ns["_rugcheck_report"] = lambda mint: {"markets": [
+    {"marketType": "meteora", "pubkey": "OtherPool11111111111111111111111",
+     "lp": {"lpLockedPct": 100.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="pumpswap",
+                                      pair=PUMP_PAIR))
+check("pumpswap candidate, no matching market in report -> fail-CLOSED",
+      not ok)
+_ns["_rugcheck_report"] = lambda mint: {"markets": [
+    {"marketType": "raydium", "pubkey": RAY_PAIR,
+     "lp": {"lpLockedPct": 95.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="raydium",
+                                      pair=RAY_PAIR))
+check("raydium single-market 95% locked -> pass (regression)", ok)
+_ns["_rugcheck_report"] = lambda mint: {"markets": [
+    {"marketType": "pump_fun_amm", "pubkey": "SomeOtherPool1111111111111",
+     "lp": {"lpLockedPct": 100.0}}]}
+ok, badge, why = check_lp_locked(pool(chain="solana", dex="pumpswap",
+                                      pair=""))
+check("address-less pumpswap candidate -> venue-type fallback passes",
+      ok)
 
 # ---- stage 2: LP-lock gate, EVM (lp_lock monkeypatched) ----
 import lp_lock
@@ -137,9 +189,9 @@ check("card carries chain tag", "⛓" in card)
 check("card carries LP badge", "🔒 LP burned 97%" in card)
 check("card is a runner card", "RUNNER" in card.upper())
 
-# ---- chains configured: solana raydium-only, evm v2-only ----
-check("solana hunts raydium only",
-      CHAINS["solana"]["dexes"] == ("raydium",))
+# ---- chains configured: solana raydium+pumpswap, evm v2-only ----
+check("solana hunts raydium + pumpswap",
+      CHAINS["solana"]["dexes"] == ("raydium", "pumpswap"))
 check("base hunts v2-style only",
       all("v2" in d or "sushiswap" in d or "swap" in d
           for d in CHAINS["base"]["dexes"]))

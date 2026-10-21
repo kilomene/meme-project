@@ -448,12 +448,15 @@ class DegenConfig:
     # no hard fails, score >= early_min_score. Unknown/unanalyzed coins
     # are held silently (they can still confirm later). No raw CA spam.
     early_min_score: float = field(default_factory=lambda: _float("DEGEN_EARLY_MIN_SCORE", _y("degen", "early_min_score", default=1.0)))
-    # RugCheck insider gates (Solana): hard fail when funding-graph
-    # insider clusters hold more than this share of supply, or when more
-    # than graph_insiders_max insider wallets are detected. Bundled
-    # launches split supply across fresh wallets so top-holder
-    # concentration looks clean — this is the hole the gates close.
+    # RugCheck insider gates (Solana, doctrine changed 2026-10-20):
+    # cluster EXISTENCE is flag-only (bundled launches were ~2x more
+    # likely to become large tokens in the largest dataset); only an
+    # extreme combined share above insider_cluster_hard_pct hard-fails,
+    # and the insider-wallet count never fails on its own. Whether a
+    # mid-size cluster is accumulating or dumping is veto.py's bundle
+    # behavior check.
     insider_cluster_max_pct: float = field(default_factory=lambda: _float("DEGEN_INSIDER_CLUSTER_MAX_PCT", _y("degen", "insider_cluster_max_pct", default=20.0)))
+    insider_cluster_hard_pct: float = field(default_factory=lambda: _float("DEGEN_INSIDER_CLUSTER_HARD_PCT", _y("degen", "insider_cluster_hard_pct", default=50.0)))
     graph_insiders_max: int = field(default_factory=lambda: _int("DEGEN_GRAPH_INSERS_MAX", _y("degen", "graph_insiders_max", default=5)))
     # EVM sell simulation (Base/Ethereum): free Honeypot.is buy->sell
     # simulation layered on top of GoPlus — "can a buyer actually
@@ -574,7 +577,7 @@ class DegenConfig:
     sniper_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SNIPER_ENABLED", _y("degen", "sniper_enabled", default=True)))
     sniper_tier_threshold: float = field(default_factory=lambda: _float("DEGEN_SNIPER_TIER_THRESHOLD", _y("degen", "sniper_tier_threshold", default=50.0)))
     sniper_weight_fp: float = field(default_factory=lambda: _float("DEGEN_SNIPER_WEIGHT_FP", _y("degen", "sniper_weight_fp", default=30.0)))
-    sniper_weight_smart: float = field(default_factory=lambda: _float("DEGEN_SNIPER_WEIGHT_SMART", _y("degen", "sniper_weight_smart", default=35.0)))
+    sniper_weight_smart: float = field(default_factory=lambda: _float("DEGEN_SNIPER_WEIGHT_SMART", _y("degen", "sniper_weight_smart", default=0.0)))  # 0.0 = watchlist-only (2026-10-20)
     sniper_weight_velocity: float = field(default_factory=lambda: _float("DEGEN_SNIPER_WEIGHT_VELOCITY", _y("degen", "sniper_weight_velocity", default=20.0)))
     sniper_weight_pressure: float = field(default_factory=lambda: _float("DEGEN_SNIPER_WEIGHT_PRESSURE", _y("degen", "sniper_weight_pressure", default=10.0)))
     sniper_boost_deployer: float = field(default_factory=lambda: _float("DEGEN_SNIPER_BOOST_DEPLOYER", _y("degen", "sniper_boost_deployer", default=5.0)))

@@ -61,7 +61,8 @@ class EvaluateTests(unittest.TestCase):
             "mint", "solana", self._market(), report, buyers, weights,
             deployer_status="ok", now=1_000_000.0)
         self.assertTrue(ok)
-        # mcap 40 + turnover 22 + smart 16 + fresh 5 = ~83
+        # mcap 40 + turnover 22 + smart 0 (watchlist-only 2026-10-20)
+        # + fresh 5 = ~67
         self.assertGreaterEqual(score, 60.0)
         self.assertEqual(len(names), 2)
 

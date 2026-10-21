@@ -48,20 +48,36 @@ def _route(goplus_data, sim_data, calls):
 
 
 class InsiderGatesTest(unittest.TestCase):
-    """RugCheck insiderNetworks / graphInsidersDetected hard gates."""
+    """RugCheck insiderNetworks / graphInsidersDetected gates.
+
+    Doctrine since 2026-10-20: cluster EXISTENCE is flag-only (bundled
+    launches were ~2x more likely to become large tokens); only an
+    extreme combined share (> insider_cluster_hard_pct, default 50%)
+    hard-fails, and the insider-wallet count never fails on its own.
+    """
 
     def _sol(self, payload, limits=None):
         with patch.object(safety, "_get_json", return_value=payload):
             return safety.check_token("solana", "MINT1", limits=limits)
 
-    def test_cluster_share_above_limit_fails(self):
+    def test_cluster_share_midrange_flags_only(self):
+        # 15 + 12.5 = 27.5% — above the old 20% fail line, below the
+        # 50% hard limit: flag, never fail (2026-10-20).
         rep = _rug(insiderNetworks=[{"pct": 15.0}, {"pct": 12.5}])
+        r = self._sol(rep)
+        self.assertTrue(r["passed"])
+        self.assertTrue(any("insider network holds" in f
+                            for f in r["flags"]))
+        self.assertTrue(any("28%" in f or "27%" in f for f in r["flags"]))
+
+    def test_cluster_share_above_hard_limit_fails(self):
+        rep = _rug(insiderNetworks=[{"pct": 30.0}, {"pct": 25.0}])
         r = self._sol(rep)
         self.assertFalse(r["passed"])
         self.assertTrue(any("insider cluster holds" in f
                             for f in r["fails"]))
-        # 15 + 12.5 = 27.5 -> message rounds
-        self.assertTrue(any("28%" in f or "27%" in f for f in r["fails"]))
+        self.assertTrue(any("hard limit 50%" in f for f in r["fails"]))
+        self.assertTrue(any("55%" in f for f in r["fails"]))
 
     def test_cluster_share_below_limit_flags_only(self):
         rep = _rug(insiderNetworks=[{"pct": 8.0}])
@@ -82,10 +98,14 @@ class InsiderGatesTest(unittest.TestCase):
         self.assertTrue(any("insider network detected" in f
                             for f in r["flags"]))
 
-    def test_graph_insiders_above_limit_fails(self):
+    def test_graph_insiders_above_old_limit_flags_only(self):
+        # Count alone never fails at any value (2026-10-20).
         r = self._sol(_rug(graphInsidersDetected=6))
-        self.assertFalse(r["passed"])
-        self.assertTrue(any("graph insiders" in f for f in r["fails"]))
+        self.assertTrue(r["passed"])
+        self.assertTrue(any("insider network detected" in f
+                            for f in r["flags"]))
+        r = self._sol(_rug(graphInsidersDetected=500))
+        self.assertTrue(r["passed"])
 
     def test_graph_insiders_within_limit_flags(self):
         r = self._sol(_rug(graphInsidersDetected=3))
@@ -107,11 +127,24 @@ class InsiderGatesTest(unittest.TestCase):
         r = self._sol(rep, limits={"insider_cluster_max_pct": 40.0,
                                    "graph_insiders_max": 10})
         self.assertTrue(r["passed"])
+        # The hard limit is tunable too: 55% passes at a 60% hard line,
+        # fails at the default 50%.
+        rep = _rug(insiderNetworks=[{"pct": 55.0}])
+        r = self._sol(rep, limits={"insider_cluster_hard_pct": 60.0})
+        self.assertTrue(r["passed"])
+        r = self._sol(rep)
+        self.assertFalse(r["passed"])
 
     def test_malformed_limits_fall_back_to_defaults(self):
         rep = _rug(graphInsidersDetected=6)
         r = self._sol(rep, limits={"graph_insiders_max": "junk"})
-        self.assertFalse(r["passed"])  # default 5 still applies
+        self.assertTrue(r["passed"])  # count is flag-only now
+        self.assertTrue(any("insider network detected" in f
+                            for f in r["flags"]))
+        # Junk hard limit falls back to the default 50%: 55% still fails.
+        rep = _rug(insiderNetworks=[{"pct": 55.0}])
+        r = self._sol(rep, limits={"insider_cluster_hard_pct": "junk"})
+        self.assertFalse(r["passed"])
 
     def test_serial_deployer_still_fails(self):
         rep = _rug(creatorTokens=[{"mint": "x"}] * 50)
@@ -229,6 +262,7 @@ class StrictBypassTest(unittest.TestCase):
     def test_safety_limits_defaults(self):
         limits = LaunchScanner._safety_limits(SimpleNamespace())
         self.assertEqual(limits["insider_cluster_max_pct"], 20.0)
+        self.assertEqual(limits["insider_cluster_hard_pct"], 50.0)
         self.assertEqual(limits["graph_insiders_max"], 5)
         self.assertTrue(limits["evm_sell_sim_enabled"])
         self.assertEqual(limits["evm_sell_sim_timeout_s"], 3.0)
@@ -243,11 +277,13 @@ class SafetyConfigTest(unittest.TestCase):
         with open("config/defaults.yaml") as fh:
             y = yaml.safe_load(fh)["degen"]
         self.assertEqual(y["insider_cluster_max_pct"], 20.0)
+        self.assertEqual(y["insider_cluster_hard_pct"], 50.0)
         self.assertEqual(y["graph_insiders_max"], 5)
         self.assertTrue(y["evm_sell_sim_enabled"])
         self.assertEqual(y["evm_sell_sim_timeout_s"], 3.0)
         cfg = DegenConfig()
         self.assertEqual(cfg.insider_cluster_max_pct, 20.0)
+        self.assertEqual(cfg.insider_cluster_hard_pct, 50.0)
         self.assertEqual(cfg.graph_insiders_max, 5)
         self.assertTrue(cfg.evm_sell_sim_enabled)
         self.assertEqual(cfg.evm_sell_sim_timeout_s, 3.0)

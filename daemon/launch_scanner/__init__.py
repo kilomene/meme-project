@@ -1415,6 +1415,20 @@ class LaunchScanner(Daemon):
         except Exception:
             logger.warning("momentum scan: qualify failed", exc_info=True)
             return
+        # Funnel line (2026-10-20): one per scan so a silent lane is
+        # diagnosable — pools fetched vs qualified vs why the rest died.
+        # DACITY ran to ~$1.6M mcap and this lane left no trace at all;
+        # without this line there was no way to tell "never saw it"
+        # from "saw it and gated it".
+        try:
+            _stats = getattr(scanner, "last_scan_stats", {}) or {}
+            _rej = ", ".join("%s=%d" % (k, v) for k, v in
+                             sorted(_stats.items()) if k != "qualified")
+            logger.warning("MOMENTUM SCAN: %d pools, %d qualified%s",
+                           len(pools), len(runners),
+                           (" | rejects: " + _rej) if _rej else "")
+        except Exception:
+            pass
         from agent import events as event_bus  # noqa: PLC0415
         tracked = state.setdefault("momentum_seen", {})
         # Prune tracked runners unseen for 48h — same hygiene as the
@@ -2207,6 +2221,8 @@ class LaunchScanner(Daemon):
         return {
             "insider_cluster_max_pct":
                 _num("insider_cluster_max_pct", 20.0, float),
+            "insider_cluster_hard_pct":
+                _num("insider_cluster_hard_pct", 50.0, float),
             "graph_insiders_max":
                 _num("graph_insiders_max", 5, int),
             "evm_sell_sim_enabled":
@@ -3529,11 +3545,34 @@ class LaunchScanner(Daemon):
                         cand["mint"],
                         max_cluster_pct=float(
                             getattr(degen, "bundle_max_cluster_pct", 30.0)))
-                    if not deep.get("passed"):
+                    # 2026-10-20 (user-approved research change): a bundle
+                    # cluster EXISTING is not a block — in the 23.9M-launch
+                    # dataset, bundled launches were ~2x MORE likely to
+                    # become large tokens. Drop only on extreme share
+                    # (>=50%) or a cluster actively distributing; otherwise
+                    # flag and continue. Mirrors veto.py's bundle rule.
+                    cluster_pct = float(deep.get("cluster_pct") or 0.0)
+                    bundle_block = None
+                    if cluster_pct >= 50.0:
+                        bundle_block = ("insider cluster holds %.0f%% "
+                                        "(hard limit 50%%)" % cluster_pct)
+                    elif cluster_pct >= 20.0:
+                        verdict = bundle.cluster_distribution(
+                            cand["mint"], deep.get("cluster_wallets") or [])
+                        if verdict == "distributing":
+                            bundle_block = ("insider cluster %.0f%% and "
+                                            "distributing" % cluster_pct)
+                        else:
+                            report["flags"].append(
+                                "bundle:cluster %.0f%% %s" % (
+                                    cluster_pct,
+                                    "holding" if verdict == "holding"
+                                    else "behavior unknown"))
+                    if bundle_block:
                         logger.warning("BLOCKED (bundle) %s %s: %s",
                                        cand.get("symbol"), cand.get("mint"),
-                                       "; ".join(deep.get("fails", [])))
-                        continue  # bundled supply — drop silently
+                                       bundle_block)
+                        continue  # extreme/distributing cluster — drop
                     report["flags"].extend(deep.get("flags", []))
                     cand["bundle"] = deep
                 if not cand.get("unvetted_confirmed"):
@@ -4329,6 +4368,7 @@ class LaunchScanner(Daemon):
                 mint, card.get("chain", "solana"), symbol,
                 safety_report=intel_safety,
                 tx_count_5m=(intel or {}).get("tx_count_5m"),
+                lane="main",
             )
             if not v["passed"]:
                 card["note"] = ("veto: " + "; ".join(v["vetoes"]) +

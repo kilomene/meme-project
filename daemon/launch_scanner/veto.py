@@ -10,7 +10,11 @@ From the 2026-10-16 deep research (MELT, Georgia Tech, 41,470 launches):
 - 21.4% of pre-migration transactions are wash trades.
 
 This module unifies the existing fragmented checks into ONE hard-veto layer:
-  1. bundle.analyze()          -> entity-adjusted concentration (HARD veto)
+  1. bundle.analyze()          -> entity-adjusted concentration; vetoes
+     only on extreme share (>= 50%) or on a mid-size cluster (>= 20%)
+     that is actively DISTRIBUTING (2026-10-20: existence alone is not
+     a veto — bundled launches were ~2x more likely to become large
+     tokens in the largest launch dataset)
   2. holder_tracker.wash_detected() -> bump-bot wash pattern (HARD veto)
   3. deployer_tracker          -> repeat-rug / factory deployers (HARD veto)
   4. safety.check_token()      -> RugCheck hard fails (already hard, kept)
@@ -38,38 +42,106 @@ _HOME = Path(os.environ.get("FOREX_AGENT_HOME", Path.home() / ".forex-agent"))
 _VETO_LOG = _HOME / "veto_log.jsonl"
 
 # Thresholds (from research + existing code)
-BUNDLE_MAX_CLUSTER_PCT = 30.0   # entity-adjusted cluster share of supply
+# Bundle doctrine (2026-10-20): cluster EXISTENCE never vetoes. Only
+# an extreme entity-adjusted share (>= BUNDLE_HARD_PCT) vetoes on size
+# alone; a mid-size cluster (>= BUNDLE_BEHAVIOR_PCT) vetoes only with
+# positive distribution evidence from bundle.cluster_distribution().
+BUNDLE_BEHAVIOR_PCT = 20.0      # cluster share that triggers behavior check
+BUNDLE_HARD_PCT = 50.0          # cluster share that vetoes on size alone
 WASH_TX_FLOOR = 50               # txns/5min with flat holders = wash
 DEPLOYER_MIN_LAUNCHES_VETO = 3  # >=3 launches, 0 survivors = near-veto -> veto
 TOP10_MAX_PCT = 40.0            # RugCheck top-10 concentration veto
 
 
+def _veto_log_path() -> Path:
+    """Resolve the veto log path at WRITE time, not import time.
+
+    Root cause of the missing veto_log.jsonl (found 2026-10-20): the
+    write itself was fine, but _log_veto was effectively unreachable —
+    it only runs when veto_check returns passed=False, and every live
+    caller either sat behind a halted killswitch gate (main lane,
+    halted 2026-10-15, returns before the veto block), was structurally
+    killed (degen_v2), or called veto_check in a degraded mode
+    (mirror/CEO run_bundle=False with no safety report / tx count, so
+    3 of 4 checks can only answer "unknown"). On top of that, the old
+    bare `except: pass` would have swallowed any write failure with
+    zero trace anywhere. Resolving the path per-write and surfacing
+    failures in the daemon log removes the silent-failure class.
+    """
+    home = os.environ.get("FOREX_AGENT_HOME")
+    if home:
+        return Path(home) / "veto_log.jsonl"
+    return _VETO_LOG
+
+
 def _log_veto(mint: str, symbol: str, chain: str, vetoes: List[str],
-              details: Dict[str, Any]) -> None:
-    """Append a veto record for counterfactual measurement."""
+              details: Dict[str, Any], lane: str = "unknown") -> None:
+    """Append a veto record for counterfactual measurement.
+
+    Fail-soft: a logging failure never blocks an entry path, but it is
+    reported to the daemon log instead of being swallowed silently.
+    """
     try:
         rec = {
             "ts": time.time(),
             "mint": mint,
             "symbol": symbol,
             "chain": chain,
+            "lane": lane,
             "vetoes": vetoes,
             "details": details,
         }
-        with open(_VETO_LOG, "a") as f:
-            f.write(json.dumps(rec) + "\n")
-    except Exception:
-        pass  # logging never blocks trading
+        # default=str: detail dicts come from deployer/bundle internals
+        # and may hold non-JSON-native values; a serialization error
+        # must not lose the record.
+        line = json.dumps(rec, default=str)
+        with open(_veto_log_path(), "a") as f:
+            f.write(line + "\n")
+    except Exception as e:
+        logger.warning("veto log write failed for %s (%s): %r",
+                       mint, lane, e)
 
 
 def _check_bundle(mint: str) -> tuple[bool, str, Dict]:
-    """Entity-adjusted concentration veto via funding-graph clustering."""
+    """Entity-adjusted bundle veto: size alone only at the extreme,
+    otherwise behavior-gated (2026-10-20).
+
+    - cluster share >= 50%            -> VETO (extreme share)
+    - cluster share 20-50% AND the sampled cluster wallets are net
+      selling this token (bundle.cluster_distribution) -> VETO
+    - cluster share 20-50%, holding or behavior unknown -> NO veto;
+      a "bundle:cluster X% holding" flag is recorded in details
+      (fail-open: vetoes only on positive evidence)
+    - cluster share < 20%             -> pass, unchanged
+    """
     try:
         from . import bundle
-        deep = bundle.analyze(mint, max_cluster_pct=BUNDLE_MAX_CLUSTER_PCT)
-        if not deep.get("passed"):
-            fails = "; ".join(deep.get("fails", ["bundled supply"]))
-            return False, f"bundle:{fails}", deep
+        deep = bundle.analyze(mint, max_cluster_pct=BUNDLE_HARD_PCT)
+        try:
+            pct = float(deep.get("cluster_pct") or 0.0)
+        except (TypeError, ValueError):
+            pct = 0.0
+        if pct >= BUNDLE_HARD_PCT:
+            return False, (
+                "bundle:cluster %.1f%% >= %.0f%% (extreme share)"
+                % (pct, BUNDLE_HARD_PCT)), deep
+        if pct >= BUNDLE_BEHAVIOR_PCT:
+            wallets = [str(w.get("wallet"))
+                       for w in (deep.get("cluster_wallets") or [])
+                       if isinstance(w, dict) and w.get("wallet")]
+            beh = bundle.cluster_distribution(mint, wallets) \
+                if wallets else {"verdict": "unknown"}
+            deep["behavior"] = beh
+            verdict = beh.get("verdict")
+            if verdict == "distributing":
+                return False, (
+                    "bundle:cluster %.1f%% distributing "
+                    "(cluster wallets net selling)" % pct), deep
+            # Holding, or behavior data unavailable -> flag, never veto.
+            deep["flag"] = "bundle:cluster %.1f%% %s" % (
+                pct, "holding" if verdict == "holding"
+                else "behavior unknown")
+            return True, "", deep
         return True, "", deep
     except Exception as e:
         # Fail-open on infrastructure error, but flag it
@@ -138,11 +210,14 @@ def _check_concentration(report: Optional[Dict]) -> tuple[bool, str, Dict]:
 def veto_check(mint: str, chain: str = "solana", symbol: str = "",
                safety_report: Optional[Dict] = None,
                tx_count_5m: Optional[int] = None,
-               run_bundle: bool = True) -> Dict[str, Any]:
+               run_bundle: bool = True,
+               lane: str = "unknown") -> Dict[str, Any]:
     """Run all hard vetoes. Returns dict(passed, vetoes, flags, details).
 
     passed=False means DO NOT ENTER under any circumstances — no score,
-    no bonus, no lane can override a veto.
+    no bonus, no lane can override a veto. `lane` names the calling
+    entry path (main/steady/degen_v2/mirror/ceo) and is recorded in
+    the veto log so counterfactuals can be attributed per lane.
     """
     vetoes: List[str] = []
     flags: List[str] = []
@@ -178,18 +253,21 @@ def veto_check(mint: str, chain: str = "solana", symbol: str = "",
         details["bundle"] = {
             k: v for k, v in det.items()
             if k in ("passed", "cluster_pct", "fails", "flags", "unknown",
-                     "error")}
+                     "error", "behavior", "flag")}
         if not ok:
             vetoes.append(reason)
         elif det.get("unknown"):
             flags.append("bundle:unknown")
+        if det.get("flag"):
+            flags.append(str(det["flag"]))
     else:
         details["bundle"] = {"skipped": True}
 
     passed = not vetoes
     if not passed:
-        _log_veto(mint, symbol, chain, vetoes, details)
-        logger.warning("VETO %s %s: %s", symbol, mint[:8], "; ".join(vetoes))
+        _log_veto(mint, symbol, chain, vetoes, details, lane=lane)
+        logger.warning("VETO [%s] %s %s: %s", lane, symbol, mint[:8],
+                       "; ".join(vetoes))
 
     return {
         "passed": passed,

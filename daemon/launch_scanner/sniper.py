@@ -61,7 +61,14 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     enabled = bool(getattr(degen, "sniper_enabled", True))
     threshold = _num(getattr(degen, "sniper_tier_threshold", 50.0), 50.0)
     w_fp = _num(getattr(degen, "sniper_weight_fp", 30.0), 30.0)
-    w_smart = _num(getattr(degen, "sniper_weight_smart", 35.0), 35.0)
+    # Smart-money is WATCHLIST-ONLY (user decision 2026-10-20):
+    # delayed/cluster copy-trading measured -41% avg in the research
+    # pass and our own follower grades show 0 active wallets, so the
+    # smart-buy component contributes 0.0 points by default. The
+    # formula and reason strings below stay intact (reasons carry a
+    # "(watchlist)" suffix — the signal is displayed, never scored);
+    # re-enabling requires follower-grade evidence, not a default edit.
+    w_smart = _num(getattr(degen, "sniper_weight_smart", 0.0), 0.0)
     w_vel = _num(getattr(degen, "sniper_weight_velocity", 20.0), 20.0)
     w_press = _num(getattr(degen, "sniper_weight_pressure", 10.0), 10.0)
     boost_dep = _num(getattr(degen, "sniper_boost_deployer", 5.0), 5.0)
@@ -98,10 +105,10 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
         except (TypeError, ValueError):
             n_raw = 0
         if abs(eff_smart - n_raw) > 0.05:
-            reasons.append("%d smart buys (%.1f eff, grade-weighted)"
-                           % (n_raw, eff_smart))
+            reasons.append("%d smart buys (%.1f eff, grade-weighted) "
+                           "(watchlist)" % (n_raw, eff_smart))
         else:
-            reasons.append("%d smart buy%s" % (
+            reasons.append("%d smart buy%s (watchlist)" % (
                 n_raw, "" if n_raw == 1 else "s"))
 
     # Wallet-pack bonus (ON mode only): coordinated buying by a known

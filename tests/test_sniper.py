@@ -116,7 +116,10 @@ class RankCandidateTest(unittest.TestCase):
             sniper.rank_candidate(_degen(), _sig(smart_buys=5))["score"],
             35.0)
         r = sniper.rank_candidate(_degen(), _sig(smart_buys=2))
-        self.assertIn("2 smart buys", r["reasons"])
+        # 2026-10-20: smart buys are watchlist-only; the reason string
+        # carries the suffix (the helper still passes weight 35.0
+        # explicitly, so the formula scores as before when re-enabled).
+        self.assertIn("2 smart buys (watchlist)", r["reasons"])
 
     def test_fp_hot_warming_cold(self):
         d = _degen()

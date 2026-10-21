@@ -18,6 +18,11 @@ Per-chain honesty (the "perfect and productive" requirement):
 - Exits follow the USER's ladder (the mirror measures what the user
   does): 50% @ 2x, 25% @ 3x, 25% on a 30% trailing stop, −50% hard stop
   on the remainder, 24h time-stop hygiene.
+  (2026-10-20 correction: a retune to a faster "V4" ladder was applied
+  and then REVERTED the same morning — the replay behind it had been
+  run on corrupted price paths (wrong GeckoTerminal paging parameter).
+  The audited replay ranks the user's ladder FIRST on the peaked>=2x
+  subset; see ~/workspace/exit-replay/report.md.)
 
 Killswitch: one lane per chain (degen_mirror, base_mirror, eth_mirror,
 hl_mirror), pre-registered halt on negative rolling expectancy after
@@ -229,7 +234,8 @@ def _veto_ok(chain, mint, liquidity):
             # suite seconds ago; re-running the expensive RPC walk here
             # would stall the feed's card loop on a slow (not failing) RPC
             # (audit 2026-10-18). Vetoes still apply on positive evidence.
-            rep = _veto.veto_check(mint, "solana", run_bundle=False)
+            rep = _veto.veto_check(mint, "solana", run_bundle=False,
+                                   lane="mirror")
             return bool(rep.get("passed")), "; ".join(rep.get("vetoes", []))
         if chain in ("base", "ethereum"):
             rep = _safety.check_token(chain, mint, timeout=10)
@@ -327,6 +333,12 @@ def _mirror_card(chain, source, mint, symbol, score, tier,
         "score": round(float(score or 0), 1), "tier": (tier or "")[:32],
         "entry_ts": time.time(), "quoted_price": quoted,
         "entry_price": filled, "notional_usd": NOTIONAL_USD,
+        # Position-level peak over poll-observed prices, seeded with
+        # the entry fill (the first genuinely observed price). Updated
+        # in _poll_exits; persisted on closes as peak_mult so
+        # round-tripper leakage (peaked >=2x, closed <1x) is measurable
+        # (added 2026-10-20 — closes previously carried no peak at all).
+        "peak_price": filled,
         "tokens": tokens, "gas_in_usd": round(gas_in, 6),
         "legs": {
             "a": {"frac": LEG_A_FRAC, "target": LEG_A_TARGET,
@@ -418,6 +430,43 @@ def _close_remaining(pos, exit_price, reason):
     return net
 
 
+def _peak_fields(pos):
+    """Peak price/multiple for the close record, from RECORDED prices
+    only — never fabricated.
+
+    Positions opened with peak tracking carry pos["peak_price"], a
+    running peak over poll-observed prices seeded with the entry fill
+    (peak_source="tracked"). Positions opened before tracking existed
+    have no peak_price at entry; polls since the upgrade seed it
+    mid-life and flag pos["peak_partial"]. For those, the max of every
+    recorded price (tracked peak, leg C's peak — seeded at the fill,
+    updated while leg C was open — and the legs' realized exit prices)
+    is an honest LOWER bound on the true peak
+    (peak_source="legacy_lower_bound"). If no recorded price exists
+    at all, return nulls with peak_unknown=True.
+    """
+    entry = float(pos.get("entry_price") or 0)
+    candidates = []
+    tracked = pos.get("peak_price")
+    if tracked:
+        candidates.append(float(tracked))
+    legs = pos.get("legs") or {}
+    lc = legs.get("c") or {}
+    if lc.get("peak"):
+        candidates.append(float(lc["peak"]))
+    for v in legs.values():
+        if v.get("done") and v.get("exit_price"):
+            candidates.append(float(v["exit_price"]))
+    if entry <= 0 or not candidates:
+        return {"peak_price": None, "peak_mult": None,
+                "peak_unknown": True}
+    peak_price = max(candidates)
+    return {"peak_price": peak_price,
+            "peak_mult": round(peak_price / entry, 4),
+            "peak_source": ("legacy_lower_bound"
+                            if pos.get("peak_partial") else "tracked")}
+
+
 def _finalize(d, mint, pos, closed_reason):
     """Move an open position to closes, record the lane trade.
 
@@ -439,6 +488,7 @@ def _finalize(d, mint, pos, closed_reason):
                  for k, v in pos["legs"].items()},
         "entry_snapshot": pos["entry_snapshot"],
     }
+    rec.update(_peak_fields(pos))
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
@@ -515,6 +565,18 @@ def _poll_exits(price_fn):
                     continue
                 entry = pos["entry_price"]
                 mult = px / entry if entry > 0 else 0
+
+                # Position-level peak tracking (2026-10-20): fold every
+                # observed quote into the running peak BEFORE exits are
+                # evaluated, so the close record's peak_mult includes
+                # the final cycle. Positions opened before tracking
+                # existed are seeded mid-life and flagged partial —
+                # their closes report a lower bound, never an invention.
+                if "peak_price" not in pos:
+                    pos["peak_price"] = 0.0
+                    pos["peak_partial"] = True
+                if px > float(pos.get("peak_price") or 0):
+                    pos["peak_price"] = px
 
                 # Hard stop first: -50% closes everything immediately.
                 if mult <= HARD_STOP_MULT:

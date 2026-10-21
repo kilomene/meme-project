@@ -330,6 +330,58 @@ check("audit: hard-stop legs share one exit reason",
           for v in closes[0]["legs"].values()))
 _unpatch(ps)
 
+# ---------------- peak_mult on closes (2026-10-20) ----------------
+# Peaked path: rises to 2.6x, then hard-stops. The close must record
+# the tracked peak — round-tripper leakage (peaked >=2x, closed <1x)
+# is measured from this field; closes carried no peak before.
+ps = _open_at(0.01)
+entry = M.open_positions()["MINTL"]["entry_price"]
+M.poll_exits(price_fn=_prices([entry * 2.6]))   # leg A banks at 2x
+closes = M.poll_exits(price_fn=_prices([entry * 0.4]))  # hard stop rest
+check("peak: peaked position finalized by hard stop", len(closes) == 1)
+if closes:
+    c = closes[0]
+    check("peak: close records peak_price/peak_mult ~= 2.6x (tracked)",
+          abs(c.get("peak_mult", 0) - 2.6) < 0.05
+          and abs(c.get("peak_price", 0) - entry * 2.6) < entry * 0.05)
+    check("peak: peak_source = tracked, no peak_unknown flag",
+          c.get("peak_source") == "tracked" and "peak_unknown" not in c)
+_unpatch(ps)
+
+# Straight-to-stop: never rose. The peak is seeded at the entry fill,
+# so peak_mult honestly reads 1.0 — the entry price was observed and
+# nothing higher ever was.
+ps = _open_at(0.01)
+entry = M.open_positions()["MINTL"]["entry_price"]
+M.poll_exits(price_fn=_prices([entry * 0.9]))
+closes = M.poll_exits(price_fn=_prices([entry * 0.4]))
+check("peak: straight-to-stop finalizes", len(closes) == 1)
+if closes:
+    check("peak: never-rose position peak_mult ~= 1.0",
+          abs(closes[0].get("peak_mult", 0) - 1.0) < 0.02)
+_unpatch(ps)
+
+# Legacy position (opened before peak tracking): no peak_price key,
+# only leg C's recorded peak (1.8x). The close must report that
+# recorded value as a flagged lower bound — never an invented number.
+ps = _open_at(0.01)
+entry = M.open_positions()["MINTL"]["entry_price"]
+with M._ledger_lock():
+    d = M._read()
+    pos = d["positions"]["MINTL"]
+    del pos["peak_price"]
+    pos["legs"]["c"]["peak"] = entry * 1.8
+    M._write(d)
+closes = M.poll_exits(price_fn=_prices([entry * 0.4]))
+check("peak: legacy position finalizes", len(closes) == 1)
+if closes:
+    c = closes[0]
+    check("peak: legacy close peak_mult = recorded leg-C peak (1.8x)",
+          abs(c.get("peak_mult", 0) - 1.8) < 0.05)
+    check("peak: legacy close flagged legacy_lower_bound",
+          c.get("peak_source") == "legacy_lower_bound")
+_unpatch(ps)
+
 print()
 if fails:
     print("FAILURES: %d" % len(fails))

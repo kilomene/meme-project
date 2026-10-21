@@ -124,23 +124,23 @@ def risk_labels(safety_report: Optional[Dict[str, Any]],
 
 def _smart_money_score(buyers: List[Dict[str, Any]],
                        weights: Dict[str, float]) -> Tuple[float, List[str]]:
-    """0-20 from grade-weighted tracked-wallet buys. Returns (score, buyers).
+    """Tracked-wallet buys, WATCHLIST-ONLY since 2026-10-20.
 
-    Secondary confirmation: the on-chain footprint (mcap + turnover) is
-    the primary signal per backtest evidence.
+    User-approved research change: copy/cluster-following measured -41%
+    avg in the literature and our own follower grades show 0 active
+    wallets, so smart money contributes 0 points here — it is recorded
+    (names returned for card/journal display) but is never score
+    evidence. Re-enabling requires follower-grade evidence, not a
+    config edit. Returns (0.0, buyer names).
     """
     if not buyers:
         return 0.0, []
-    total_w = 0.0
     names: List[str] = []
     for b in buyers[:8]:
         addr = str(b.get("wallet") or b.get("address") or "")
         w = float(weights.get(addr, 1.0))
-        total_w += w
         names.append("%s×%.1f" % (addr[:6], w))
-    # 2+ weighted buys is a strong signal; scale to 20.
-    score = min(20.0, total_w * 6.0)
-    return score, names
+    return 0.0, names
 
 
 def _turnover_score(vol_usd: float, mcap_usd: float) -> float:
@@ -249,11 +249,8 @@ def evaluate(mint: str,
     if to_score >= 15:
         ratio = vol / mcap if mcap > 0 else 0
         reasons.append("turnover %.0f/30 (vol/mcap %.2f)" % (to_score, ratio))
-    if sm_score >= 10:
-        reasons.append("smart money %.0f/20 (%d buyers)" % (sm_score,
-                                                          len(sm_names)))
-    elif sm_names:
-        reasons.append("smart money %.0f/20" % sm_score)
+    if sm_names:
+        reasons.append("smart money (watchlist)")
     if fr_score >= 7:
         reasons.append("fresh %.0f/10" % fr_score)
 

@@ -11,7 +11,10 @@ Every buy stays manual; the bot never trades.
 Stages per pool:
   1. Prefilter  — age 10-120 min, liquidity + mcap floors, known DEX only.
   2. LP-LOCK    — the core filter, verified on-chain, fail-CLOSED:
-       Solana (Raydium): RugCheck markets[].lp.lpLockedPct >= 90%.
+       Solana (Raydium + PumpSwap): the CANDIDATE POOL'S OWN RugCheck
+       market (matched by pool address) must show lp.lpLockedPct >= 90%.
+       A locked different market never rescues an unlocked/unreported
+       candidate market.
        Base/ETH (V2-style): lp_lock.check_lp_lock() == "locked"
        (LP tokens burned >=90%). V3/V4 concentrated pools can never pass
        (no LP token to verify) — honest skip, not a guess.
@@ -21,8 +24,11 @@ Stages per pool:
 
 Solana scope note: pump.fun bonding-curve tokens are excluded on purpose —
 their liquidity is program-owned by construction, so a "locked liq" scan
-would match every launch and select nothing. Raydium (graduated) pairs are
-where the lock is a real, checkable differentiator.
+would match every launch and select nothing. Graduated tokens whose
+liquidity migrated to PumpSwap (and Raydium pairs) are where the lock is
+a real, checkable differentiator. The venue is NEVER trusted on its own:
+a directly-created PumpSwap pool whose LP is not verifiably locked
+rejects like anything else.
 
 Hyperliquid is excluded: spot order books have no LP to lock.
 
@@ -86,7 +92,7 @@ CHAINS = {
     "solana": {
         "network": "solana", "prefix": "solana_",
         "min_liq": 25_000.0, "min_mcap": 30_000.0, "max_mcap": 10_000_000.0,
-        "dexes": ("raydium",),
+        "dexes": ("raydium", "pumpswap"),
     },
     "base": {
         "network": "base", "prefix": "base_",
@@ -245,6 +251,51 @@ def _rugcheck_report(mint):
         return None
 
 
+# RugCheck marketType prefixes per Solana candidate venue. Used ONLY as a
+# fallback for candidates that carry no pool address; address-carrying
+# candidates match strictly by address (see _sol_market_for_pool).
+_SOL_VENUE_TYPES = {
+    "raydium": ("raydium",),
+    "pumpswap": ("pump_fun_amm",),
+}
+
+
+def _market_matches_venue(market_type, dex):
+    mt = (market_type or "").lower()
+    for t in _SOL_VENUE_TYPES.get(dex or "", ()):
+        if mt == t or mt.startswith(t + "_") or mt.startswith(t + "-"):
+            return True
+    return False
+
+
+def _sol_market_for_pool(rep, pool):
+    """The RugCheck market entry for THIS candidate pool, or (None, "").
+
+    Primary key: pool address — RugCheck markets[].pubkey is the AMM pool
+    address, identical to the GeckoTerminal pool address (verified live,
+    e.g. a graduated PumpSwap pool). If the candidate carries an address
+    and no market matches it, the candidate's own market is unreported:
+    a locked DIFFERENT market of the same token must never rescue it, so
+    there is NO fallback in that case. Only address-less candidates fall
+    back to venue (marketType) matching.
+    """
+    markets = [m for m in (rep.get("markets") or []) if isinstance(m, dict)]
+    pair = (pool.get("pair") or "").strip()
+    if pair:
+        for m in markets:
+            if (m.get("pubkey") or "") == pair:
+                return m, (m.get("marketType") or pool.get("dex") or "?")
+        return None, ""
+    dex = pool.get("dex") or ""
+    cands = [m for m in markets
+             if _market_matches_venue(m.get("marketType"), dex)]
+    if not cands:
+        return None, ""
+    best = max(cands,
+               key=lambda m: _f((m.get("lp") or {}).get("lpLockedPct")))
+    return best, (best.get("marketType") or dex)
+
+
 def check_lp_locked(pool):
     """Stage 2 (the core filter): VERIFIED locked liquidity, fail-CLOSED.
 
@@ -255,17 +306,16 @@ def check_lp_locked(pool):
         rep = _rugcheck_report(pool["mint"])
         if not rep:
             return False, "", "LP unknown (RugCheck unreachable)"
-        best = 0.0
-        for m in rep.get("markets") or []:
-            lp = (m or {}).get("lp") or {}
-            try:
-                best = max(best, float(lp.get("lpLockedPct") or 0))
-            except (TypeError, ValueError):
-                continue
-        if best >= LP_LOCKED_PCT:
-            return True, "🔒 LP locked %.0f%% (RugCheck)" % best, \
-                "lpLockedPct %.0f" % best
-        return False, "", "LP not locked (%.0f%%)" % best
+        market, venue = _sol_market_for_pool(rep, pool)
+        if market is None:
+            return False, "", ("LP unknown (candidate pool market not in "
+                               "RugCheck report)")
+        pct = _f((market.get("lp") or {}).get("lpLockedPct"))
+        if pct >= LP_LOCKED_PCT:
+            return True, \
+                "🔒 LP locked %.0f%% (RugCheck, %s)" % (pct, venue), \
+                "lpLockedPct %.0f on %s" % (pct, venue)
+        return False, "", "LP not locked (%.0f%% on %s)" % (pct, venue)
     # EVM: on-chain burn check via lp_lock (V2-style pools only).
     if not _HAS_LPLOCK:
         return False, "", "LP unknown (lp_lock unavailable)"

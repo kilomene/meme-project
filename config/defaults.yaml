@@ -1117,8 +1117,9 @@ degen:
   early_flash_timeout_s: 4.0   # flash check HTTP budget
   early_min_score: 1.0         # quality gate: min safety score (standing bar 1/100, user decision 2026-09-27)
   # --- RugCheck insider gates (Solana): bundled-launch protection ---
-  insider_cluster_max_pct: 20.0  # fail if insider clusters hold > this % of supply
-  graph_insiders_max: 5          # fail if more insider wallets detected
+  insider_cluster_max_pct: 20.0  # flag if insider clusters hold > this % of supply (existence is flag-only since 2026-10-20)
+  insider_cluster_hard_pct: 50.0 # hard fail only if insider clusters hold > this % of supply (extreme share)
+  graph_insiders_max: 5          # flag threshold for insider wallet count (count alone never fails since 2026-10-20)
   # --- EVM sell simulation (Base/Ethereum): Honeypot.is, free ---
   evm_sell_sim_enabled: true     # real buy->sell simulation on top of GoPlus
   evm_sell_sim_timeout_s: 3.0    # per-call HTTP budget for the simulation
@@ -1151,7 +1152,7 @@ degen:
   smart_grade_min_graded: 5      # min graded buys before a wallet earns a non-neutral weight
   smart_grade_shrink_k: 10.0     # shrinkage toward 1.0 (higher = more conservative)
   sniper_weight_fp: 30.0
-  sniper_weight_smart: 35.0
+  sniper_weight_smart: 0.0   # watchlist-only since 2026-10-20: smart buys are displayed, never scored (copy-trading -41% avg; follower grades 0 active). Re-enable only on follower-grade evidence.
   sniper_weight_velocity: 20.0
   sniper_weight_pressure: 10.0
   sniper_boost_deployer: 5.0

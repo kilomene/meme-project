@@ -36,6 +36,11 @@ CFG = {
     "base_mirror":  {"window": 30, "min_trades": 15, "halt": True},
     "eth_mirror":   {"window": 30, "min_trades": 15, "halt": True},
     "hl_mirror":    {"window": 30, "min_trades": 15, "halt": True},
+    # CEO account (2026-10-20): $100 paper bankroll trading the fired-card
+    # bus at $1/shot with real-money discipline. Same pre-registered rule
+    # as the mirror lanes: negative rolling expectancy after 15 closes
+    # halts entries (open positions still exit; the bus is unaffected).
+    "ceo":          {"window": 30, "min_trades": 15, "halt": True},
 }
 
 def _load() -> Dict:

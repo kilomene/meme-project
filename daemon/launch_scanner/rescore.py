@@ -278,6 +278,25 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
         except Exception:
             logger.warning("rescore live-history merge failed for %s",
                            mint, exc_info=True)
+        mcap = _fresh_mcap(scanner, state, degen, mint,
+                           str(payload.get("chain") or "solana"), now)
+        # Feed the fresh point INTO the ranked history (fix 2026-10-20):
+        # _fresh_mcap used to be fetched only AFTER ranking, for the
+        # log line — so whenever the seen map was sparse the ranker
+        # scored a birth-frozen series and rising_polls was structurally
+        # 0 (DACITY re-scored 0.0 at +300s/+900s while ripping through
+        # $387k mcap). The appended point also persists into the payload
+        # so the NEXT offset ranks on the accumulated series.
+        if mcap > 0:
+            try:
+                hist = entry.get("mcap") or []
+                if not hist or _f(hist[-1][0]) < now:
+                    hist = hist + [[now, mcap]]
+                entry["mcap"] = [list(pt) for pt in hist[-40:]]
+                payload["mcap_hist"] = entry["mcap"]
+            except Exception:
+                logger.warning("rescore mcap append failed for %s",
+                               mint, exc_info=True)
         try:
             res = scanner._sniper_rank(config, state, c, entry, new_cand)
         except Exception:
@@ -286,8 +305,6 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
             return
         score = _f(res.get("score"))
         threshold = _f(res.get("threshold"), 50.0)
-        mcap = _fresh_mcap(scanner, state, degen, mint,
-                           str(payload.get("chain") or "solana"), now)
         tier = str(payload.get("tier") or "early")
         reason = str(payload.get("reason") or "rescore")
         logger.warning("RESCORE %s %s +%.0fs: sniper %.1f (bar %.1f) "

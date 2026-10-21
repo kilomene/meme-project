@@ -58,6 +58,8 @@ class MomentumScanner:
     def __init__(self) -> None:
         # pool address -> last alert epoch
         self._last_alert: Dict[str, float] = {}
+        # Reject-reason counts from the most recent scan() batch.
+        self.last_scan_stats: Dict[str, int] = {}
 
     def _cfg(self, degen: Any, name: str, default: float) -> float:
         try:
@@ -67,7 +69,9 @@ class MomentumScanner:
 
     def qualify(self, degen: Any, pool: Dict[str, Any],
                 now: Optional[float] = None,
-                skip_cooldown: bool = False) -> Optional[Dict[str, Any]]:
+                skip_cooldown: bool = False,
+                stats: Optional[Dict[str, int]] = None
+                ) -> Optional[Dict[str, Any]]:
         """Return a runner dict, or None with the pool held silently.
 
         ``skip_cooldown`` bypasses the per-pool alert cooldown. It is
@@ -78,17 +82,26 @@ class MomentumScanner:
         could never happen.
         """
         now = now if now is not None else time.time()
+
+        def _rej(reason: str) -> None:
+            # Funnel accounting (2026-10-20): the scan used to be silent
+            # on rejects, so a missed runner was undiagnosable — there
+            # was no way to tell "never saw it" from "saw it, gated it".
+            if stats is not None:
+                stats[reason] = stats.get(reason, 0) + 1
+            return None
+
         addr = str(pool.get("pool_address") or "")
         symbol = str(pool.get("symbol") or "").upper()
         if not addr or symbol in _STABLE_SYMBOLS or not pool.get("mint"):
-            return None
+            return _rej("bad_pool")
         chg24 = _f(pool.get("chg_24h_pct"))
         chg1 = _f(pool.get("chg_1h_pct"))
         vol24 = _f(pool.get("vol_24h_usd"))
         liq = _f(pool.get("liq_usd"))
         min24 = self._cfg(degen, "momentum_min_gain_24h", 20.0)
         if chg24 < min24:
-            return None
+            return _rej("gain24_low")
         # No 24h-gain ceiling (2026-10-19): the runner-only rule hunts
         # real runners with serious liquidity with no upper bound on
         # the run — the old 300% cap was my invention, not the user's
@@ -97,17 +110,17 @@ class MomentumScanner:
         # 1h dump guard below plus the positive-momentum requirement.
         max_dd = self._cfg(degen, "momentum_max_drawdown_1h", 15.0)
         if chg1 < -abs(max_dd):
-            return None  # run already dumping
+            return _rej("dumping_1h")  # run already dumping
         if vol24 < self._cfg(degen, "momentum_min_vol_24h_usd", 100000.0):
-            return None
+            return _rej("vol_low")
         if liq < self._cfg(degen, "momentum_min_liq_usd", 50000.0):
-            return None
+            return _rej("liq_low")
         cooldown = self._cfg(degen, "momentum_cooldown_hours", 6.0) * 3600
         last = self._last_alert.get(addr)
         # The cooldown gates duplicate ALERT cards only. Confirmation
         # evaluation bypasses it via skip_cooldown (see docstring).
         if not skip_cooldown and last is not None and now - last < cooldown:
-            return None
+            return _rej("cooldown")
         mcap = _f(pool.get("usd_market_cap"))
         floor = self._cfg(degen, "momentum_lowcap_min_mcap_usd", 50000.0)
         ceiling = self._cfg(degen, "momentum_lowcap_max_mcap_usd",
@@ -119,7 +132,9 @@ class MomentumScanner:
         # alert, no lane. Both lanes share every other gate and the
         # same safety bar.
         if 0 < mcap <= floor:
-            return None
+            return _rej("dust_mcap")
+        if stats is not None:
+            stats["qualified"] = stats.get("qualified", 0) + 1
         lane = "lowcap" if 0 < mcap <= ceiling else "established"
         return {
             "pool_address": addr,
@@ -139,16 +154,22 @@ class MomentumScanner:
 
     def scan(self, degen: Any, pools: List[Dict[str, Any]],
              now: Optional[float] = None) -> List[Dict[str, Any]]:
-        """Qualify a batch of trending pools. Never raises."""
+        """Qualify a batch of trending pools. Never raises.
+
+        Reject-reason counts land in ``self.last_scan_stats`` so the
+        caller can log the funnel (see _rej in qualify()).
+        """
         now = now if now is not None else time.time()
         out = []
+        stats: Dict[str, int] = {}
         for pool in pools:
             try:
-                r = self.qualify(degen, pool, now)
+                r = self.qualify(degen, pool, now, stats=stats)
             except Exception:
                 continue
             if r:
                 out.append(r)
+        self.last_scan_stats = stats
         return out
 
     def mark_alerted(self, pool_address: str,

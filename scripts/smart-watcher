@@ -73,6 +73,17 @@ RUNNER_MIN_LIQ = 25_000.0
 RUNNER_MIN_MCAP = 50_000.0
 RUNNER_BIG_MCAP = 500_000.0  # big established buys count as runners
 
+# Convergence retry (2026-10-20, DACITY post-mortem): the first converged
+# attempt fires seconds after the smart wallets buy — often BEFORE
+# RugCheck has indexed the token and before liq/mcap cross the runner
+# bar. It used to set card_fired=True on ANY outcome, burning the mint
+# forever; DACITY then ran 40 minutes to ~$1.6M mcap with no re-check.
+# Now ONLY a sent card resolves a convergence. Blocked/stale/capped
+# attempts retry every RETRY_EVERY_S for RETRY_WINDOW_S from the first
+# sighting, each retry re-running the full gate stack on CURRENT data.
+RETRY_WINDOW_S = 1800
+RETRY_EVERY_S = 60
+
 
 def _cap_allow():
     """Hourly card budget. Returns True if a card may fire now."""
@@ -307,6 +318,24 @@ def _record_sells(wallet, sells):
             pass
 
 
+def _instant_safety_fallback(mint):
+    """Instant on-chain verdict when RugCheck has no report yet
+    (2026-10-20). Returns (safe, reason, report) when the chain gives
+    a definitive verdict, or None when it cannot — the caller then
+    stays fail-closed exactly as before."""
+    try:
+        import instant_safety
+        rep = instant_safety.check(mint, timeout=8)
+    except Exception:
+        return None
+    if not rep or rep.get("unknown"):
+        return None
+    if rep.get("passed"):
+        return True, "ok (instant on-chain verified)", rep
+    return False, "SAFETY BLOCK: instant check: %s" % "; ".join(
+        (rep.get("fails") or [])[:2]), rep
+
+
 def check_safety(mint):
     """Returns (safe: bool, reason: str, report: dict|None)."""
     try:
@@ -314,6 +343,9 @@ def check_safety(mint):
             "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
             timeout=8)
         if not data:
+            fb = _instant_safety_fallback(mint)
+            if fb is not None:
+                return fb
             # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
             return False, "SAFETY BLOCK: safety unknown (RugCheck unreachable)", None
         for r in (data.get("risks") or []):
@@ -325,6 +357,9 @@ def check_safety(mint):
                 return False, r.get("name", "?"), data
         return True, "ok", data
     except Exception:
+        fb = _instant_safety_fallback(mint)
+        if fb is not None:
+            return fb
         # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
         return False, "SAFETY BLOCK: safety unknown (RugCheck error)", None
 
@@ -497,54 +532,115 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
     return False
 
 
-def try_fire_converged_card(mint, rec, n_groups):
+def try_fire_converged_card(mint, rec, n_groups, retry=False):
     """Safety + enrich + token gates + staleness, then fire.
 
-    Returns one of "fired" / "blocked" / "stale".
+    Returns one of "fired" / "blocked" / "stale" / "capped".
+
+    On retries the staleness skip is NOT applied: the anchor buy is
+    minutes old by design, and the runner gate's current-rising check
+    (plus safety + liq/mcap floors, re-run on live data) is the chase
+    protection — the standing runner rule judges the coin on the tape
+    NOW, not on how far it has come since the first wallet bought.
     """
-    logger.warning("CONVERGENCE FIRE: %d independent wallets on %s",
-                   n_groups, mint[:8])
+    logger.warning("CONVERGENCE FIRE%s: %d independent wallets on %s",
+                   " (retry)" if retry else "", n_groups, mint[:8])
+
+    def _block(why):
+        # Every block records its reason on the record so the HELD /
+        # RETRY lines (and any later autopsy) can say WHY in one line.
+        # The enrich path below used to return silently — 13 attempts
+        # on two dead coins left no trace of the reason (2026-10-20).
+        rec["last_block_reason"] = why
+        return "blocked"
+
     safe, reason, report = check_safety(mint)
     if not safe:
-        logger.warning("SAFETY BLOCK %s", mint[:8])
-        return "blocked"
+        logger.warning("SAFETY BLOCK %s: %s", mint[:8], reason)
+        return _block("safety: %s" % reason)
     info = enrich(mint)
     if not info or info["mcap"] < 10000:
-        return "blocked"
+        return _block("enrich: no market data" if not info else
+                      "enrich: mcap $%.0f < $10k" % info["mcap"])
     # RUNNER-ONLY (2026-10-18): real runners with serious liquidity only.
     ok, why = passes_runner_gate(info)
     if not ok:
         logger.warning("RUNNER BLOCK %s: %s", mint[:8], why)
-        return "blocked"
+        return _block(why)
     gate_ok, gate_reason = check_token_gates(
         mint, info.get("symbol", ""), report)
     if not gate_ok:
         logger.warning("GATE BLOCK %s: %s", mint[:8], gate_reason)
-        return "blocked"
+        return _block(gate_reason)
     # Toxicity veto (2026-10-17 rebuild): copier-farming fingerprints —
     # bump bots, one-sided wash flow, sniper-swarm launches. Fail-open.
     toxic, tox_reason = check_toxicity(info)
     if toxic:
         logger.warning("TOXIC BLOCK %s: %s", mint[:8], tox_reason)
-        return "blocked"
+        return _block(tox_reason)
     # Staleness: 50%-pump skip vs the FIRST wallet's real buy price.
+    # First attempt only — retries judge the live tape via the runner
+    # gate instead (see docstring).
     sightings = sorted(rec.get("sightings") or [],
                        key=lambda s: s.get("buy_ts") or 0)
     first = sightings[0] if sightings else {}
-    if is_stale(first.get("buy_price_sol"), info.get("price"),
-                get_sol_usd()):
+    if not retry and is_stale(first.get("buy_price_sol"),
+                              info.get("price"), get_sol_usd()):
         logger.warning("STALE SKIP %s: pumped >=50%% since first "
                        "wallet buy", mint[:8])
+        rec["last_block_reason"] = "stale: +50% since first wallet buy"
         return "stale"
     wallet_names = ", ".join(sorted({str(s.get("wallet") or "")[:6]
                                      for s in sightings if s.get("wallet")}))
     if not _cap_allow():
         logger.warning("CAP SKIP %s: hourly card cap (%d) reached",
                        mint[:8], MAX_CARDS_PER_HOUR)
+        rec["last_block_reason"] = "hourly card cap reached"
         return "capped"
     if fire_card(mint, info, reason, n_groups, wallet_names):
         return "fired"
-    return "blocked"
+    return _block("card send failed")
+
+
+def _attempt_fire(mint, rec, n_groups, seen, retry):
+    """One converged-card attempt with burn bookkeeping.
+
+    Only a SENT card resolves the convergence (card_fired + seen).
+    Any other outcome leaves the record open for retry_convergences()
+    until RETRY_WINDOW_S from the first sighting. Caller saves the
+    ledger. Never raises (try_fire_converged_card never raises either;
+    the guard here keeps a surprise exception from burning the mint).
+    """
+    now = time.time()
+    rec["attempts"] = int(rec.get("attempts") or 0) + 1
+    rec["last_attempt_ts"] = now
+    try:
+        outcome = try_fire_converged_card(mint, rec, n_groups,
+                                          retry=retry)
+    except Exception:
+        logger.exception("converged fire attempt failed for %s",
+                         mint[:8])
+        outcome = "blocked"
+    if outcome == "fired":
+        rec["card_fired"] = True
+        seen.add(mint)
+        logger.warning("SMART CARD sent (converged x%d%s) %s",
+                       n_groups, ", retry" if retry else "", mint[:8])
+    return outcome
+
+
+def _retry_pending(rec, now):
+    """True while a converged record may still earn a card via retry."""
+    try:
+        if rec.get("card_fired"):
+            return False
+        _n, converged = eval_convergence(rec.get("sightings") or [])
+        if not converged:
+            return False
+        first = float(rec.get("first_ts") or 0)
+        return bool(first) and (now - first) <= RETRY_WINDOW_S
+    except Exception:
+        return False
 
 
 def handle_sighting(wallet, buy, registry, seen):
@@ -552,7 +648,10 @@ def handle_sighting(wallet, buy, registry, seen):
 
     Single-wallet buy: recorded, no card (awaits a 2nd independent wallet
     within 5 min). Converged: full pipeline + staleness check, then card.
-    Resolved mints (fired/blocked/stale) are added to `seen`.
+    Only a SENT card resolves the mint (added to `seen`); a blocked
+    first attempt stays open for the retry sweep — a coin seconds old
+    routinely fails safety-indexing / the runner bar on attempt #1 and
+    qualifies minutes later while it is actually running.
     """
     if not _HAS_FILTERS:
         logger.error("FILTERS MISSING: smartwatch_filters not importable; "
@@ -579,13 +678,17 @@ def handle_sighting(wallet, buy, registry, seen):
         logger.warning("CONVERGENCE HOLD: %s bought %s (1 group, "
                        "awaiting 2nd wallet)", wallet[:6], mint[:8])
         return
-    outcome = try_fire_converged_card(mint, rec, n_groups)
-    rec["card_fired"] = True
+    last = float(rec.get("last_attempt_ts") or 0)
+    if last and now - last < RETRY_EVERY_S:
+        save_convergence(ledger)
+        return  # attempt spacing — the retry sweep owns the next try
+    outcome = _attempt_fire(mint, rec, n_groups, seen, retry=False)
     save_convergence(ledger)
-    seen.add(mint)
-    if outcome == "fired":
-        logger.warning("SMART CARD sent (converged x%d) %s",
-                       n_groups, mint[:8])
+    if outcome != "fired":
+        logger.warning("CONVERGENCE HELD %s: %s (%s) — retrying for "
+                       "up to %dm while it keeps running", mint[:8],
+                       outcome, rec.get("last_block_reason") or "?",
+                       RETRY_WINDOW_S // 60)
 
 
 def sweep_expired_convergence(seen):
@@ -598,7 +701,7 @@ def sweep_expired_convergence(seen):
     for mint, rec in list(ledger.items()):
         if not isinstance(rec, dict) or rec.get("card_fired"):
             continue
-        if mint in seen:
+        if mint in seen and not _retry_pending(rec, now):
             rec["card_fired"] = True
             changed = True
             continue
@@ -613,6 +716,56 @@ def sweep_expired_convergence(seen):
             changed = True
     if changed:
         save_convergence(ledger)
+
+
+def retry_convergences(seen):
+    """Re-attempt converged cards that were blocked on their first try.
+
+    The first attempt lands seconds after the smart wallets buy — often
+    before RugCheck has indexed the token and before liq/mcap cross the
+    runner bar. Retries re-run the FULL gate stack on current data every
+    RETRY_EVERY_S until RETRY_WINDOW_S from the first sighting; only a
+    sent card resolves the record. Never raises.
+    """
+    if not _HAS_FILTERS:
+        return
+    try:
+        ledger = load_convergence()
+        now = time.time()
+        changed = False
+        for mint, rec in list(ledger.items()):
+            if not isinstance(rec, dict) or rec.get("card_fired"):
+                continue
+            n_groups, converged = eval_convergence(
+                rec.get("sightings") or [])
+            if not converged:
+                continue
+            first = float(rec.get("first_ts") or 0)
+            if first and now - first > RETRY_WINDOW_S:
+                rec["card_fired"] = True
+                rec["resolved"] = "retry-window-expired"
+                seen.add(mint)
+                changed = True
+                logger.warning(
+                    "CONVERGENCE EXPIRED %s: %d group(s), %d attempt(s), "
+                    "no card in %dm", mint[:8], n_groups,
+                    int(rec.get("attempts") or 0), RETRY_WINDOW_S // 60)
+                continue
+            last = float(rec.get("last_attempt_ts") or 0)
+            if last and now - last < RETRY_EVERY_S:
+                continue
+            outcome = _attempt_fire(mint, rec, n_groups, seen,
+                                    retry=True)
+            changed = True
+            if outcome != "fired":
+                logger.warning("CONVERGENCE RETRY %s: %s (%s) "
+                               "(attempt %d)", mint[:8], outcome,
+                               rec.get("last_block_reason") or "?",
+                               int(rec.get("attempts") or 0))
+        if changed:
+            save_convergence(ledger)
+    except Exception:
+        logger.exception("convergence retry sweep failed")
 
 
 def passes_runner_gate(info):
@@ -843,6 +996,7 @@ def main():
                     handle_sighting(wallet, buy, registry, seen)
                 time.sleep(0.5)
             sweep_expired_convergence(seen)
+            retry_convergences(seen)
             save_seen(seen)
         except Exception:
             logger.exception("watcher loop failed")

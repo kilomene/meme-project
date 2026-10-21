@@ -79,7 +79,15 @@ def get_weights():
         "w_buyer_count": w.get("buyer_count", 1.0),
         "w_momentum": w.get("momentum", 1.0),
         "w_fdv_zone": w.get("fdv_zone", 1.0),
-        "sm_bonus": w.get("smart_money_bonus", 15.0),
+        # 2026-10-20: smart money is WATCHLIST-ONLY (user decision;
+        # copy-trading measured -41% avg, follower grades 0 active).
+        # The weights file stores smart_money_bonus as an ABSOLUTE
+        # value (currently 25.0) that the nightly learner's file
+        # round-trip preserves, so the applied bonus is clamped to 0
+        # HERE in code — a stored value can never resurrect it. The
+        # 🧠 hit is still detected, reasoned and journaled; it just
+        # scores 0. Re-enable only on follower-grade evidence.
+        "sm_bonus": 0.0,
         "min_score": t.get("min_score", 45),
         "min_fdv": t.get("min_fdv", 8000.0),
         "max_fdv": t.get("max_fdv", 600000.0),
@@ -156,6 +164,28 @@ def smart_money_hit(mint):
     return False, ""
 
 
+def _instant_safety_fallback(mint, intel):
+    """Instant on-chain verdict when RugCheck has no report yet
+    (2026-10-20). Returns (safe, reason, intel) when the chain gives
+    a definitive verdict, or None when it cannot — the caller then
+    stays fail-closed exactly as before."""
+    try:
+        import instant_safety
+        rep = instant_safety.check(mint, timeout=8)
+    except Exception:
+        return None
+    if not rep or rep.get("unknown"):
+        return None
+    det = rep.get("instant") or {}
+    intel["holder_conc"] = det.get("top10_user_pct", 0) or 0
+    intel["rugcheck_score"] = rep.get("score", 0) or 0
+    intel["instant_safety"] = True
+    if rep.get("passed"):
+        return True, "ok (instant on-chain verified)", intel
+    return False, "SAFETY BLOCK: instant check: %s" % "; ".join(
+        (rep.get("fails") or [])[:2]), intel
+
+
 def check_safety(mint):
     """RugCheck safety + intelligence.
     Returns (safe: bool, reason: str, intel: dict).
@@ -173,6 +203,9 @@ def check_safety(mint):
             "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
             timeout=8)
         if not data:
+            fb = _instant_safety_fallback(mint, intel)
+            if fb is not None:
+                return fb
             # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
             # Unknown safety never sends a card.
             return False, "SAFETY BLOCK: safety unknown (RugCheck unreachable)", intel
@@ -211,6 +244,9 @@ def check_safety(mint):
             return False, "SAFETY BLOCK: %d insiders" % intel["insiders"], intel
         return True, "ok", intel
     except Exception:
+        fb = _instant_safety_fallback(mint, intel)
+        if fb is not None:
+            return fb
         # 2026-10-12: fail-CLOSED (user: "I don't want rug coin").
         return False, "SAFETY BLOCK: safety unknown (RugCheck error)", intel
 
