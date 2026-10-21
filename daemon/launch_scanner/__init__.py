@@ -2249,17 +2249,29 @@ class LaunchScanner(Daemon):
     # -- sniper tier: runner-probability ranking -----------------------
     def _sniper_rank(self, config, state: Dict[str, Any], c: Dict[str, Any],
                      entry: Dict[str, Any],
-                     new_cand: Dict[str, Any]) -> Dict[str, Any]:
+                     new_cand: Dict[str, Any],
+                     tape_stats: Optional[Dict[str, Any]] = None
+                     ) -> Dict[str, Any]:
         """Rank one quality-passed candidate 0-100 (sniper.py).
 
         Never raises and never blocks: on any trouble it fails OPEN to
         the tier-1 lane (pre-sniper behavior) and logs — ranking is an
         optimization, not a gate. The safety verdict already ran.
+
+        ``tape_stats``: a live DexScreener stats snapshot for the
+        tape-fallback fingerprint (2026-10-21). Defaults to the
+        candidate's own ``stats`` when the caller didn't supply one.
         """
         degen = config.degen
         try:
+            if tape_stats is None:
+                try:
+                    tape_stats = c.get("stats")
+                except Exception:
+                    tape_stats = None
             signals = sniper.collect_signals(self, state, degen,
-                                             c.get("mint"), entry)
+                                             c.get("mint"), entry,
+                                             tape_stats=tape_stats)
             # #5 narrative-heat boost: the candidate already carries its
             # heat multiplier (classified + heat-scored at candidate
             # build time). Feed it to the ranker as a soft signal.

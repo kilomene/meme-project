@@ -49,6 +49,7 @@ try:
     from daemon.launch_scanner import veto as _veto
     from daemon.launch_scanner import safety as _safety
     from daemon.launch_scanner import signal_bus as _bus
+    from daemon.launch_scanner import sources as _sources
     _HAS_DEPS = True
 except Exception:
     try:
@@ -58,6 +59,7 @@ except Exception:
         import veto as _veto
         import safety as _safety
         import signal_bus as _bus
+        import sources as _sources
         _HAS_DEPS = True
     except Exception:
         _HAS_DEPS = False
@@ -84,6 +86,114 @@ TIME_STOP_H = 24                       # hygiene backstop
 CHAINS = ("solana", "base", "ethereum", "hyperliquid")
 DS_CHAIN = {"solana": "solana", "base": "base", "ethereum": "ethereum"}
 HL_INFO = "https://api.hyperliquid.xyz/info"
+
+# Farmed-pack identification (CEO review 2026-10-21): the 6-wallet
+# single-operator pack in the smart-wallet registry (labels
+# grad-sniper-1/2/3, pack-sniper-1/2/3) sourced 13 of the CEO account's
+# first 17 entries, and every one of those coins died 10-30 minutes
+# after the card fired (registry record for all six wallets: 0 wins).
+# This began as a hard exclusion; the user's order later the same day
+# ("trade the highest signal") superseded it — KIMCHI was a pack card
+# AND the day's top signal. The pack set is now used for LOGGING only:
+# the entry decision belongs to the runner gate (_runner_gate), which
+# judges the live tape instead of the wallet name.
+_PACK_PREFIXES = frozenset(
+    {"Fn9n3f", "Fs9RN3", "27HFmP", "3KcPSJ", "5zWxvq", "7HVGmP"})
+
+
+def _is_pack_convergence(sig):
+    """True when a smart-watcher convergence card names a pack wallet.
+
+    smart-watcher publishes evidence.wallet_names as a comma-joined string
+    of 6-char wallet prefixes (scripts/smart-watcher). Never raises.
+    """
+    try:
+        ev = sig.get("evidence") or {}
+        names = str(ev.get("wallet_names") or "")
+        parts = {p.strip() for p in names.replace(",", " ").split()}
+        return bool(parts & _PACK_PREFIXES)
+    except Exception:
+        return False
+
+
+# Runner gate at entry (user order 2026-10-21, supersedes the pack
+# exclusion above as the ENTRY rule): the CEO account's day-1 bleed came
+# from entering convergence cards at birth size — the coins rugged in
+# minutes, before any exit rung could matter. The pack exclusion tried
+# to fix that by wallet name, but it also blocks the pack's genuine
+# runners (KIMCHI: pack-bought at graduation, carded at $6.05M mcap /
+# ~$320k liq, +2.3x after the card) — and the user's standing order is
+# to trade the highest signals. The gate judges the TAPE, not the name:
+# a Solana card is entered only when the LIVE tape at entry moment is
+# runner-grade per the standing rule ($25k liq / $50k mcap / rising
+# 5m). Pack cards that reach runner grade are admitted and logged, so
+# the ledger can judge pack-at-grade on its own record.
+RUNNER_MIN_LIQ_USD = 25_000.0
+RUNNER_MIN_MCAP_USD = 50_000.0
+
+
+def _fresh_tape(chain, mint):
+    """Fresh DexScreener stats dict for the entry gate. None = unknown."""
+    try:
+        stats = _sources.dexscreener_batch_stats([mint],
+                                                 chain=chain or "solana")
+        return (stats or {}).get(mint) or None
+    except Exception:
+        return None
+
+
+# Consecutive confirmation (2026-10-21, warp-id pattern adopted from
+# the GitHub ecosystem sweep): a single DexScreener print can be a
+# stale or spike read — the pool that looks runner-grade on one fetch
+# is mid-rug on the next. The gate therefore requires the tape to pass
+# on RUNNER_CONFIRM_READS consecutive fresh reads, one rt_sync cadence
+# apart. Fail-closed throughout: a degraded or unknown confirmation
+# read blocks exactly like a failed first read.
+RUNNER_CONFIRM_READS = 2
+RUNNER_CONFIRM_GAP_S = 5.0
+
+
+def _runner_gate_check(mint):
+    """One runner-grade read of the live tape. Returns the bare failure
+    reason ("" when the tape is runner-grade right now)."""
+    st = _fresh_tape("solana", mint)
+    if not st:
+        return "no live tape"
+    liq = float(st.get("usd_liquidity") or 0)
+    mcap = float(st.get("usd_market_cap") or 0)
+    chg = float(st.get("chg_m5") or 0)
+    if liq < RUNNER_MIN_LIQ_USD:
+        return "liq $%.0f < $25k" % liq
+    if mcap < RUNNER_MIN_MCAP_USD:
+        return "mcap $%.0f < $50k" % mcap
+    if chg <= 0:
+        return "not rising (chg_m5 %.1f%%)" % chg
+    return ""
+
+
+def _runner_gate(chain, mint):
+    """(ok, why). Fail-closed on unknown tape. Solana only: the bleed
+    was Solana birth-size entries; other chains keep their existing
+    gates (feeds enforce the rule at fire time, ETH is cost-blocked).
+
+    Tradeoff, stated plainly: the confirmation read BLOCKS this caller
+    for ~RUNNER_CONFIRM_GAP_S on the pass path. ceo-trader consumes
+    sparse bus cards serially (~100/day), so the queue cost is nil and
+    the +5s re-verification is the entire point. (A deferred/async
+    confirm queue would restructure the bus loop for no gain here.)"""
+    if chain != "solana":
+        return True, ""
+    why = _runner_gate_check(mint)
+    if why:
+        return False, "runner gate: " + why
+    for _ in range(RUNNER_CONFIRM_READS - 1):
+        time.sleep(RUNNER_CONFIRM_GAP_S)
+        why = _runner_gate_check(mint)
+        if why:
+            return False, "runner gate unconfirmed: " + why
+    logger.warning("ceo runner gate confirmed x%d %s",
+                   RUNNER_CONFIRM_READS, (mint or "?")[:16])
+    return True, ""
 
 
 # ---- ledger -------------------------------------------------------------
@@ -334,6 +444,17 @@ def _consider_card(sig):
             return _skip(mint, "ceo lane halted by killswitch")
     except Exception:
         pass
+
+    # Runner gate (2026-10-21): Solana entries must be runner-grade on
+    # the live tape RIGHT NOW — this replaces the farmed-pack exclusion
+    # as the entry rule (see _runner_gate). Pack cards at runner grade
+    # are admitted and logged for their own ledger record.
+    ok_gate, why_gate = _runner_gate(chain, mint)
+    if not ok_gate:
+        return _skip(mint, why_gate)
+    if _is_pack_convergence(sig):
+        logger.warning("ceo pack card admitted at runner grade: %s %s",
+                       sig.get("symbol"), mint)
 
     # Fast dedupe/state checks on a locked snapshot (authoritative
     # re-check happens under the write lock below).

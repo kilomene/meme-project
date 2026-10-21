@@ -7,11 +7,21 @@ score 0.0 < 50.0 is guaranteed and every fresh launch fails the tier-1 bar
 by construction. The re-score re-runs ``_sniper_rank`` on LIVE signals at
 +5 and +15 minutes, when there is actually something to score.
 
+2026-10-21 extensions: offsets now run to +30/+60 min (late runners like
+DACITY peaked ~+40 min, outside the old window), and two routings added:
+  * tier-1 promotions also publish to the signal bus (scanner cards
+    never reached it, so promotions fed no other lane).
+  * Mid-zone feed: score >= sniper_feed_min_score (default 40) with the
+    standing runner rule verified on the fresh tape ($25k liq / $50k
+    mcap / positive 5m momentum) + the same safety re-gate → card +
+    bus publish (ledger outcome "promoted-feed").
+
 Routing at each re-score (same bar, fairer trial — never a lower bar):
   * score >= sniper_tier_threshold → fresh ``_instant_verdict`` re-gate
     (safety can only have gotten worse, never assumed same). Pass →
     ``_sniper_stage``: tier-1 card through the normal 4/hour cap.
     Fail → digest queue (it was quality-passed at birth; still WATCH-worthy).
+  * score >= sniper_feed_min_score + runner rule + re-gate → feed card.
   * score >= sniper_digest_min_score (default 25.0) → digest queue.
   * below → honest drop (log + measurement record). No fake queue.
 
@@ -41,10 +51,13 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.rescore")
 REG_KEY = "sniper_rescore"
 LEDGER_KEY = "sniper_rescore_ledger"
 
-_DEFAULT_OFFSETS = (300.0, 900.0)   # +5 min, +15 min
+_DEFAULT_OFFSETS = (300.0, 900.0, 1800.0, 3600.0)  # +5/+15/+30/+60 min
 _DEFAULT_DIGEST_MIN = 25.0
+_DEFAULT_FEED_MIN = 40.0            # mid-zone promotion bar (2026-10-21)
+_FEED_MIN_LIQ_USD = 25_000.0        # standing runner rule, feed-enforced
+_FEED_MIN_MCAP_USD = 50_000.0       # standing runner rule, feed-enforced
 _MAX_REGISTRY = 200
-_MAX_AGE_S = 1200.0                 # registry entries die past this age
+_MAX_AGE_S = 3900.0                 # entries die past max offset + slack
 _LEDGER_MAX = 500
 _LEDGER_TTL_S = 7 * 24 * 3600
 
@@ -80,6 +93,55 @@ def offsets(degen: Any) -> List[float]:
 def digest_min_score(degen: Any) -> float:
     return _f(getattr(degen, "sniper_digest_min_score",
                       _DEFAULT_DIGEST_MIN), _DEFAULT_DIGEST_MIN)
+
+
+def feed_enabled(degen: Any) -> bool:
+    return bool(getattr(degen, "sniper_feed_enabled", True))
+
+
+def feed_min_score(degen: Any) -> float:
+    return _f(getattr(degen, "sniper_feed_min_score",
+                      _DEFAULT_FEED_MIN), _DEFAULT_FEED_MIN)
+
+
+def _publish_feed_signal(payload: Dict[str, Any], mint: str, score: float,
+                         tier: str, mcap: float, tape_stats: Any,
+                         at_s: float, first_ts: float, now: float,
+                         kind: str) -> bool:
+    """Publish a rescore promotion to the signal bus (2026-10-21).
+
+    Scanner cards never reached the bus — only the feed scripts publish
+    there — so even a tier-1 promotion fed nobody downstream (CEO tails
+    the bus; the mirror hooks card fires). Promotions now publish with
+    source ``rescore-tier1`` / ``rescore-feed`` so the lanes see them.
+    Never raises; returns whether the signal landed.
+    """
+    try:
+        try:
+            from . import signal_bus  # noqa: PLC0415 (lazy: init order)
+        except Exception:
+            import signal_bus  # type: ignore  # noqa: PLC0415
+        st = tape_stats or {}
+        sig = signal_bus.make_signal(
+            chain=str(payload.get("chain") or "solana"),
+            source="rescore-" + kind,
+            mint=mint,
+            symbol=str(payload.get("symbol") or ""),
+            score=float(score or 0),
+            tier=tier,
+            age_min=((now - first_ts) / 60.0) if first_ts else 0.0,
+            mcap=float(mcap or 0),
+            liquidity=_f(st.get("usd_liquidity")),
+            buys=int(_f(st.get("buys_m5"))),
+            sells=int(_f(st.get("sells_m5"))),
+            evidence={"rescore_at_s": float(at_s), "promoted": kind},
+            extra={"promoted_from": "early-digest"},
+        )
+        return bool(signal_bus.publish(sig))
+    except Exception:
+        logger.warning("rescore feed publish failed for %s", mint,
+                       exc_info=True)
+        return False
 
 
 def _registry(state: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -173,31 +235,47 @@ def _rebuild(payload: Dict[str, Any]
     return c, new_cand, entry
 
 
-def _fresh_mcap(scanner: Any, state: Dict[str, Any], degen: Any,
-                mint: str, chain: str, now: float) -> float:
-    """Freshest mcap with zero new HTTP when possible.
+def _fresh_stats(scanner: Any, state: Dict[str, Any], degen: Any,
+                 mint: str, chain: str, now: float):
+    """Freshest (mcap, tape_stats) for a re-score. Zero new HTTP when
+    possible.
 
-    1. Fingerprint tracker's in-memory observation series (free).
-    2. Single DexScreener batch fetch (bounded: one call per re-score).
-    0.0 when neither has data — the re-score still runs (rank needs no
-    mcap), only card/anchor emission waits for a real number.
+    1. Fingerprint tracker's in-memory observation series (free) —
+       mcap from the last observation; tape stats synthesized from its
+       m5 fields (no h1 windows in the tracker tuple).
+    2. Single DexScreener batch fetch (bounded: one call per
+       re-score) — full stats dict for the tape fallback.
+    (0.0, None) when neither has data — the re-score still runs (rank
+    needs no mcap), only card/anchor emission waits for a real number.
     """
     try:
         tr = getattr(scanner, "_fp_tracker", None)
         obs = tr.observations(mint) if tr else []
         if obs and now - float(obs[-1][0]) < 600:
-            return _f(obs[-1][1])
+            last = obs[-1]
+            tape = {"buys_m5": last[4], "sells_m5": last[5],
+                    "vol_m5": last[3], "usd_market_cap": last[1],
+                    "price_usd": last[2], "usd_liquidity": last[6]}
+            return _f(last[1]), tape
     except Exception:
         pass
     try:
         from . import sources  # noqa: PLC0415 (lazy: init order)
         stats = sources.dexscreener_batch_stats([mint], chain=chain or
                                                 "solana")
-        return _f((stats.get(mint) or {}).get("usd_market_cap"))
+        st = stats.get(mint) or {}
+        return _f(st.get("usd_market_cap")), (st or None)
     except Exception:
-        logger.warning("rescore fresh-mcap fetch failed for %s", mint,
+        logger.warning("rescore fresh-stats fetch failed for %s", mint,
                        exc_info=True)
-        return 0.0
+        return 0.0, None
+
+
+def _fresh_mcap(scanner: Any, state: Dict[str, Any], degen: Any,
+                mint: str, chain: str, now: float) -> float:
+    """Back-compat wrapper: freshest mcap only (see _fresh_stats)."""
+    mcap, _tape = _fresh_stats(scanner, state, degen, mint, chain, now)
+    return mcap
 
 
 def _record_ledger(state: Dict[str, Any], mint: str, at_s: float,
@@ -278,8 +356,22 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
         except Exception:
             logger.warning("rescore live-history merge failed for %s",
                            mint, exc_info=True)
-        mcap = _fresh_mcap(scanner, state, degen, mint,
-                           str(payload.get("chain") or "solana"), now)
+        mcap, tape_stats = _fresh_stats(
+            scanner, state, degen, mint,
+            str(payload.get("chain") or "solana"), now)
+        # Feed the fresh snapshot INTO the fingerprint tracker
+        # (2026-10-21): rescore mints are out of `candidates`, so the
+        # judge never observes them and the tracker starved — every
+        # rescore ranked fp=None. Observing here accumulates a real
+        # series across offsets (+300s, +900s) so the tracker itself
+        # can score later offsets; the tape fallback covers this one.
+        if tape_stats:
+            try:
+                _tr = getattr(scanner, "_fp_tracker", None)
+                if _tr is not None:
+                    _tr.observe(mint, tape_stats, now)
+            except Exception:
+                pass
         # Feed the fresh point INTO the ranked history (fix 2026-10-20):
         # _fresh_mcap used to be fetched only AFTER ranking, for the
         # log line — so whenever the seen map was sparse the ranker
@@ -298,7 +390,8 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
                 logger.warning("rescore mcap append failed for %s",
                                mint, exc_info=True)
         try:
-            res = scanner._sniper_rank(config, state, c, entry, new_cand)
+            res = scanner._sniper_rank(config, state, c, entry, new_cand,
+                                       tape_stats=tape_stats)
         except Exception:
             logger.exception("rescore rank failed for %s", mint)
             _record_ledger(state, mint, at_s, 0.0, "rank-error", now)
@@ -325,6 +418,9 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
                     config, state, degen, c, new_cand, entry, mcap,
                     tier, "rescore +%.0fs: %s" % (at_s, rg_reason),
                     report, res, now)
+                _publish_feed_signal(
+                    payload, mint, score, "sniper", mcap, tape_stats,
+                    at_s, _f(rec.get("first_ts")), now, "tier1")
                 _record_ledger(state, mint, at_s, score,
                                "promoted-tier1", now)
                 return
@@ -341,6 +437,45 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
             _record_ledger(state, mint, at_s, score,
                            "held-no-mcap", now)
             return
+        # Mid-zone feed (2026-10-21, user's build order): a digest coin
+        # that is GENUINELY RUNNING below the tier-1 bar is fed to the
+        # other lanes instead of rotting in the digest. Bar is the TOP
+        # of the zone (feed_min, default 40) AND the standing runner
+        # rule verified on the fresh tape ($25k liq / $50k mcap /
+        # positive 5m momentum) AND the same fire-time safety re-gate
+        # as tier-1. Card goes through _sniper_stage (4/hour cap at
+        # flush; cap-tripped cards fall back to the digest, not the
+        # floor) and the promotion publishes to the signal bus.
+        if (feed_enabled(degen) and score >= feed_min_score(degen)
+                and mcap >= _FEED_MIN_MCAP_USD and tape_stats
+                and _f(tape_stats.get("usd_liquidity")) >= _FEED_MIN_LIQ_USD
+                and _f(tape_stats.get("chg_m5")) > 0):
+            try:
+                allow, rg_reason, report = scanner._instant_verdict(
+                    degen, c)
+            except Exception:
+                logger.exception("rescore feed re-gate failed for %s",
+                                 mint)
+                allow, rg_reason, report = False, "re-gate-error", None
+            if allow:
+                scanner._sniper_stage(
+                    config, state, degen, c, new_cand, entry, mcap,
+                    tier, "rescore-feed +%.0fs sniper %.1f: %s"
+                    % (at_s, score, rg_reason), report, res, now)
+                _publish_feed_signal(
+                    payload, mint, score, "feed", mcap, tape_stats,
+                    at_s, _f(rec.get("first_ts")), now, "feed")
+                _record_ledger(state, mint, at_s, score,
+                               "promoted-feed", now)
+                logger.warning(
+                    "RESCORE FEED %s %s +%.0fs: sniper %.1f liq $%.0f "
+                    "mcap $%.0f -> card + bus",
+                    payload.get("symbol") or mint[:8], mint, at_s,
+                    score, _f(tape_stats.get("usd_liquidity")), mcap)
+                return
+            logger.warning(
+                "RESCORE feed re-gate blocked %s %s +%.0fs: %s",
+                payload.get("symbol") or mint[:8], mint, at_s, rg_reason)
         if score >= digest_min_score(degen):
             if mcap > 0:
                 scanner._enqueue_early_digest(

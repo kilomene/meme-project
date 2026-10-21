@@ -48,6 +48,7 @@ try:
     from daemon.launch_scanner import killswitch as _ks
     from daemon.launch_scanner import veto as _veto
     from daemon.launch_scanner import safety as _safety
+    from daemon.launch_scanner import sources as _sources
     _HAS_DEPS = True
 except Exception:
     try:
@@ -56,6 +57,7 @@ except Exception:
         import killswitch as _ks
         import veto as _veto
         import safety as _safety
+        import sources as _sources
         _HAS_DEPS = True
     except Exception:
         _HAS_DEPS = False
@@ -84,6 +86,84 @@ LANE_BY_CHAIN = {
 
 DS_CHAIN = {"solana": "solana", "base": "base", "ethereum": "ethereum"}
 HL_INFO = "https://api.hyperliquid.xyz/info"
+
+# Runner gate at entry (2026-10-21, completing the ladder on the user's
+# order): the degen mirror's 37-close record (-$16.28, halted 2026-10-19)
+# came from mirroring cards at BIRTH size — the same bleed the CEO lane
+# had. A Solana card is now mirrored only when the LIVE tape at entry
+# moment is runner-grade per the standing rule ($25k liq / $50k mcap /
+# rising 5m), verified fresh — the card's own fields are not trusted.
+# Identical contract to ceo.py's _runner_gate. Fail-closed on unknown
+# tape. Other chains unchanged (their feeds enforce the rule at fire
+# time; ETH stays cost-blocked; HL has no DexScreener tape).
+RUNNER_MIN_LIQ_USD = 25_000.0
+RUNNER_MIN_MCAP_USD = 50_000.0
+
+
+def _fresh_tape(chain, mint):
+    """Fresh DexScreener stats dict for the entry gate. None = unknown."""
+    try:
+        stats = _sources.dexscreener_batch_stats([mint],
+                                                 chain=chain or "solana")
+        return (stats or {}).get(mint) or None
+    except Exception:
+        return None
+
+
+# Consecutive confirmation (2026-10-21, warp-id pattern adopted from
+# the GitHub ecosystem sweep): a single DexScreener print can be a
+# stale or spike read — the pool that looks runner-grade on one fetch
+# is mid-rug on the next. The gate therefore requires the tape to pass
+# on RUNNER_CONFIRM_READS consecutive fresh reads, one rt_sync cadence
+# apart. Fail-closed throughout: a degraded or unknown confirmation
+# read blocks exactly like a failed first read. Identical contract to
+# ceo.py.
+RUNNER_CONFIRM_READS = 2
+RUNNER_CONFIRM_GAP_S = 5.0
+
+
+def _runner_gate_check(mint):
+    """One runner-grade read of the live tape. Returns the bare failure
+    reason ("" when the tape is runner-grade right now)."""
+    st = _fresh_tape("solana", mint)
+    if not st:
+        return "no live tape"
+    liq = float(st.get("usd_liquidity") or 0)
+    mcap = float(st.get("usd_market_cap") or 0)
+    chg = float(st.get("chg_m5") or 0)
+    if liq < RUNNER_MIN_LIQ_USD:
+        return "liq $%.0f < $25k" % liq
+    if mcap < RUNNER_MIN_MCAP_USD:
+        return "mcap $%.0f < $50k" % mcap
+    if chg <= 0:
+        return "not rising (chg_m5 %.1f%%)" % chg
+    return ""
+
+
+def _runner_gate(chain, mint):
+    """(ok, why). Solana only; fail-closed on unknown tape.
+
+    Tradeoff, stated plainly: the confirmation read BLOCKS the calling
+    feed process for ~RUNNER_CONFIRM_GAP_S, and only on the pass path
+    (a card whose first read already failed returns instantly). The
+    card itself is sent BEFORE mirror_card is called, so the user never
+    waits on this; the cost is a few seconds' delay to that feed's
+    next poll cycle, on the handful of runner-grade Solana cards per
+    day. (A deferred/async confirm queue would restructure every
+    feed's fire site for no gain here.)"""
+    if chain != "solana":
+        return True, ""
+    why = _runner_gate_check(mint)
+    if why:
+        return False, "runner gate: " + why
+    for _ in range(RUNNER_CONFIRM_READS - 1):
+        time.sleep(RUNNER_CONFIRM_GAP_S)
+        why = _runner_gate_check(mint)
+        if why:
+            return False, "runner gate unconfirmed: " + why
+    logger.warning("mirror runner gate confirmed x%d %s",
+                   RUNNER_CONFIRM_READS, (mint or "?")[:16])
+    return True, ""
 
 
 # ---- ledger -------------------------------------------------------------
@@ -284,6 +364,12 @@ def _mirror_card(chain, source, mint, symbol, score, tier,
             return False, "mirror lane %s halted" % lane
     except Exception:
         pass
+
+    # Runner gate (2026-10-21): Solana mirrors must be runner-grade on
+    # the live tape at entry — see _runner_gate.
+    ok_gate, why_gate = _runner_gate(chain, mint)
+    if not ok_gate:
+        return False, why_gate
 
     # Locked read-modify-write: two feeds firing the same mint at once
     # must not double-open (audit 2026-10-18).

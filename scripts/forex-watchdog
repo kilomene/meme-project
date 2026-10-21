@@ -138,6 +138,20 @@ if ! pgrep -f "scripts/ceo-trader" > /dev/null 2>&1; then
     after="$after + ceo-trader"
 fi
 
+# Resident supervisor (2026-10-21): owns/adopts all 21 daemons and
+# restarts any death within ~1-2s (backoff ladder + storm guard), far
+# faster than this cron's 5-minute cycle. This watchdog's remaining
+# job for the roster is to revive the SUPERVISOR itself (e.g. after a
+# VM reboot); the per-daemon stanzas below stay as a fallback for the
+# case where the supervisor cannot run.
+if ! pgrep -f "scripts/supervisor" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/supervisor \
+        >> "$HOME_DIR/log/supervisor.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead supervisor" >> "$WLOG"
+    after="$after + supervisor"
+fi
+
 # Launch radar: PAUSED 2026-10-18 per user (birth-anticipation obsolete under
 # runner-only rule; alerts were warnings, never actionable picks).
 # Daemon intentionally not supervised; script kept on disk for possible revival.

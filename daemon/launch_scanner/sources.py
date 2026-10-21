@@ -253,6 +253,8 @@ def _pair_to_stats(top: Dict[str, Any]) -> Dict[str, Any]:
     chain = str(top.get("chainId") or "")
     pair_addr = str(top.get("pairAddress") or "")
     txns_m5 = (top.get("txns") or {}).get("m5") or {}
+    txns_h1 = (top.get("txns") or {}).get("h1") or {}
+    _chg = top.get("priceChange") or {}
     return {
         "symbol": str(base.get("symbol") or ""),
         "name": str(base.get("name") or ""),
@@ -262,6 +264,14 @@ def _pair_to_stats(top: Dict[str, Any]) -> Dict[str, Any]:
         "vol_m5": _f((top.get("volume") or {}).get("m5")),
         "buys_m5": int(txns_m5.get("buys") or 0),
         "sells_m5": int(txns_m5.get("sells") or 0),
+        # h1 windows (2026-10-21): the sniper tape fallback divides the
+        # m5 rate by the h1 rate to measure acceleration from ONE
+        # snapshot — additive fields, existing consumers unaffected.
+        "vol_h1": _f((top.get("volume") or {}).get("h1")),
+        "buys_h1": int(txns_h1.get("buys") or 0),
+        "sells_h1": int(txns_h1.get("sells") or 0),
+        "chg_m5": _f(_chg.get("m5")),
+        "chg_h1": _f(_chg.get("h1")),
         "url": ("https://dexscreener.com/%s/%s" % (chain, pair_addr)
                 if chain and pair_addr else ""),
         "dex": dex,

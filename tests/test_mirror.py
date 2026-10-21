@@ -71,23 +71,33 @@ class FakeKS:
         return {"lane": lane}
 
 
+_RUNNER_TAPE = {"usd_liquidity": 100_000.0, "usd_market_cap": 500_000.0,
+                "chg_m5": 10.0, "buys_m5": 100, "sells_m5": 40}
+
+
 def _patch_all(price=0.01):
     """Patch deps: veto passes, safety passes, fixed quote price, fake ks."""
     p1 = patch.object(M, "_veto")
     p2 = patch.object(M, "_safety")
     p3 = patch.object(M, "_ks", FakeKS())
     p4 = patch.object(M, "quote_price", return_value=price)
+    p5 = patch.object(M, "_fresh_tape", return_value=dict(_RUNNER_TAPE))
+    # Consecutive-confirmation gap zeroed: both reads still happen,
+    # the suite just doesn't wait 5s between them.
+    p6 = patch.object(M, "RUNNER_CONFIRM_GAP_S", 0.0)
     m_veto = p1.start()
     m_safety = p2.start()
     p3.start()
     p4.start()
+    p5.start()
+    p6.start()
     m_veto.veto_check.return_value = {"passed": True, "vetoes": []}
     m_safety.check_token.return_value = {"passed": True, "unknown": False}
     FakeKS.reset()
     # fresh ledger per test
     if os.path.exists(M.LEDGER_PATH):
         os.remove(M.LEDGER_PATH)
-    return (p1, p2, p3, p4)
+    return (p1, p2, p3, p4, p5, p6)
 
 
 def _unpatch(ps):
@@ -119,6 +129,72 @@ check("mirror: entry snapshot kept",
 # idempotent
 ok2, why2 = _open()
 check("mirror: duplicate mint rejected", not ok2)
+_unpatch(ps)
+
+# runner gate at entry (2026-10-21): Solana mirrors must be runner-grade
+# on the live tape — thin liq / low mcap / falling / unknown all block.
+ps = _patch_all(price=0.01)
+with patch.object(M, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE, usd_liquidity=8_000.0)):
+    ok, why = _open(mint="THIN1")
+check("mirror: runner gate blocks thin liquidity",
+      not ok and "runner gate" in why and "liq" in why)
+with patch.object(M, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE,
+                                    usd_market_cap=30_000.0)):
+    ok, why = _open(mint="LOWMC")
+check("mirror: runner gate blocks low mcap",
+      not ok and "runner gate" in why and "mcap" in why)
+with patch.object(M, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE, chg_m5=-3.0)):
+    ok, why = _open(mint="FALL1")
+check("mirror: runner gate blocks falling tape",
+      not ok and "runner gate" in why and "not rising" in why)
+with patch.object(M, "_fresh_tape", return_value=None):
+    ok, why = _open(mint="DARK1")
+check("mirror: runner gate fail-closed on unknown tape",
+      not ok and "no live tape" in why)
+check("mirror: gated entries open nothing",
+      len(M.open_positions()) == 0)
+ok, why = _open(mint="RUNNER1")
+check("mirror: runner-grade tape opens", ok)
+# Gate is Solana-only: a Base card never consults the tape.
+with patch.object(M, "_fresh_tape", return_value=None) as mt:
+    ok, why = _open(chain="base", mint="BASE1", price=0.02)
+check("mirror: runner gate does not apply to base",
+      ok and mt.call_count == 0)
+# Consecutive confirmation (2026-10-21): the tape must pass on TWO
+# consecutive fresh reads — a degraded or dark second read blocks.
+with patch.object(M, "_fresh_tape",
+                  side_effect=[dict(_RUNNER_TAPE),
+                               dict(_RUNNER_TAPE, chg_m5=-2.0)]) as mt:
+    ok, why = _open(mint="CONF1")
+check("mirror: confirm read degraded (falling) blocks",
+      not ok and "unconfirmed" in why and "not rising" in why
+      and mt.call_count == 2)
+with patch.object(M, "_fresh_tape",
+                  side_effect=[dict(_RUNNER_TAPE), None]) as mt:
+    ok, why = _open(mint="CONF2")
+check("mirror: confirm read unknown blocks fail-closed",
+      not ok and "unconfirmed" in why and "no live tape" in why
+      and mt.call_count == 2)
+with patch.object(M, "_fresh_tape",
+                  side_effect=[dict(_RUNNER_TAPE),
+                               dict(_RUNNER_TAPE)]) as mt:
+    ok, why = _open(mint="CONF3")
+check("mirror: two good reads confirm and open",
+      ok and mt.call_count == 2)
+# A first-read failure never pays for the confirmation read.
+with patch.object(M, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE,
+                                    usd_liquidity=8_000.0)) as mt:
+    ok, why = _open(mint="CONF4")
+check("mirror: first-read failure skips confirmation",
+      not ok and "unconfirmed" not in why and mt.call_count == 1)
+check("mirror: unconfirmed entries open nothing",
+      "CONF1" not in M.open_positions()
+      and "CONF2" not in M.open_positions()
+      and "CONF4" not in M.open_positions())
 _unpatch(ps)
 
 # chain routing

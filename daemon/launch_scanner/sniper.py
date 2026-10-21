@@ -36,6 +36,82 @@ def _clamp01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
 
+# ----------------------------------------------------------------------
+# Market-tape fallback fingerprint (2026-10-21, KIMCHI post-mortem)
+#
+# The fp tracker only accumulates polls for mints the judge cycles
+# while they sit in `candidates`. Migration/logstream candidates are
+# ranked (birth + rescore) with the tracker at None — in the live log
+# the max sniper score ever recorded was 6.0 of 100 (bar 50): fp (30)
+# and pressure (10) were dead for the entire graduated-runner class.
+# This fallback computes the SAME shape of composite from one live
+# DexScreener snapshot: buy-rate acceleration (m5 rate vs h1 rate
+# instead of last-poll vs earlier-poll mean), volume acceleration,
+# and buy pressure. Holder growth is unobservable from tape, so the
+# composite is CAPPED at 70 and can never verdict HOT — the missing
+# 20-pt holder component is an honest discount, not a free pass.
+# ----------------------------------------------------------------------
+TAPE_COMPOSITE_CAP = 70.0
+
+
+def tape_composite(stats: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Fingerprint-shaped composite from one market snapshot.
+
+    ``stats`` is a sources._pair_to_stats dict (buys_m5/sells_m5,
+    buys_h1/sells_h1, vol_m5/vol_h1). Returns None when the snapshot
+    carries no usable transaction data at all. Never raises.
+    """
+    try:
+        if not stats:
+            return None
+        b5 = float(stats.get("buys_m5") or 0)
+        s5 = float(stats.get("sells_m5") or 0)
+        b1 = float(stats.get("buys_h1") or 0)
+        s1 = float(stats.get("sells_h1") or 0)
+        v5 = float(stats.get("vol_m5") or 0)
+        v1 = float(stats.get("vol_h1") or 0)
+        if (b5 + s5) <= 0 and (b1 + s1) <= 0:
+            return None
+        # Buy pressure: widest window with data (h1 is less noisy).
+        if (b1 + s1) > 0:
+            pressure = b1 / (b1 + s1)
+        else:
+            pressure = b5 / (b5 + s5)
+        # Rate acceleration: per-minute m5 rate vs per-minute h1 rate.
+        # Mirrors fingerprints.py (last vs earlier mean, cap 4x). When
+        # the h1 window is empty but m5 is active, the mint is newer
+        # than the window — treat as max acceleration only if the m5
+        # count is meaningful (>=10 buys), else neutral 1.0.
+        def _accel(m5_val: float, h1_val: float, min_m5: float) -> float:
+            r5 = m5_val / 5.0
+            r1 = h1_val / 60.0
+            if r1 > 0:
+                return min(9.99, r5 / r1)
+            return 4.0 if m5_val >= min_m5 else 1.0
+        buy_accel = _accel(b5, b1, 10.0)
+        vol_accel = _accel(v5, v1, 1000.0)
+        parts = [
+            (30.0, min(buy_accel, 4.0) / 4.0),
+            (25.0, min(vol_accel, 4.0) / 4.0),
+            (15.0, pressure),
+        ]
+        total_w = sum(w for w, _ in parts)
+        composite = round(sum(w * v for w, v in parts) / total_w * 100.0, 1)
+        composite = min(composite, TAPE_COMPOSITE_CAP)
+        verdict = "WARMING" if composite >= 45.0 else "COLD"
+        return {
+            "composite": composite,
+            "verdict": verdict,
+            "buy_accel": round(buy_accel, 2),
+            "vol_accel": round(vol_accel, 2),
+            "holder_growth_pct": None,
+            "buy_pressure": round(pressure, 3),
+            "source": "tape",
+        }
+    except Exception:
+        return None
+
+
 def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     """Score a quality-passed candidate 0-100 for runner probability.
 
@@ -82,10 +158,12 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(fp, (int, float)) and fp > 0:
         parts.append(w_fp * _clamp01(float(fp) / 100.0))
         verdict = (signals.get("fp_verdict") or "").upper()
+        _tape = signals.get("fp_source") == "tape"
         if verdict == "HOT":
             reasons.append("HOT fingerprint")
         elif verdict == "WARMING":
-            reasons.append("warming fingerprint")
+            reasons.append("warming tape print" if _tape
+                           else "warming fingerprint")
 
     # Tracked smart-wallet buys: effective (grade-weighted) buys.
     # Continuous share of the weight: 2.0 effective buys earn it all —
@@ -183,6 +261,7 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
                                _num(snap.get("smart_buys"), 0.0)),
         "fp": _num(snap.get("fp_composite"), 0.0),
         "fp_verdict": str(snap.get("fp_verdict") or ""),
+        "fp_source": str(snap.get("fp_source") or ""),
         "rising_polls": _num(snap.get("rising_polls"), 0.0),
         "buy_pressure": _num(snap.get("buy_pressure"), 0.0),
         "hot_deployer": bool(snap.get("hot_deployer")),
@@ -208,7 +287,9 @@ def sniper_line(result: Optional[Dict[str, Any]]) -> str:
 
 def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
                     mint: Optional[str],
-                    entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                    entry: Optional[Dict[str, Any]],
+                    tape_stats: Optional[Dict[str, Any]] = None
+                    ) -> Dict[str, Any]:
     """Gather the live signals for one candidate. Never raises, never
     does I/O beyond cheap local reads: fingerprint tracker (in-memory),
     smart-money activity (in-memory), mcap history (in-memory), and the
@@ -234,10 +315,23 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
             signals["fp_composite"] = sc.get("composite")
             signals["fp_verdict"] = sc.get("verdict")
             signals["buy_pressure"] = sc.get("buy_pressure")
+            signals["fp_source"] = "tracker"
             try:
                 signals["rising_polls"] = int(sc.get("rising_buys") or 0)
             except (TypeError, ValueError):
                 pass
+        elif tape_stats and bool(getattr(
+                degen, "sniper_tape_fallback_enabled", True)):
+            # Tape fallback (2026-10-21): the tracker never accumulated
+            # polls for this mint (migration/logstream class) — judge
+            # the live market tape instead of scoring 0 by default.
+            # The tracker stays authoritative whenever it has a score.
+            tc = tape_composite(tape_stats)
+            if tc:
+                signals["fp_composite"] = tc.get("composite")
+                signals["fp_verdict"] = tc.get("verdict")
+                signals["buy_pressure"] = tc.get("buy_pressure")
+                signals["fp_source"] = "tape"
     except Exception:
         pass
     # Tracked smart-wallet buys (distinct wallets, recent activity),

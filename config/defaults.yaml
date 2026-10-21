@@ -1140,8 +1140,16 @@ degen:
   # and stages a tier-1 card (4/hour cap); >= sniper_digest_min_score
   # joins the digest; below is honestly dropped (logged + measured).
   sniper_rescore_enabled: true
-  sniper_rescore_at_s: [300, 900]
+  # +30/+60min offsets added 2026-10-21: DACITY peaked ~+40min, outside
+  # the old +15min window — late runners were structurally invisible.
+  sniper_rescore_at_s: [300, 900, 1800, 3600]
   sniper_digest_min_score: 25.0
+  # Mid-zone feed (2026-10-21): a digest coin scoring >= feed_min with
+  # the runner rule verified on fresh tape ($25k liq / $50k mcap / rising
+  # 5m) and a passed safety re-gate is promoted to a card + signal bus
+  # instead of rotting in the digest. Set enabled=false to silence.
+  sniper_feed_enabled: true
+  sniper_feed_min_score: 40.0
   # --- grade-weighted smart wallets (2026-10-09) ---
   # The sniper's 35pt smart-wallet signal used to count every tracked
   # wallet equally. Now each buying wallet is weighted by its reconciled

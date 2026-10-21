@@ -69,18 +69,28 @@ class FakeKS:
 FAKE_KS = FakeKS()
 
 
+_RUNNER_TAPE = {"usd_liquidity": 100_000.0, "usd_market_cap": 500_000.0,
+                "chg_m5": 10.0, "buys_m5": 100, "sells_m5": 40}
+
+
 def _patch_all(price=0.01):
     p1 = patch.object(C, "_veto")
     p2 = patch.object(C, "_safety")
     p3 = patch.object(C, "_ks", FAKE_KS)
     p4 = patch.object(C, "quote_price", return_value=price)
+    p5 = patch.object(C, "_fresh_tape", return_value=dict(_RUNNER_TAPE))
+    # Consecutive-confirmation gap zeroed: the gate still performs both
+    # reads, the suite just doesn't wait 5s between them.
+    p6 = patch.object(C, "RUNNER_CONFIRM_GAP_S", 0.0)
     m_veto = p1.start()
     m_safety = p2.start()
     p3.start()
     p4.start()
+    p5.start()
+    p6.start()
     m_veto.veto_check.return_value = {"passed": True, "vetoes": []}
     m_safety.check_token.return_value = {"passed": True, "unknown": False}
-    return (p1, p2, p3, p4)
+    return (p1, p2, p3, p4, p5, p6)
 
 
 def _unpatch(ps):
@@ -189,6 +199,70 @@ with patch.object(C, "_veto") as mv:
     ok, why = C.consider_card(_sig(mint="MINTV"))
 check("ceo: veto at entry blocks", not ok and "veto" in why.lower())
 check("ceo: vetoed entry debits nothing", C.account_cash() == 100.00)
+_unpatch(ps)
+
+# runner gate at entry (2026-10-21): Solana entries must be runner-grade
+# on the live tape — thin liq / low mcap / falling / unknown all block.
+ps = _fresh()
+with patch.object(C, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE, usd_liquidity=9_000.0)):
+    ok, why = C.consider_card(_sig(mint="THIN1"))
+check("ceo: runner gate blocks thin liquidity",
+      not ok and "runner gate" in why and "liq" in why)
+with patch.object(C, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE,
+                                    usd_market_cap=20_000.0)):
+    ok, why = C.consider_card(_sig(mint="LOWMC"))
+check("ceo: runner gate blocks low mcap",
+      not ok and "runner gate" in why and "mcap" in why)
+with patch.object(C, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE, chg_m5=-4.0)):
+    ok, why = C.consider_card(_sig(mint="FALL1"))
+check("ceo: runner gate blocks falling tape",
+      not ok and "runner gate" in why and "not rising" in why)
+with patch.object(C, "_fresh_tape", return_value=None):
+    ok, why = C.consider_card(_sig(mint="DARK1"))
+check("ceo: runner gate fail-closed on unknown tape",
+      not ok and "no live tape" in why)
+check("ceo: gated entries debit nothing", C.account_cash() == 100.00)
+# A KIMCHI-grade tape (graduated, deep liq, rising) opens.
+ok, why = C.consider_card(_sig(mint="RUNNER1"))
+check("ceo: runner-grade tape opens", ok)
+# The gate is Solana-only: a Base card never consults the tape.
+with patch.object(C, "_fresh_tape", return_value=None) as mt:
+    ok, why = C.consider_card(_sig(chain="base", mint="BASE1"))
+check("ceo: runner gate does not apply to base", ok and mt.call_count == 0)
+# Consecutive confirmation (2026-10-21): the tape must pass on TWO
+# consecutive fresh reads — a degraded or dark second read blocks.
+with patch.object(C, "_fresh_tape",
+                  side_effect=[dict(_RUNNER_TAPE),
+                               dict(_RUNNER_TAPE,
+                                    usd_liquidity=9_000.0)]) as mt:
+    ok, why = C.consider_card(_sig(mint="CONF1"))
+check("ceo: confirm read degraded (liq) blocks",
+      not ok and "unconfirmed" in why and "liq" in why
+      and mt.call_count == 2)
+with patch.object(C, "_fresh_tape",
+                  side_effect=[dict(_RUNNER_TAPE), None]) as mt:
+    ok, why = C.consider_card(_sig(mint="CONF2"))
+check("ceo: confirm read unknown blocks fail-closed",
+      not ok and "unconfirmed" in why and "no live tape" in why
+      and mt.call_count == 2)
+with patch.object(C, "_fresh_tape",
+                  side_effect=[dict(_RUNNER_TAPE),
+                               dict(_RUNNER_TAPE)]) as mt:
+    ok, why = C.consider_card(_sig(mint="CONF3"))
+check("ceo: two good reads confirm and open",
+      ok and mt.call_count == 2)
+check("ceo: unconfirmed entries debit nothing extra",
+      "CONF1" not in C.open_positions()
+      and "CONF2" not in C.open_positions())
+# A first-read failure never pays for the confirmation read.
+with patch.object(C, "_fresh_tape",
+                  return_value=dict(_RUNNER_TAPE, chg_m5=-1.0)) as mt:
+    ok, why = C.consider_card(_sig(mint="CONF4"))
+check("ceo: first-read failure skips confirmation",
+      not ok and "unconfirmed" not in why and mt.call_count == 1)
 _unpatch(ps)
 
 

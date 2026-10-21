@@ -38,6 +38,11 @@ try:
     _HAS_LPLOCK = True
 except ImportError:
     _HAS_LPLOCK = False
+try:
+    import saturation
+    _HAS_SATURATION = True
+except ImportError:
+    _HAS_SATURATION = False
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -467,6 +472,8 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
             source="smart-watcher",
             supply=(lp_lock.token_supply("solana", mint)
                     if _HAS_LPLOCK else ""),
+            saturation=(saturation.saturation_line(info["symbol"])
+                        if _HAS_SATURATION else ""),
         )
     else:
         card_text = "\n".join([
@@ -537,11 +544,17 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
 
     Returns one of "fired" / "blocked" / "stale" / "capped".
 
-    On retries the staleness skip is NOT applied: the anchor buy is
-    minutes old by design, and the runner gate's current-rising check
-    (plus safety + liq/mcap floors, re-run on live data) is the chase
-    protection — the standing runner rule judges the coin on the tape
-    NOW, not on how far it has come since the first wallet bought.
+    Staleness (2026-10-21, CEO fix): the run-up since the FIRST
+    sighting's MARKET price (anchor_price_usd) is journaled on the
+    record at every attempt (runup_mult), and a band applies on
+    retries too — 1.5x on the first attempt, 2.0x on retries. The old
+    retry exemption was the hole: 8 of the last 9 converged cards
+    fired via retry with NO staleness check, and the follower-grade
+    ledger shows copying these wallets at card price loses ~44-48%
+    per follow — the pack's move is usually DONE by card time.
+    Retries still judge the live tape via the runner gate; the 2.0x
+    band only cuts cards where the move already doubled past the
+    price when the pack first appeared.
     """
     logger.warning("CONVERGENCE FIRE%s: %d independent wallets on %s",
                    " (retry)" if retry else "", n_groups, mint[:8])
@@ -578,17 +591,45 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
     if toxic:
         logger.warning("TOXIC BLOCK %s: %s", mint[:8], tox_reason)
         return _block(tox_reason)
-    # Staleness: 50%-pump skip vs the FIRST wallet's real buy price.
-    # First attempt only — retries judge the live tape via the runner
-    # gate instead (see docstring).
+    # Staleness: pump skip vs the MARKET price at first sighting
+    # (anchor_price_usd, snapshotted in handle_sighting). Band: 1.5x
+    # first attempt, 2.0x on retries. The measured run-up is journaled
+    # on the record either way so the lane verdict can tune the bands
+    # from data, not opinion.
+    # NEVER anchor on the tx-implied buy_price_sol again: that field
+    # is net balance-delta accounting and reads ~300x off market on
+    # bundled/split buys — proven on KIMCHI (2026-10-21): recorded
+    # anchor $0.0204/token vs true ~$0.000065 at graduation (996.8M
+    # supply). The old gate compared against fiction and never fired.
     sightings = sorted(rec.get("sightings") or [],
                        key=lambda s: s.get("buy_ts") or 0)
-    first = sightings[0] if sightings else {}
-    if not retry and is_stale(first.get("buy_price_sol"),
-                              info.get("price"), get_sol_usd()):
-        logger.warning("STALE SKIP %s: pumped >=50%% since first "
-                       "wallet buy", mint[:8])
-        rec["last_block_reason"] = "stale: +50% since first wallet buy"
+    anchor = 0.0
+    px = 0.0
+    try:
+        anchor = float(rec.get("anchor_price_usd") or 0)
+        px = float(info.get("price") or 0)
+    except Exception:
+        anchor, px = 0.0, 0.0
+    if anchor <= 0 and px > 0:
+        # No sighting-time snapshot (DexScreener indexing lag): anchor
+        # HERE so retries judge from this price; this attempt fails
+        # open on staleness exactly once.
+        rec["anchor_price_usd"] = px
+        rec["anchor_ts"] = time.time()
+        anchor = px
+    runup = (px / anchor) if (anchor > 0 and px > 0) else None
+    if runup is not None:
+        rec["runup_mult"] = round(runup, 3)
+        rec["runup_ts"] = time.time()
+    band = 2.0 if retry else 1.5
+    if runup is not None and runup >= band:
+        logger.warning("STALE SKIP %s: pumped +%.0f%% since first "
+                       "sighting (band +%.0f%%, %s)", mint[:8],
+                       (runup - 1) * 100, (band - 1) * 100,
+                       "retry" if retry else "first attempt")
+        rec["last_block_reason"] = (
+            "stale: +%.0f%% since first sighting"
+            % ((runup - 1) * 100))
         return "stale"
     wallet_names = ", ".join(sorted({str(s.get("wallet") or "")[:6]
                                      for s in sightings if s.get("wallet")}))
@@ -672,6 +713,20 @@ def handle_sighting(wallet, buy, registry, seen):
     buy_price = (sol_spent / tokens) if tokens > 0 and sol_spent > 0 else 0.0
     rec = add_sighting(ledger, mint, wallet, group, buy_ts, buy_price,
                        sol_spent, now)
+    # Anchor snapshot (2026-10-21): MARKET price when the pack first
+    # touched this mint. Staleness/run-up is judged against this —
+    # never against the tx-implied buy price (net-delta accounting,
+    # ~300x off market on bundled buys; see try_fire docstring).
+    # Fail-soft: a missing anchor is retried on the next sighting and
+    # finally anchored at the first fire attempt.
+    if not rec.get("anchor_price_usd"):
+        try:
+            _ainfo = enrich(mint)
+            if _ainfo and float(_ainfo.get("price") or 0) > 0:
+                rec["anchor_price_usd"] = float(_ainfo["price"])
+                rec["anchor_ts"] = now
+        except Exception:
+            pass
     n_groups, converged = eval_convergence(rec.get("sightings") or [])
     if not converged:
         save_convergence(ledger)
@@ -985,7 +1040,7 @@ def main():
                 # buy only records a sighting — the card fires when a 2nd
                 # INDEPENDENT wallet buys the same mint within 15 min, and
                 # is skipped when the token already pumped >=50% since the
-                # first wallet's real on-chain buy price.
+                # market price at first sighting (anchor_price_usd).
                 seen_this_cycle = set()
                 for buy in buys:
                     mint = buy.get("mint", "")

@@ -75,6 +75,11 @@ try:
 except ImportError:
     _HAS_LPLOCK = False
 try:
+    import saturation
+    _HAS_SATURATION = True
+except ImportError:
+    _HAS_SATURATION = False
+try:
     from signal_bus import make_signal, publish, feed_enabled, track_callback
     _HAS_BUS = True
 except ImportError:
@@ -483,6 +488,9 @@ def build_text(pool, score, reasons, safety_reason, lp_badge):
                        "this card is a signal only. "
                        "💸 If this rugs, you lose your full stake." % label),
             chain=chain, source="locked-liq", supply=supply,
+            saturation=(saturation.saturation_line(pool["name"])
+                        if _HAS_SATURATION and chain == "solana"
+                        else ""),
         )
     lines = [
         "🔒 LOCKED-LIQ %s — $%s (score %.0f/100)"

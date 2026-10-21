@@ -109,6 +109,10 @@ def build_card(
     # Total token supply, preformatted ("1.0B") via lp_lock.token_supply().
     # Empty = omitted (chain doesn't expose it or the lookup failed).
     supply: str = "",
+    # Ticker saturation line, pre-rendered by saturation.saturation_line()
+    # ("🎭 7th $PEPE today — ..."). Empty = omitted (count < 2, non-Solana
+    # card, or the census lookup failed soft).
+    saturation: str = "",
 ) -> str:
     """Build a 3-second scannable card."""
     color = signal_color(score, smart_wallets > 0, is_runner)
@@ -164,6 +168,10 @@ def build_card(
     # Line 5b: LP-LOCK — EVM runner feeds only (Solana/HL pass "")
     if lp_lock:
         lines.append(lp_lock)
+
+    # Line 5c: TICKER SATURATION — Solana pump.fun cards only
+    if saturation:
+        lines.append(saturation)
 
     # Phase 0: chain + source tag (the card's provenance)
     chain_key = (chain or "solana").lower()

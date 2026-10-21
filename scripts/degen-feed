@@ -30,6 +30,11 @@ try:
     _HAS_LPLOCK = True
 except ImportError:
     _HAS_LPLOCK = False
+try:
+    import saturation
+    _HAS_SATURATION = True
+except ImportError:
+    _HAS_SATURATION = False
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -408,6 +413,15 @@ def passes_hard_filters(pool, knobs):
     # Price must not be dumping on 15m
     if pool.get("chg_m15", 0) < -30:
         return False, "dumping"
+    # ANTI-CHASE hard cap (2026-10-21, CEO fix): peak tracker on the
+    # last 40 cards — only 12% ever traded above the card price after
+    # the card, median post-card peak 0.107x. A coin already +50% in
+    # 5m has paid its move to earlier buyers; carding it hands the
+    # follower the top. Rising is still required (runner rule) and
+    # the +10-30%/5m zone still scores best in score_pool — this only
+    # cuts the vertical-top tail the old -15pt penalty let through.
+    if pool.get("chg_m5", 0) >= 50:
+        return False, "chasing: +%.0f%%/5m vertical top" % pool["chg_m5"]
     return True, ""
 
 
@@ -864,6 +878,8 @@ def main():
                         source="degen-feed",
                         supply=(lp_lock.token_supply("solana", mint)
                                 if _HAS_LPLOCK else ""),
+                        saturation=(saturation.saturation_line(
+                            pool["name"]) if _HAS_SATURATION else ""),
                     )
                 else:
                     lines = [

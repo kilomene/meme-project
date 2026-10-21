@@ -19,7 +19,7 @@ from daemon.launch_scanner import rescore
 def _degen(**kw):
     base = dict(
         sniper_rescore_enabled=True,
-        sniper_rescore_at_s=[300, 900],
+        sniper_rescore_at_s=[300, 900, 1800, 3600],
         sniper_digest_min_score=25.0,
         sniper_tier_threshold=50.0,
         sniper_enabled=True,
@@ -56,7 +56,7 @@ class _Scanner:
         self.rank_calls = 0
         self._fp_tracker = None
 
-    def _sniper_rank(self, config, state, c, entry, new_cand):
+    def _sniper_rank(self, config, state, c, entry, new_cand, tape_stats=None):
         self.rank_calls += 1
         return {"score": self._rank_score, "tier": "sniper",
                 "threshold": 50.0, "reasons": [], "enabled": True,
@@ -105,6 +105,16 @@ class RescoreRegisterTest(unittest.TestCase):
 
 
 class RescorePollTest(unittest.TestCase):
+    def setUp(self):
+        # The bus is PRODUCTION state: no test may ever publish to it.
+        # Tests that assert on publishing patch again locally (theirs
+        # shadows this one inside the with-block).
+        self._bus_patch = unittest.mock.patch.object(
+            rescore, "_publish_feed_signal",
+            unittest.mock.Mock(return_value=True))
+        self._bus_patch.start()
+        self.addCleanup(self._bus_patch.stop)
+
     def _state_with(self, mint, first_ts, fired=None):
         return {"sniper_rescore": {
             mint: {"first_ts": first_ts, "fired": list(fired or []),
@@ -115,7 +125,7 @@ class RescorePollTest(unittest.TestCase):
         now = time.time()
         state = self._state_with("M1", now - 100)
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=30000.0):
+                rescore, "_fresh_stats", return_value=(30000.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.rank_calls, 0)
         self.assertIn("M1", state["sniper_rescore"])
@@ -127,7 +137,7 @@ class RescorePollTest(unittest.TestCase):
         now = time.time()
         state = self._state_with("M1", now - 300)
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=40000.0):
+                rescore, "_fresh_stats", return_value=(40000.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.rank_calls, 1)
         self.assertEqual(len(sc.staged), 1)
@@ -146,7 +156,7 @@ class RescorePollTest(unittest.TestCase):
         now = time.time()
         state = self._state_with("M1", now - 300)
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=40000.0):
+                rescore, "_fresh_stats", return_value=(40000.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.staged, [])
         self.assertEqual(len(sc.digested), 1)
@@ -159,25 +169,113 @@ class RescorePollTest(unittest.TestCase):
         now = time.time()
         state = self._state_with("M1", now - 300)
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=25000.0):
+                rescore, "_fresh_stats", return_value=(25000.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.staged, [])
         self.assertEqual(len(sc.digested), 1)
         led = state["sniper_rescore_ledger"]["M1"]
         self.assertEqual(led["outcome"], "digest")
 
+    # --- mid-zone feed (2026-10-21) -------------------------------------
+    _RUNNING_TAPE = {"usd_liquidity": 30000.0, "chg_m5": 12.0,
+                     "buys_m5": 100, "sells_m5": 40,
+                     "usd_market_cap": 80000.0}
+
+    def _feed_poll(self, sc, tape, mcap=80000.0, cfg=None):
+        now = time.time()
+        state = self._state_with("M1", now - 300)
+        pub = unittest.mock.Mock(return_value=True)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_stats", return_value=(mcap, tape)), \
+                unittest.mock.patch.object(
+                rescore, "_publish_feed_signal", pub):
+            rescore.poll(sc, cfg or _cfg(), state, now)
+        return state, pub
+
+    def test_feed_promotion_midzone_running(self):
+        sc = _Scanner(rank_score=45.0)
+        state, pub = self._feed_poll(sc, dict(self._RUNNING_TAPE))
+        self.assertEqual(len(sc.staged), 1)
+        self.assertEqual(sc.digested, [])
+        self.assertEqual(pub.call_count, 1)
+        self.assertEqual(pub.call_args[0][-1], "feed")
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "promoted-feed")
+
+    def test_feed_blocked_thin_liquidity(self):
+        sc = _Scanner(rank_score=45.0)
+        tape = dict(self._RUNNING_TAPE, usd_liquidity=10000.0)
+        state, pub = self._feed_poll(sc, tape)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        self.assertEqual(pub.call_count, 0)
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "digest")
+
+    def test_feed_blocked_falling_tape(self):
+        sc = _Scanner(rank_score=45.0)
+        tape = dict(self._RUNNING_TAPE, chg_m5=-5.0)
+        state, pub = self._feed_poll(sc, tape)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        self.assertEqual(pub.call_count, 0)
+
+    def test_feed_blocked_low_mcap(self):
+        sc = _Scanner(rank_score=45.0)
+        state, pub = self._feed_poll(sc, dict(self._RUNNING_TAPE),
+                                     mcap=30000.0)
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        self.assertEqual(pub.call_count, 0)
+
+    def test_feed_regate_fail_falls_to_digest(self):
+        sc = _Scanner(rank_score=45.0,
+                      regate=(False, "safety-fail: honeypot",
+                              {"score": 1, "passed": False}))
+        state, pub = self._feed_poll(sc, dict(self._RUNNING_TAPE))
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        self.assertEqual(pub.call_count, 0)
+        led = state["sniper_rescore_ledger"]["M1"]
+        self.assertEqual(led["outcome"], "digest")
+
+    def test_feed_disabled_by_config(self):
+        sc = _Scanner(rank_score=45.0)
+        state, pub = self._feed_poll(
+            sc, dict(self._RUNNING_TAPE),
+            cfg=_cfg(sniper_feed_enabled=False))
+        self.assertEqual(sc.staged, [])
+        self.assertEqual(len(sc.digested), 1)
+        self.assertEqual(pub.call_count, 0)
+
+    def test_tier1_promotion_also_publishes_bus(self):
+        sc = _Scanner(rank_score=80.0,
+                      regate=(True, "quality-pass score 90",
+                              {"score": 90, "passed": True}))
+        now = time.time()
+        state = self._state_with("M1", now - 300)
+        pub = unittest.mock.Mock(return_value=True)
+        with unittest.mock.patch.object(
+                rescore, "_fresh_stats", return_value=(40000.0, None)), \
+                unittest.mock.patch.object(
+                rescore, "_publish_feed_signal", pub):
+            rescore.poll(sc, _cfg(), state, now)
+        self.assertEqual(len(sc.staged), 1)
+        self.assertEqual(pub.call_count, 1)
+        self.assertEqual(pub.call_args[0][-1], "tier1")
+
     def test_honest_drop_below_digest_bar(self):
         sc = _Scanner(rank_score=10.0)
         now = time.time()
-        state = self._state_with("M1", now - 900)
+        state = self._state_with("M1", now - 3700)
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=21000.0):
+                rescore, "_fresh_stats", return_value=(21000.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.staged, [])
         self.assertEqual(sc.digested, [])
         led = state["sniper_rescore_ledger"]["M1"]
         self.assertEqual(led["outcome"], "dropped")
-        # Both offsets fired -> registry entry retired.
+        # All four offsets fired -> registry entry retired.
         self.assertNotIn("M1", state.get("sniper_rescore", {}))
 
     def test_second_offset_fires_independently(self):
@@ -185,16 +283,18 @@ class RescorePollTest(unittest.TestCase):
         now = time.time()
         state = self._state_with("M1", now - 900, fired=[300.0])
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=25000.0):
+                rescore, "_fresh_stats", return_value=(25000.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.rank_calls, 1)
         self.assertEqual(len(sc.digested), 1)
-        self.assertNotIn("M1", state.get("sniper_rescore", {}))
+        # +1800/+3600 offsets (2026-10-21) still pending -> entry stays.
+        self.assertIn("M1", state.get("sniper_rescore", {}))
+        self.assertIn(900.0, state["sniper_rescore"]["M1"]["fired"])
 
     def test_stale_registry_entry_pruned(self):
         sc = _Scanner(rank_score=80.0)
         now = time.time()
-        state = self._state_with("M1", now - 2000)
+        state = self._state_with("M1", now - 4000)
         rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.rank_calls, 0)
         self.assertNotIn("M1", state.get("sniper_rescore", {}))
@@ -213,7 +313,7 @@ class RescorePollTest(unittest.TestCase):
         now = time.time()
         state = self._state_with("M1", now - 300)
         with unittest.mock.patch.object(
-                rescore, "_fresh_mcap", return_value=0.0):
+                rescore, "_fresh_stats", return_value=(0.0, None)):
             rescore.poll(sc, _cfg(), state, now)
         self.assertEqual(sc.rank_calls, 1)
         self.assertEqual(sc.staged, [])
@@ -265,7 +365,7 @@ class RescoreLiveHistoryTest(unittest.TestCase):
         captured = {}
 
         class CapScanner(_Scanner):
-            def _sniper_rank(self, config, state, c, entry, new_cand):
+            def _sniper_rank(self, config, state, c, entry, new_cand, tape_stats=None):
                 captured["mcap"] = list(entry.get("mcap") or [])
                 return super()._sniper_rank(config, state, c, entry,
                                             new_cand)
@@ -285,7 +385,7 @@ class RescoreLiveHistoryTest(unittest.TestCase):
         captured = {}
 
         class CapScanner(_Scanner):
-            def _sniper_rank(self, config, state, c, entry, new_cand):
+            def _sniper_rank(self, config, state, c, entry, new_cand, tape_stats=None):
                 captured["mcap"] = list(entry.get("mcap") or [])
                 return super()._sniper_rank(config, state, c, entry,
                                             new_cand)

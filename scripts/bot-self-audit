@@ -450,6 +450,10 @@ def find_big_logs():
     out = []
     try:
         for n in sorted(os.listdir(LOG_DIR)):
+            # Live logs only — NEVER archives. Rotating a .gz produced
+            # the .log.1.gz.1.gz nesting chains (found 2026-10-21).
+            if n.endswith(".gz"):
+                continue
             path = os.path.join(LOG_DIR, n)
             try:
                 if os.path.isfile(path) and \
@@ -494,6 +498,8 @@ def _repair_delete_lock(path):
 
 
 def _repair_rotate_log(path):
+    if path.endswith(".gz"):
+        return False, "refuse to rotate an archive: %s" % path
     try:
         gz_path = path + ".1.gz"
         with open(path, "rb") as src, gzip.open(gz_path, "wb") as dst:
