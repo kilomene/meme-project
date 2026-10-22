@@ -491,8 +491,12 @@ class LogStream:
                     last_exc = exc
                     time.sleep(0.5 * (attempt + 1))
                 except Exception as exc:
+                    # Non-transient HTTP error (4xx/5xx, e.g. a rate-limited
+                    # key): mark this URL down and FAIL OVER to the next URL
+                    # instead of abandoning the whole chain. Only when every
+                    # URL is exhausted do we return None.
                     self._note_rpc_failure(method, exc)
-                    return None
+                    break
             self._bump_rpc_health(url, False)
         self._note_rpc_failure(method, last_exc)
         return None

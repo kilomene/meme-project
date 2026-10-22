@@ -75,12 +75,16 @@ _RUNNER_TAPE = {"usd_liquidity": 100_000.0, "usd_market_cap": 500_000.0,
                 "chg_m5": 10.0, "buys_m5": 100, "sells_m5": 40}
 
 
-def _patch_all(price=0.01):
-    """Patch deps: veto passes, safety passes, fixed quote price, fake ks."""
+def _patch_all(price=0.01, patch_quote=True):
+    """Patch deps: veto passes, safety passes, fixed quote price, fake ks.
+
+    patch_quote=False leaves the REAL quote_price in place so the
+    entry-quote tests can drive it via _http_json/_fresh_tape stubs."""
     p1 = patch.object(M, "_veto")
     p2 = patch.object(M, "_safety")
     p3 = patch.object(M, "_ks", FakeKS())
-    p4 = patch.object(M, "quote_price", return_value=price)
+    p4 = (patch.object(M, "quote_price", return_value=price)
+          if patch_quote else None)
     p5 = patch.object(M, "_fresh_tape", return_value=dict(_RUNNER_TAPE))
     # Consecutive-confirmation gap zeroed: both reads still happen,
     # the suite just doesn't wait 5s between them.
@@ -88,7 +92,8 @@ def _patch_all(price=0.01):
     m_veto = p1.start()
     m_safety = p2.start()
     p3.start()
-    p4.start()
+    if p4 is not None:
+        p4.start()
     p5.start()
     p6.start()
     m_veto.veto_check.return_value = {"passed": True, "vetoes": []}
@@ -97,7 +102,7 @@ def _patch_all(price=0.01):
     # fresh ledger per test
     if os.path.exists(M.LEDGER_PATH):
         os.remove(M.LEDGER_PATH)
-    return (p1, p2, p3, p4, p5, p6)
+    return tuple(p for p in (p1, p2, p3, p4, p5, p6) if p is not None)
 
 
 def _unpatch(ps):
@@ -456,6 +461,49 @@ if closes:
           abs(c.get("peak_mult", 0) - 1.8) < 0.05)
     check("peak: legacy close flagged legacy_lower_bound",
           c.get("peak_source") == "legacy_lower_bound")
+_unpatch(ps)
+
+# ---------------- entry-quote repair (2026-10-21) ----------------
+# Grok/Speed autopsy: gate confirmed x2, then "no live quote" — the
+# quote read pairs[0] blindly on a single no-retry fetch while the
+# gate selects the max-liquidity pair through a curl+retry fetcher.
+_PAIRS_MIXED = [
+    {"priceUsd": None, "liquidity": {"usd": 900_000.0}},
+    {"priceUsd": "0.05", "liquidity": {"usd": 5_000.0}},
+    {"priceUsd": "0.02", "liquidity": {"usd": 120_000.0}},
+]
+with patch.object(M, "_http_json", return_value=list(_PAIRS_MIXED)):
+    _q = M.quote_price("solana", "MINTQ")
+check("mirror quote: max-liquidity priced pair wins over pairs[0]",
+      _q == 0.02)
+check("mirror quote: detail trail records the pairs fetch",
+      "pairs fetch: 3 pair(s), 2 priced" in M._LAST_QUOTE_DETAIL)
+
+# Pairs endpoint down, tape priced: entry proceeds at the tape price,
+# adverse fill still applied on top (honest fills unchanged).
+ps = _patch_all(patch_quote=False)
+with patch.object(M, "_http_json", return_value=None), \
+        patch.object(M, "_fresh_tape",
+                     return_value=dict(_RUNNER_TAPE, price_usd=0.02)), \
+        patch.object(M, "QUOTE_RETRY_GAP_S", 0.0):
+    ok, why = _open(mint="MINTTAPE")
+pos = M.open_positions().get("MINTTAPE")
+check("mirror quote: tape fallback opens the entry", ok and pos is not None)
+check("mirror quote: quoted price is the tape price",
+      pos is not None and pos["quoted_price"] == 0.02)
+check("mirror quote: adverse fill still applied over the tape price",
+      pos is not None and pos["entry_price"] >= 0.02)
+_unpatch(ps)
+
+# Every source dark: the skip stays — and the reason names each lookup.
+ps = _patch_all(patch_quote=False)
+with patch.object(M, "_http_json", return_value=None), \
+        patch.object(M, "QUOTE_RETRY_GAP_S", 0.0):
+    ok, why = _open(mint="MINTDARK")
+check("mirror quote: all sources dark still skips", not ok)
+check("mirror quote: skip reason names pairs fetch, tape fallback, retry",
+      "no live quote" in why and "pairs fetch" in why
+      and "tape fallback" in why and "pairs retry" in why)
 _unpatch(ps)
 
 print()

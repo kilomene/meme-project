@@ -41,6 +41,13 @@ CFG = {
     # as the mirror lanes: negative rolling expectancy after 15 closes
     # halts entries (open positions still exit; the bus is unaffected).
     "ceo":          {"window": 30, "min_trades": 15, "halt": True},
+    # Graduation test lane (2026-10-21, user-ordered measurement of the
+    # "buy at graduation" strategy): PRE-REGISTERED verdict sample of
+    # 100 closes — no halt evaluation before 100 closes exist, then a
+    # negative expectancy over the sample halts the lane. grad.py also
+    # enforces the exact <= 0 boundary via halt_lane() at the moment
+    # the 100th close lands, and records the verdict in its ledger.
+    "grad":         {"window": 100, "min_trades": 100, "halt": True},
 }
 
 def _load() -> Dict:
@@ -143,6 +150,28 @@ def check_lane(lane: str) -> Dict:
     result["action"] = "ok"
     _save(s)
     return result
+
+def halt_lane(lane: str, reason: str = "") -> Dict:
+    """Programmatic halt for PRE-REGISTERED verdict rules (e.g. the
+    grad lane's 100-close sample judgment). Same state shape and event
+    log as check_lane's HALT. Idempotent. Re-enable stays human-only
+    (reenable()); nothing here ever un-halts."""
+    s = _load()
+    ls = _lane_state(s, lane)
+    if ls.get("halted"):
+        return {"lane": lane, "action": "halted",
+                "halt_reason": ls.get("halt_reason", "")}
+    ls["halted"] = True
+    ls["halt_reason"] = reason or "halted by pre-registered rule"
+    ls["halt_ts"] = time.time()
+    s["events"].append({
+        "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
+        "reason": ls["halt_reason"],
+    })
+    _save(s)
+    return {"lane": lane, "action": "HALTED",
+            "halt_reason": ls["halt_reason"]}
+
 
 def reenable(lane: str, reason: str = "") -> Dict:
     """Human-only re-enable. Clears halt, keeps trade history."""

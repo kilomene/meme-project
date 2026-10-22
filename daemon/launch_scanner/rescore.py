@@ -243,8 +243,9 @@ def _fresh_stats(scanner: Any, state: Dict[str, Any], degen: Any,
     1. Fingerprint tracker's in-memory observation series (free) —
        mcap from the last observation; tape stats synthesized from its
        m5 fields (no h1 windows in the tracker tuple).
-    2. Single DexScreener batch fetch (bounded: one call per
-       re-score) — full stats dict for the tape fallback.
+    2. Single tape fetch (bounded: one call per re-score — DexScreener
+       with the GeckoTerminal fallback, sources.tape_batch_stats) —
+       full stats dict for the tape fallback.
     (0.0, None) when neither has data — the re-score still runs (rank
     needs no mcap), only card/anchor emission waits for a real number.
     """
@@ -261,8 +262,8 @@ def _fresh_stats(scanner: Any, state: Dict[str, Any], degen: Any,
         pass
     try:
         from . import sources  # noqa: PLC0415 (lazy: init order)
-        stats = sources.dexscreener_batch_stats([mint], chain=chain or
-                                                "solana")
+        stats = sources.tape_batch_stats([mint], chain=chain or
+                                         "solana")
         st = stats.get(mint) or {}
         return _f(st.get("usd_market_cap")), (st or None)
     except Exception:

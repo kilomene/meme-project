@@ -13,7 +13,9 @@ What this layer does:
     steady/stacker positions (tape only), and bus mints from the last
     2h (digest/promotion candidates, so their peaks are tick-grade).
   * Refreshes the tape every ~5s from DexScreener's batch endpoint
-    (one call covers 30 mints; ~12 calls/min — inside the free tier).
+    (one call covers 30 mints; ~12 calls/min — inside the free tier),
+    with a GeckoTerminal fallback per mint when DexScreener is dark
+    (sources.tape_batch_stats; both dark = skip, as before).
   * Drives the lanes' OWN exit machinery event-style: whenever an open
     position's tape price moves, it calls mirror.poll_exits /
     ceo.poll_exits with a tape-backed price_fn. All ladder logic,
@@ -66,6 +68,7 @@ DS_CHAINS = ("solana", "base", "ethereum")
 _LEDGERS = (
     ("ceo_ledger.json", "ceo"),
     ("degen_mirror_ledger.json", "mirror"),
+    ("grad_ledger.json", "grad"),
     ("steady_ledger.json", "tracked"),
     ("stacker_ledger.json", "tracked"),
 )
@@ -158,6 +161,9 @@ class Tape:
             "liquidity": float(stats.get("usd_liquidity") or 0),
             "mcap": float(stats.get("usd_market_cap") or 0),
             "ts": float(now),
+            # tape_source (2026-10-21): names the venue this price was
+            # read from — dexscreener or the geckoterminal fallback.
+            "tape_source": str(stats.get("tape_source") or "unknown"),
             "updates": int(row.get("updates") or 0) + 1,
         })
         if price > float(row.get("peak") or 0):
@@ -206,11 +212,15 @@ def make_price_fn(tape: Tape, clock: Callable[[], float] = time.time):
 
 def refresh_tape(tape: Tape, watched: Dict[str, Dict[str, Any]],
                  now: float, stats_fn: Optional[Callable] = None) -> int:
-    """One batch sweep over the watched set. Returns prices updated."""
+    """One batch sweep over the watched set. Returns prices updated.
+
+    The default fetcher is tape_batch_stats: DexScreener first, the
+    GeckoTerminal fallback filling mints DS missed — so a dark
+    DexScreener no longer blinds the realtime exit driving."""
     if stats_fn is None:
         if _sources is None:
             return 0
-        stats_fn = _sources.dexscreener_batch_stats
+        stats_fn = _sources.tape_batch_stats
     by_chain: Dict[str, List[str]] = {}
     for mint, row in watched.items():
         chain = row["chain"]

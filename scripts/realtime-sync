@@ -28,6 +28,7 @@ try:
     import rt_sync as _rt
     import mirror as _mirror
     import ceo as _ceo
+    import grad as _grad
     _HAS_ALL = True
 except ImportError as e:  # pragma: no cover
     _HAS_ALL = False
@@ -42,9 +43,10 @@ def main():
     price_fn = _rt.make_price_fn(tape)
     watched = {}
     last_watch = 0.0
-    last_eval = {"mirror": 0.0, "ceo": 0.0}
-    last_prices = {"mirror": {}, "ceo": {}}
-    lanes = (("mirror", _mirror, "mirror"), ("ceo", _ceo, "ceo"))
+    last_eval = {"mirror": 0.0, "ceo": 0.0, "grad": 0.0}
+    last_prices = {"mirror": {}, "ceo": {}, "grad": {}}
+    lanes = (("mirror", _mirror, "mirror"), ("ceo", _ceo, "ceo"),
+             ("grad", _grad, "grad"))
     logger.warning("realtime-sync started (paper only, sweep %.0fs)",
                    _rt.SWEEP_S)
     while True:

@@ -100,13 +100,23 @@ RUNNER_MIN_LIQ_USD = 25_000.0
 RUNNER_MIN_MCAP_USD = 50_000.0
 
 
+_LAST_TAPE_SOURCE = ""  # venue of the last _fresh_tape read, for logs
+
+
 def _fresh_tape(chain, mint):
-    """Fresh DexScreener stats dict for the entry gate. None = unknown."""
+    """Fresh tape stats dict for the entry gate (DexScreener, with a
+    GeckoTerminal fallback per mint when DS is dark). None = unknown.
+    The returned dict carries ``tape_source``; the last source is also
+    journaled in _LAST_TAPE_SOURCE for skip/open log lines."""
+    global _LAST_TAPE_SOURCE
     try:
-        stats = _sources.dexscreener_batch_stats([mint],
-                                                 chain=chain or "solana")
-        return (stats or {}).get(mint) or None
+        stats = _sources.tape_batch_stats([mint],
+                                          chain=chain or "solana")
+        st = (stats or {}).get(mint) or None
+        _LAST_TAPE_SOURCE = str((st or {}).get("tape_source") or "")
+        return st
     except Exception:
+        _LAST_TAPE_SOURCE = ""
         return None
 
 
@@ -160,9 +170,12 @@ def _runner_gate(chain, mint):
         time.sleep(RUNNER_CONFIRM_GAP_S)
         why = _runner_gate_check(mint)
         if why:
-            return False, "runner gate unconfirmed: " + why
-    logger.warning("mirror runner gate confirmed x%d %s",
-                   RUNNER_CONFIRM_READS, (mint or "?")[:16])
+            via = (" [via %s]" % _LAST_TAPE_SOURCE) if _LAST_TAPE_SOURCE \
+                else ""
+            return False, "runner gate unconfirmed: " + why + via
+    via = (" via %s" % _LAST_TAPE_SOURCE) if _LAST_TAPE_SOURCE else ""
+    logger.warning("mirror runner gate confirmed x%d %s%s",
+                   RUNNER_CONFIRM_READS, (mint or "?")[:16], via)
     return True, ""
 
 
@@ -266,20 +279,101 @@ def _http_json(url, timeout=12, payload=None):
         return None
 
 
+# Entry-quote repair (2026-10-21 autopsy): cards were passing the
+# consecutive-confirmation runner gate and then skipping "no live
+# quote" ~0.4s later (Grok in BOTH lanes, Speed in mirror — Speed's
+# quote then worked 60s later in ceo). Two defects vs the gate's tape
+# read (sources.dexscreener_batch_stats):
+#   1. quote_price read pairs[0] blindly, while the gate selects the
+#      HIGHEST-LIQUIDITY pair — a fresh graduation's first-listed pair
+#      can be the stale/unpriced one.
+#   2. _http_json is a single bare-urllib attempt (no retry, no curl),
+#      while the gate's fetcher is curl-first with retries/backoff — a
+#      transient 429/proxy drop was treated as a final "no quote".
+# The quote path now selects pairs exactly like the gate, falls back
+# to the gate's own tape read, and retries the pairs fetch once after
+# a short gap. Every attempt is journaled into _LAST_QUOTE_DETAIL so a
+# skip names what was tried and what each lookup returned. Identical
+# contract to ceo.py.
+QUOTE_RETRY_GAP_S = 2.0
+_LAST_QUOTE_DETAIL = ""
+
+
+def _ds_pairs_price(pairs):
+    """(price, note): price of the highest-liquidity pair that carries
+    one — the same selection rule as the gate's tape (sources.py)."""
+    if not isinstance(pairs, list) or not pairs:
+        return 0.0, "no pairs returned"
+    best_px, best_liq, priced = 0.0, -1.0, 0
+    for p in pairs:
+        if not isinstance(p, dict):
+            continue
+        try:
+            px = float(p.get("priceUsd") or 0)
+            liq = float((p.get("liquidity") or {}).get("usd") or 0)
+        except (TypeError, ValueError):
+            continue
+        if px > 0:
+            priced += 1
+            if liq > best_liq:
+                best_px, best_liq = px, liq
+    if best_px > 0:
+        return best_px, "%d pair(s), %d priced" % (len(pairs), priced)
+    return 0.0, "%d pair(s), none priced" % len(pairs)
+
+
+def _quote_detail(chain, mint, spot_index=None):
+    """(price, trail): quote via, in order — best-pair selection on the
+    tokens/v1 fetch, the gate's tape read as fallback, one bounded
+    retry of the pairs fetch. Trail is plain-language, for skip logs."""
+    global _LAST_QUOTE_DETAIL
+    chain = (chain or "").lower()
+    if chain == "hyperliquid":
+        px = _hl_mark_price(spot_index)
+        _LAST_QUOTE_DETAIL = "hl mark price: %s" % (
+            "ok" if px > 0 else "unavailable")
+        return px, _LAST_QUOTE_DETAIL
+    ds = DS_CHAIN.get(chain)
+    if not ds:
+        _LAST_QUOTE_DETAIL = "no dexscreener chain for %s" % chain
+        return 0.0, _LAST_QUOTE_DETAIL
+    url = "https://api.dexscreener.com/tokens/v1/%s/%s" % (ds, mint)
+    trail = []
+    px, note = _ds_pairs_price(_http_json(url))
+    trail.append("pairs fetch: " + note)
+    if px <= 0:
+        # Tape fallback: the runner gate just priced this mint through
+        # sources.py (curl + retries, max-liquidity pair). If the tape
+        # carries a price, the entry quote uses it — fills.py still
+        # applies adverse slippage vs it, nothing is fabricated.
+        st = _fresh_tape(chain, mint)
+        tpx = float((st or {}).get("price_usd") or 0) if st else 0.0
+        if tpx > 0:
+            trail.append("tape fallback: priced via %s"
+                         % ((st or {}).get("tape_source") or "unknown"))
+            logger.warning("mirror quote via tape fallback %s",
+                           (mint or "?")[:16])
+            px = tpx
+        else:
+            trail.append("tape fallback: "
+                         + ("no tape" if not st else "tape unpriced"))
+    if px <= 0:
+        time.sleep(QUOTE_RETRY_GAP_S)
+        px2, note2 = _ds_pairs_price(_http_json(url))
+        trail.append("pairs retry: " + note2)
+        if px2 > 0:
+            px = px2
+    _LAST_QUOTE_DETAIL = "; ".join(trail)
+    return px, _LAST_QUOTE_DETAIL
+
+
 def quote_price(chain, mint, spot_index=None):
-    """Live quoted price in USD. 0.0 on any failure (caller skips)."""
+    """Live quoted price in USD. 0.0 only when NO source can price the
+    mint (caller skips). Attempts are journaled in _LAST_QUOTE_DETAIL.
+    Also used by exit polling: 0 still means 'unknown — skip this
+    cycle', never a fabricated price."""
     try:
-        chain = (chain or "").lower()
-        if chain == "hyperliquid":
-            return _hl_mark_price(spot_index)
-        ds = DS_CHAIN.get(chain)
-        if not ds:
-            return 0.0
-        pairs = _http_json(
-            "https://api.dexscreener.com/tokens/v1/%s/%s" % (ds, mint))
-        if not pairs:
-            return 0.0
-        return float(pairs[0].get("priceUsd") or 0)
+        return _quote_detail(chain, mint, spot_index)[0]
     except Exception:
         return 0.0
 
@@ -393,7 +487,10 @@ def _mirror_card(chain, source, mint, symbol, score, tier,
         # HL listings carry their mark price from the watcher.
         quoted = float(extra.get("mark_px") or 0)
     if quoted <= 0:
-        return False, "no live quote"
+        why = "no live quote"
+        if _LAST_QUOTE_DETAIL:
+            why = "no live quote (%s)" % _LAST_QUOTE_DETAIL
+        return False, why
 
     ok, why = _veto_ok(chain, mint, liquidity)
     if not ok:

@@ -138,7 +138,20 @@ if ! pgrep -f "scripts/ceo-trader" > /dev/null 2>&1; then
     after="$after + ceo-trader"
 fi
 
-# Resident supervisor (2026-10-21): owns/adopts all 21 daemons and
+# Graduation test trader: measures the "buy at graduation" strategy
+# (2026-10-21, user-ordered). Watches GeckoTerminal newest pools for
+# pump.fun graduations, $1 paper shots, user's ladder, pre-registered
+# 100-close verdict (killswitch lane "grad"). NO cards in v1.
+# Standalone daemon, not in forex-daemons. Check and restart.
+if ! pgrep -f "scripts/grad-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/grad-trader \
+        >> "$HOME_DIR/log/grad-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead grad-trader" >> "$WLOG"
+    after="$after + grad-trader"
+fi
+
+# Resident supervisor (2026-10-21): owns/adopts all 22 daemons and
 # restarts any death within ~1-2s (backoff ladder + storm guard), far
 # faster than this cron's 5-minute cycle. This watchdog's remaining
 # job for the roster is to revive the SUPERVISOR itself (e.g. after a

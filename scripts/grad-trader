@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Graduation test trader daemon (2026-10-21).
+
+Runs the graduation test lane (daemon/launch_scanner/grad.py): polls
+GeckoTerminal's newest Solana pools every ~45s for pump.fun
+graduations (a `pump` mint whose PumpSwap/Raydium pool is <= 10 min
+old), takes $1 paper shots through the instant-safety + veto gates,
+and runs the user's exit ladder on open positions — detection +
+entries + exits in one loop.
+
+This lane is a MEASUREMENT of the "buy at graduation" strategy with a
+pre-registered verdict: at 100 closes, expectancy <= 0 halts it
+permanently (killswitch lane "grad", human-only re-enable).
+
+Paper only. NO Telegram cards in v1 — journal/ledger only. Nothing
+here touches real money, keys, or the user's lanes.
+Free-only: GeckoTerminal + DexScreener public endpoints.
+"""
+import logging
+import os
+import sys as _sys
+import time
+
+logging.basicConfig(level=logging.WARNING,
+                    format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger("grad-trader")
+
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "..", "daemon", "launch_scanner"))
+try:
+    import grad as _grad
+    import killswitch as _ks_check
+    _HAS_GRAD = True
+except ImportError as e:
+    _HAS_GRAD = False
+    _IMPORT_ERROR = e
+
+POLL_SECS = 45
+
+
+def main():
+    if not _HAS_GRAD:
+        logger.warning("grad module missing: %s", _IMPORT_ERROR)
+        return 1
+    state = _grad.ensure_ledger()
+    # Materialize the killswitch lane entry (not halted) so the lane
+    # is visible in killswitch status from day one.
+    try:
+        _ks_check.check_lane(_grad.LANE)
+    except Exception:
+        pass
+    logger.warning("grad-trader started (paper only, bankroll $%.2f, "
+                   "state %s, verdict sample %d closes)",
+                   float(state.get("bankroll") or 0), state.get("state"),
+                   _grad.VERDICT_SAMPLE_CLOSES)
+    while True:
+        try:
+            res = _grad.scan_once()
+            closes = _grad.poll_exits()
+            if res.get("opened") or closes:
+                st = _grad.account_state()
+                logger.warning(
+                    "grad-trader: %d pools, %d opened; %d closes; "
+                    "cash $%.2f, %d open, state %s",
+                    res.get("pools", 0), res.get("opened", 0),
+                    len(closes), st.get("bankroll", 0.0),
+                    st.get("n_open", 0), st.get("state"))
+        except Exception:
+            logger.exception("grad-trader loop failed")
+        time.sleep(POLL_SECS)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

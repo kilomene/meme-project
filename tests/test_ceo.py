@@ -73,11 +73,14 @@ _RUNNER_TAPE = {"usd_liquidity": 100_000.0, "usd_market_cap": 500_000.0,
                 "chg_m5": 10.0, "buys_m5": 100, "sells_m5": 40}
 
 
-def _patch_all(price=0.01):
+def _patch_all(price=0.01, patch_quote=True):
     p1 = patch.object(C, "_veto")
     p2 = patch.object(C, "_safety")
     p3 = patch.object(C, "_ks", FAKE_KS)
-    p4 = patch.object(C, "quote_price", return_value=price)
+    # patch_quote=False leaves the REAL quote_price in place so the
+    # entry-quote tests can drive it via _http_json/_fresh_tape stubs.
+    p4 = (patch.object(C, "quote_price", return_value=price)
+          if patch_quote else None)
     p5 = patch.object(C, "_fresh_tape", return_value=dict(_RUNNER_TAPE))
     # Consecutive-confirmation gap zeroed: the gate still performs both
     # reads, the suite just doesn't wait 5s between them.
@@ -85,12 +88,13 @@ def _patch_all(price=0.01):
     m_veto = p1.start()
     m_safety = p2.start()
     p3.start()
-    p4.start()
+    if p4 is not None:
+        p4.start()
     p5.start()
     p6.start()
     m_veto.veto_check.return_value = {"passed": True, "vetoes": []}
     m_safety.check_token.return_value = {"passed": True, "unknown": False}
-    return (p1, p2, p3, p4, p5, p6)
+    return tuple(p for p in (p1, p2, p3, p4, p5, p6) if p is not None)
 
 
 def _unpatch(ps):
@@ -98,14 +102,14 @@ def _unpatch(ps):
         p.stop()
 
 
-def _fresh(price=0.01):
+def _fresh(price=0.01, patch_quote=True):
     """Fresh $100 ledger + empty bus, deps patched. Returns patches."""
     for p in (C.LEDGER_PATH, C.BUS_PATH):
         if os.path.exists(p):
             os.remove(p)
     FAKE_KS.halted = set()
     FAKE_KS.recorded = []
-    ps = _patch_all(price=price)
+    ps = _patch_all(price=price, patch_quote=patch_quote)
     C.ensure_ledger()
     return ps
 
@@ -527,6 +531,50 @@ if closes:
           abs(c.get("peak_mult", 0) - 1.8) < 0.05)
     check("ceo peak: legacy close flagged legacy_lower_bound",
           c.get("peak_source") == "legacy_lower_bound")
+_unpatch(ps)
+
+
+# ---------------- entry-quote repair (2026-10-21) ----------------
+# Grok/Speed autopsy: gate confirmed x2, then "no live quote" — the
+# quote read pairs[0] blindly on a single no-retry fetch while the
+# gate selects the max-liquidity pair through a curl+retry fetcher.
+_PAIRS_MIXED = [
+    {"priceUsd": None, "liquidity": {"usd": 900_000.0}},
+    {"priceUsd": "0.05", "liquidity": {"usd": 5_000.0}},
+    {"priceUsd": "0.02", "liquidity": {"usd": 120_000.0}},
+]
+with patch.object(C, "_http_json", return_value=list(_PAIRS_MIXED)):
+    _q = C.quote_price("solana", "MINTQ")
+check("ceo quote: max-liquidity priced pair wins over pairs[0]",
+      _q == 0.02)
+check("ceo quote: detail trail records the pairs fetch",
+      "pairs fetch: 3 pair(s), 2 priced" in C._LAST_QUOTE_DETAIL)
+
+# Pairs endpoint down, tape priced: entry proceeds at the tape price,
+# adverse fill still applied on top (honest fills unchanged).
+ps = _fresh(patch_quote=False)
+with patch.object(C, "_http_json", return_value=None), \
+        patch.object(C, "_fresh_tape",
+                     return_value=dict(_RUNNER_TAPE, price_usd=0.02)), \
+        patch.object(C, "QUOTE_RETRY_GAP_S", 0.0):
+    ok, why = C.consider_card(_sig(mint="MINTTAPE"))
+pos = C.open_positions().get("MINTTAPE")
+check("ceo quote: tape fallback opens the entry", ok and pos is not None)
+check("ceo quote: quoted price is the tape price",
+      pos is not None and pos["quoted_price"] == 0.02)
+check("ceo quote: adverse fill still applied over the tape price",
+      pos is not None and pos["entry_price"] >= 0.02)
+_unpatch(ps)
+
+# Every source dark: the skip stays — and the reason names each lookup.
+ps = _fresh(patch_quote=False)
+with patch.object(C, "_http_json", return_value=None), \
+        patch.object(C, "QUOTE_RETRY_GAP_S", 0.0):
+    ok, why = C.consider_card(_sig(mint="MINTDARK"))
+check("ceo quote: all sources dark still skips", not ok)
+check("ceo quote: skip reason names pairs fetch, tape fallback, retry",
+      "no live quote" in why and "pairs fetch" in why
+      and "tape fallback" in why and "pairs retry" in why)
 _unpatch(ps)
 
 
