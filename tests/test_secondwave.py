@@ -15,10 +15,36 @@
   a signal event.
 """
 
+import os
+import sys
+import tempfile
 import time
 import unittest
 import unittest.mock
 from types import SimpleNamespace
+
+# --- Test isolation (repair 2026-10-23) -----------------------------------
+# Every path that reaches LaunchScanner._paper_enter (PaperEnterWaveTests
+# directly; SafetyTests via secondwave.handle_wave) was refused before
+# any wave logic ran: _paper_enter gates entries with a bare
+# ``import killswitch`` and fails CLOSED on any gate error, and run
+# standalone (``PYTHONPATH=. python tests/test_secondwave.py``)
+# daemon/launch_scanner/ is not on sys.path, so the import raised
+# ModuleNotFoundError; with the import fixed, the gate would read the
+# LIVE killswitch state under ~/.forex-agent/killswitch/, where "main"
+# is halted. Fix (established suite style, cf. test_killswitch.py /
+# test_steady.py): put daemon/launch_scanner/ on sys.path and redirect
+# FOREX_AGENT_HOME to a fresh empty temp dir BEFORE any project import.
+# FOREX_AGENT_TESTING=1 keeps the graduation filter local for the
+# PaperEnterWaveTests cards that carry graduation evidence
+# (extra={"complete": True}). Tests that already stub
+# graduation.check are unaffected. No assertion below was changed.
+_TEST_HOME = tempfile.mkdtemp(prefix="forex-test-secondwave-")
+os.environ["FOREX_AGENT_HOME"] = _TEST_HOME
+os.environ["FOREX_AGENT_TESTING"] = "1"
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "daemon", "launch_scanner"))
 
 from agent.events import bus as event_bus
 from daemon.launch_scanner import LaunchScanner

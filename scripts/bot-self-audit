@@ -13,7 +13,13 @@ Detection (read-only):
      time — never a second hardcoded copy that can drift.
   2. State freshness + parseability: signal bus mtime, spark_seen.json
      mtime, mirror/CEO ledger parse, killswitch state parse, and every
-     *ledger*.json in the agent home parses.
+     *ledger*.json in the agent home parses. A freshness check whose
+     component is recorded as decommissioned in the registry at
+     ~/.forex-agent/decommissioned.json is skipped (reported as an ok
+     note, never a problem); removing the registry entry — or setting
+     its "decommissioned" flag false — restores the check with no code
+     change. A missing/corrupt registry means NO component is treated
+     as decommissioned (fail toward alerting, never toward silence).
   3. Latest backup archive younger than 2.5h.
   4. Disk space on the agent home > 1GB free.
   5. DexScreener + RugCheck endpoints reachable (one light GET each).
@@ -58,6 +64,7 @@ RUN_DIR = os.path.join(HOME, "run")
 BUS_PATH = os.path.join(HOME, "launch_scanner", "signal_bus.jsonl")
 SPARK_SEEN_PATH = os.path.join(HOME, "spark_seen.json")
 KILLSWITCH_STATE = os.path.join(HOME, "killswitch", "state.json")
+DECOMMISSIONED_NAME = "decommissioned.json"
 
 BACKUP_MAX_AGE_S = 2.5 * 3600
 DISK_MIN_FREE = 1 * 1024 ** 3
@@ -201,6 +208,68 @@ def _json_parses(path):
         return False
 
 
+# ---- decommissioned-components registry -------------------------------------
+# Registry-driven silencing, never hardcoded: the audit consults
+# <HOME>/decommissioned.json on every run:
+#   {"version": 1, "components": {"<name>": {"decommissioned": true,
+#     "decommissioned_at": "...", "reason": "...", ...}}}
+# A component listed there with "decommissioned": true has its
+# freshness check skipped. Revival is data-only: remove the entry or
+# set the flag false and the check resumes on the next run — no code
+# edit. Missing/corrupt registry -> {} (no component decommissioned):
+# the audit fails toward alerting, never toward silence.
+
+def _decommissioned_path():
+    # Derived from the CURRENT HOME global at call time so tests can
+    # isolate the registry by reassigning HOME (same pattern as the
+    # toolkit stamp path).
+    return os.path.join(HOME, DECOMMISSIONED_NAME)
+
+
+def _decommissioned_components():
+    """{component_name: record} for components flagged decommissioned
+    in the registry. Never raises; missing/corrupt reads as {}."""
+    try:
+        with open(_decommissioned_path()) as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    comps = data.get("components")
+    if not isinstance(comps, dict):
+        comps = data  # tolerate a bare {name: record} mapping
+    out = {}
+    for name, rec in comps.items():
+        if rec is True:
+            out[str(name)] = {}
+        elif isinstance(rec, dict) and rec.get("decommissioned"):
+            out[str(name)] = rec
+    return out
+
+
+def _check_spark_freshness(decommissioned=None):
+    """spark_seen freshness check. Returns (ok_msg, problem_msg) with
+    exactly one of the two non-None. When the registry marks the spark
+    component decommissioned (its producer, the spark-feed cron, was
+    disabled 2026-10-23 and its only consumer degen-v2 is structurally
+    killed), the stale file is expected: report an ok skip note
+    instead of a false-positive problem."""
+    if decommissioned is None:
+        decommissioned = _decommissioned_components()
+    rec = decommissioned.get("spark")
+    if rec is not None:
+        when = rec.get("decommissioned_at") or "date not recorded"
+        return ("spark_seen check skipped: spark decommissioned %s "
+                "(per %s)" % (when, DECOMMISSIONED_NAME), None)
+    age = _mtime_age(SPARK_SEEN_PATH)
+    if age is None:
+        return (None, "spark_seen missing: %s" % SPARK_SEEN_PATH)
+    if age > SPARK_STALE_S:
+        return (None, "spark_seen stale: %.0f min old" % (age / 60.0))
+    return ("spark_seen fresh (%.0f min)" % (age / 60.0), None)
+
+
 def _toolkit_stamp_path():
     return os.path.join(HOME, TOOLKIT_STAMP_NAME)
 
@@ -318,13 +387,11 @@ def collect_findings():
         f["problems"].append("signal bus stale: %.1fh old" % (age / 3600.0))
     else:
         f["ok"].append("signal bus fresh (%.0f min)" % (age / 60.0))
-    age = _mtime_age(SPARK_SEEN_PATH)
-    if age is None:
-        f["problems"].append("spark_seen missing: %s" % SPARK_SEEN_PATH)
-    elif age > SPARK_STALE_S:
-        f["problems"].append("spark_seen stale: %.0f min old" % (age / 60.0))
-    else:
-        f["ok"].append("spark_seen fresh (%.0f min)" % (age / 60.0))
+    spark_ok, spark_problem = _check_spark_freshness()
+    if spark_ok:
+        f["ok"].append(spark_ok)
+    if spark_problem:
+        f["problems"].append(spark_problem)
     for label, path in (("killswitch state", KILLSWITCH_STATE),):
         if _json_parses(path):
             f["ok"].append("%s parses" % label)

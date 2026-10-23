@@ -48,6 +48,15 @@ SEEN_FILE = os.path.join(HOME, "degen_seen.json")
 TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
 LS_DIR = os.path.join(HOME, "launch_scanner")
 
+# Counterfactual candidate log (2026-10-23, signal audit §6.4): alert-time
+# features for ALL scored candidates — fired, sub-threshold, hard-filter
+# rejects, safety blocks — not just fired cards. Without the rejects the
+# learner can never judge whether the filters/min_score chose well.
+# Bounded JSONL: rotated down to CANDIDATES_KEEP lines past the byte cap.
+CANDIDATES_FILE = os.path.join(HOME, "degen_candidates.jsonl")
+CANDIDATES_MAX_BYTES = 2_000_000
+CANDIDATES_KEEP = 1000
+
 MAX_CARDS_PER_HOUR = 3  # user 2026-10-14: fewer cards, higher bar — quality over quantity
 POLL_SECS = 5  # 2026-10-12 speed pass: GeckoTerminal free tier = 30 req/min;
 # 5s polls = ~12 req/min, verified no 429s over a 60s live probe.
@@ -703,6 +712,69 @@ def record_alert(mint, symbol, fdv, components=None, score=0):
         pass
 
 
+def log_candidate(pool, decision, reason="", score=None, components=None):
+    """Append one counterfactual record for a scored candidate.
+
+    LOGGING ONLY — never influences any firing decision, threshold or
+    card. Fail-soft: any error is swallowed. Bounded: when the file
+    exceeds CANDIDATES_MAX_BYTES it is rotated to the newest
+    CANDIDATES_KEEP lines. alert_ts/alert_mcap mirror record_alert's
+    field names so degen-peak-tracker can peak-track candidates with
+    the exact same code path as fired cards."""
+    try:
+        now = time.time()
+        tx5 = pool.get("txns_m5") or {}
+        tx15 = pool.get("txns_m15") or {}
+        rec = {
+            "ts": now,
+            "alert_ts": now,
+            "mint": pool.get("mint", ""),
+            "symbol": pool.get("name", "?"),
+            "alert_mcap": pool.get("fdv", 0),
+            "fdv": pool.get("fdv", 0),
+            "reserve": pool.get("reserve", 0),
+            "age_min": pool.get("age_min", 0),
+            "buys_m5": tx5.get("buys", 0), "sells_m5": tx5.get("sells", 0),
+            "buyers_m5": tx5.get("buyers", 0),
+            "buys_m15": tx15.get("buys", 0),
+            "sells_m15": tx15.get("sells", 0),
+            "chg_m5": pool.get("chg_m5", 0),
+            "chg_m15": pool.get("chg_m15", 0),
+            "chg_h1": pool.get("chg_h1", 0),
+            "score": (round(score, 1) if score is not None else None),
+            "components": components or {},
+            "decision": decision,
+            "reason": reason,
+        }
+        with open(CANDIDATES_FILE, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        try:
+            if os.path.getsize(CANDIDATES_FILE) > CANDIDATES_MAX_BYTES:
+                with open(CANDIDATES_FILE) as f:
+                    lines = f.readlines()
+                tmp = CANDIDATES_FILE + ".tmp"
+                with open(tmp, "w") as f:
+                    f.writelines(lines[-CANDIDATES_KEEP:])
+                os.replace(tmp, CANDIDATES_FILE)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _candidate_score(pool, intel=None):
+    """Score a candidate for the counterfactual log WITHOUT the hard
+    gates (skip_gates=True) so rejects still carry their would-be score
+    + components. Fail-soft: returns (None, {}) on any error. Used only
+    for logging; the real firing path calls score_pool unchanged."""
+    try:
+        score, _r, _hit, _w, comps = score_pool(pool, intel or {},
+                                                skip_gates=True)
+        return score, comps
+    except Exception:
+        return None, {}
+
+
 def drain_ws_queue(seen):
     """Read + clear the websocket fast-path queue.
 
@@ -830,6 +902,12 @@ def main():
                 ok, _why = passes_hard_filters(pool, knobs)
                 if ok:
                     candidates.append(pool)
+                else:
+                    # Counterfactual log: hard-filter rejects carry
+                    # their would-be score/components too (logging only).
+                    _cs, _cc = _candidate_score(pool)
+                    log_candidate(pool, "hard_filter", _why,
+                                  score=_cs, components=_cc)
             # --- safety checks in parallel (I/O bound); order preserved ---
             # check_safety() itself is UNCHANGED: same hard-blocks, same
             # fail-CLOSED-on-outage policy (2026-10-12). Speed never weakens safety.
@@ -844,15 +922,26 @@ def main():
                 if not safe:
                     logger.warning("SAFETY BLOCK %s: %s", pool["name"],
                                    safety_reason)
+                    _cs, _cc = _candidate_score(pool, intel)
+                    log_candidate(pool, "safety_block", safety_reason,
+                                  score=_cs, components=_cc)
                     continue
                 # Holder concentration filter (whale dump risk)
                 if intel["holder_conc"] > 80:
                     logger.warning("SKIP %s: holder conc %.0f%%",
                                    pool["name"], intel["holder_conc"])
+                    _cs, _cc = _candidate_score(pool, intel)
+                    log_candidate(pool, "holder_conc",
+                                  "holder conc %.0f%%" % intel["holder_conc"],
+                                  score=_cs, components=_cc)
                     continue
                 score, reasons, sm_hit, sm_wallet, components = score_pool(
                     pool, intel)
                 if score < knobs["min_score"]:
+                    log_candidate(pool, "sub_threshold",
+                                  "score %.1f < min_score %s" % (
+                                      score, knobs["min_score"]),
+                                  score=score, components=components)
                     continue
                 tx = pool["txns_m5"]
                 # --- Nova's 3-second card design ---
@@ -936,6 +1025,8 @@ def main():
                         pass
                     logger.warning("DEGEN CARD %s score=%.0f age=%.0fm",
                                    pool["name"], score, pool["age_min"])
+                    log_candidate(pool, "fired", "", score=score,
+                                  components=components)
                     record_alert(mint, pool["name"], pool["fdv"], components,
                                score=score)
                 if cards_this_hour >= MAX_CARDS_PER_HOUR:

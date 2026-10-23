@@ -45,6 +45,20 @@ if ! pgrep -f "scripts/degen-feed$" > /dev/null 2>&1; then
     after="$after + degen-feed"
 fi
 
+# Degen peak tracker: intraday peak multiples for the nightly learner.
+# REVIVED 2026-10-23 — it was wrongly retired 2026-10-14 "with Degen v1"
+# while the v3 learner still depends on its peaks; with no supervisor
+# roster entry and no cron it stayed dead for 9 days. Primary keeper is
+# now the resident supervisor roster; this stanza is the fallback (same
+# pattern as the other standalone daemons).
+if ! pgrep -f "scripts/degen-peak-tracker" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-peak-tracker \
+        >> "$HOME_DIR/log/degen-peak-tracker.log" 2>&1 &
+    echo "$(ts) watchdog: restarted dead degen-peak-tracker" >> "$WLOG"
+    after="$after + degen-peak-tracker"
+fi
+
 # Smart watcher: real-time smart-wallet -> degen bridge. Check and restart.
 if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
     cd "$AGENT_ROOT" || exit 2
@@ -54,15 +68,10 @@ if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
     after="$after + smart-watcher"
 fi
 
-# Stacker feed: 2x-confirmation stacking-multiples lane (2026-10-14).
-# Standalone daemon, not in forex-daemons. Check and restart.
-if ! pgrep -f "scripts/stacker-feed" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/stacker-feed \
-        > "$HOME_DIR/log/stacker-feed.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead stacker-feed" >> "$WLOG"
-    after="$after + stacker-feed"
-fi
+# Stacker feed: RETIRED 2026-10-23 — lane KILLED on the 2026-10-22
+# verdict (7 closes, -$11.79, 0 wins); removed from the supervisor
+# roster and killswitch lane "stacker" halted. Do NOT restart.
+# (Ledger kept on disk as evidence; 7 stale position entries remain.)
 
 # Wallet monitor: DISABLED 2026-10-14 — PumpPortal now requires API key
 # funded with 0.02 SOL for subscribeAccountTrade (free-only block).
@@ -180,22 +189,17 @@ if ! pgrep -f "scripts/position-tracker" > /dev/null 2>&1; then
     after="$after + position-tracker"
 fi
 
-# Eagle Eye 3-engine: silent market-wide momentum data layer (no signals).
-# Split by lifecycle: discovery owns 'new', momentum owns 'trending',
-# smartflow owns 'established'. Shared SQLite WAL. Check and restart each.
-for _ee in eagle-eye-discovery eagle-eye-momentum eagle-eye-smartflow; do
-    if ! pgrep -f "scripts/$_ee" > /dev/null 2>&1; then
-        cd "$AGENT_ROOT" || exit 2
-        FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/$_ee \
-            > "$HOME_DIR/log/$_ee.log" 2>&1 &
-        echo "$(ts) watchdog: restarted dead $_ee" >> "$WLOG"
-        after="$after + $_ee"
-    fi
-done
+# Eagle Eye 3-engine: RETIRED 2026-10-23 — audit verified their output
+# has no consumer in the card path or alerts; removed from the
+# supervisor roster. Do NOT restart.
+# (Was: silent market-wide momentum data layer, 3 engines on shared
+# SQLite WAL — discovery 'new', momentum 'trending', smartflow
+# 'established'.)
 # Legacy single-engine eagle-eye: RETIRED 2026-10-14, replaced by 3 engines.
 
 # Degen watchlist v1: RETIRED 2026-10-14 with Degen v1.
-# Degen peak tracker v1: RETIRED 2026-10-14 with Degen v1.
+# Degen peak tracker: NOT retired — REVIVED 2026-10-23 (see stanza above;
+# the nightly learner labels winners from its peaks).
 # Degen fastwatch v1: RETIRED 2026-10-14 with Degen v1.
 # Degen runner v1: RETIRED 2026-10-14 with Degen v1.
 # (All removed from watchdog; do not restart. Degen v2 + smart-watcher cover this.)

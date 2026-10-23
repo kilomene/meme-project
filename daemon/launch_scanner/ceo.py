@@ -64,6 +64,31 @@ except Exception:
     except Exception:
         _HAS_DEPS = False
 
+# Tamper-evident verdict ledger (2026-10-23): fail-soft import —
+# journaling must never break trading.
+try:
+    from daemon.launch_scanner import verdict_ledger as _verdict_ledger
+except Exception:
+    try:
+        import verdict_ledger as _verdict_ledger  # type: ignore
+    except Exception:
+        _verdict_ledger = None  # type: ignore
+
+
+def _verdict_event(lane, kind, payload):
+    """Append one verdict-ledger record. Never raises. The chain path
+    is derived from this module's LEDGER_PATH directory (== HOME in
+    production; a temp ledger in tests isolates the chain with it)."""
+    try:
+        if _verdict_ledger is not None:
+            _p = os.path.join(
+                os.path.dirname(os.path.abspath(LEDGER_PATH)),
+                "verdict_ledger", "events.jsonl")
+            _verdict_ledger.append(lane, kind, payload, path=_p)
+    except Exception:
+        pass
+
+
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "ceo_ledger.json")
 BUS_PATH = os.path.join(HOME, "launch_scanner", "signal_bus.jsonl")
@@ -133,6 +158,7 @@ RUNNER_MIN_MCAP_USD = 50_000.0
 
 
 _LAST_TAPE_SOURCE = ""  # venue of the last _fresh_tape read, for logs
+_LAST_GATE_TAPE = None  # last runner-gate tape read (journaling only)
 
 
 def _fresh_tape(chain, mint):
@@ -166,7 +192,14 @@ RUNNER_CONFIRM_GAP_S = 5.0
 def _runner_gate_check(mint):
     """One runner-grade read of the live tape. Returns the bare failure
     reason ("" when the tape is runner-grade right now)."""
+    global _LAST_GATE_TAPE
     st = _fresh_tape("solana", mint)
+    # Journaling only: retain the tape this gate read so an entry can
+    # stamp the REAL entry-time tape values onto its position. Some
+    # card sources publish placeholder entry fields (smart-watcher
+    # cards carry a constant score and no buys/sells/age at all), so
+    # the tape the lane itself measured is the only real record.
+    _LAST_GATE_TAPE = st if isinstance(st, dict) else None
     if not st:
         return "no live tape"
     liq = float(st.get("usd_liquidity") or 0)
@@ -191,6 +224,8 @@ def _runner_gate(chain, mint):
     sparse bus cards serially (~100/day), so the queue cost is nil and
     the +5s re-verification is the entire point. (A deferred/async
     confirm queue would restructure the bus loop for no gain here.)"""
+    global _LAST_GATE_TAPE
+    _LAST_GATE_TAPE = None  # journaling: only THIS card's gate reads count
     if chain != "solana":
         return True, ""
     why = _runner_gate_check(mint)
@@ -207,6 +242,32 @@ def _runner_gate(chain, mint):
     logger.warning("ceo runner gate confirmed x%d %s%s",
                    RUNNER_CONFIRM_READS, (mint or "?")[:16], via)
     return True, ""
+
+
+def _gate_tape_stamp():
+    """Journaling-only: the confirming runner-gate tape read as a
+    compact entry_features sub-record — the REAL entry-time tape
+    values (m5 buys/sells/volume, momentum, liquidity, mcap, venue)
+    this lane itself measured when it decided to enter. Only fields
+    the tape actually carries are stamped: the GeckoTerminal
+    fallback rows carry None for the txn windows, and those are
+    omitted, never zero-filled. None when no gate tape was read for
+    this entry (non-Solana chains skip the gate)."""
+    st = _LAST_GATE_TAPE
+    if not isinstance(st, dict):
+        return None
+    out = {}
+    for key, src in (("tape_source", "tape_source"),
+                     ("liquidity", "usd_liquidity"),
+                     ("mcap", "usd_market_cap"),
+                     ("chg_m5", "chg_m5"),
+                     ("buys_m5", "buys_m5"),
+                     ("sells_m5", "sells_m5"),
+                     ("vol_m5", "vol_m5")):
+        v = st.get(src)
+        if v is not None:
+            out[key] = v
+    return out or None
 
 
 # ---- ledger -------------------------------------------------------------
@@ -605,6 +666,11 @@ def _consider_card(sig):
     tokens = eff_notional / filled
 
     evidence = sig.get("evidence") or {}
+    # Journaling only: the gate's confirming tape read (real
+    # entry-time buys/sells/liquidity/mcap) rides into
+    # entry_features — for sources whose cards publish placeholder
+    # fields it is the only real entry record the close will carry.
+    gate_tape = _gate_tape_stamp()
     pos = {
         "mint": mint, "symbol": (sig.get("symbol") or "?")[:32],
         "chain": chain, "source": (source or "unknown")[:32], "lane": LANE,
@@ -649,6 +715,7 @@ def _consider_card(sig):
             "age_min": float(sig.get("age_min") or 0),
             "buys": int(sig.get("buys") or 0),
             "sells": int(sig.get("sells") or 0),
+            "gate_tape": gate_tape,
             "cost_summary": _costs.cost_summary(chain, NOTIONAL_USD),
         },
     }
@@ -791,7 +858,10 @@ def _close_leg(pos, leg_key, exit_price, reason):
         leg_usd = leg_tokens * exit_price
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
-            pos["entry_snapshot"].get("liquidity") or None)
+            # F5 (2026-10-23): exit-time liquidity beats the entry
+            # snapshot — pools drain between entry and exit.
+            pos.get("last_liquidity")
+            or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
         filled_exit = exit_price
     gross = leg_tokens * filled_exit
@@ -816,7 +886,10 @@ def _close_remaining(pos, exit_price, reason):
         leg_usd = total_tokens * exit_price
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
-            pos["entry_snapshot"].get("liquidity") or None)
+            # F5 (2026-10-23): exit-time liquidity beats the entry
+            # snapshot — pools drain between entry and exit.
+            pos.get("last_liquidity")
+            or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
         filled_exit = exit_price
     gross = total_tokens * filled_exit
@@ -856,10 +929,12 @@ def _peak_fields(pos):
             candidates.append(float(v["exit_price"]))
     if entry <= 0 or not candidates:
         return {"peak_price": None, "peak_mult": None,
-                "peak_unknown": True}
+                "peak_unknown": True, "peak_ts": None}
     peak_price = max(candidates)
     return {"peak_price": peak_price,
             "peak_mult": round(peak_price / entry, 4),
+            # F3 (2026-10-23): when the peak happened.
+            "peak_ts": pos.get("peak_ts"),
             "peak_source": ("legacy_lower_bound"
                             if pos.get("peak_partial") else "tracked")}
 
@@ -888,6 +963,10 @@ def _finalize(d, mint, pos, closed_reason):
                  for k, v in pos["legs"].items()},
         "entry_snapshot": pos["entry_snapshot"],
         "entry_features": pos.get("entry_features", {}),
+        # F3/P1 (2026-10-23): quote journal tail + exit liquidity.
+        "quote_journal": list(pos.get("quote_journal") or [])[-10:],
+        "exit_liquidity": pos.get("last_liquidity"),
+        "transitions": list(pos.get("transitions") or []),
     }
     rec.update(_peak_fields(pos))
     d["closes"].append(rec)
@@ -902,6 +981,7 @@ def _finalize(d, mint, pos, closed_reason):
     logger.warning("ceo CLOSE %s %s pnl=$%.2f realized=%.3fx (%s) "
                    "cash=$%.2f", pos["chain"], pos["symbol"], pnl,
                    rec["realized_mult"], closed_reason, d["bankroll"])
+    _verdict_event(LANE, "close", {"mint": mint, "pnl_usd": pnl, "realized_mult": rec["realized_mult"], "closed_reason": closed_reason, "closes_count": len(d["closes"])})
     return rec
 
 
@@ -928,6 +1008,7 @@ def _poll_exits(price_fn):
     if any(p["chain"] == "hyperliquid" for p in snapshot.values()):
         hl_marks = _hl_all_marks()
     quotes = {}
+    liqs = {}
     for mint, pos in snapshot.items():
         try:
             if price_fn:
@@ -937,6 +1018,12 @@ def _poll_exits(price_fn):
                 px = float(hl_marks.get(str(pos.get("spot_index")), 0) or 0)
             else:
                 px = quote_price(pos["chain"], mint)
+                try:  # F5: fresh liquidity for the exit fill model
+                    st = _fresh_tape(pos["chain"], mint)
+                    if st and float(st.get("usd_liquidity") or 0) > 0:
+                        liqs[mint] = float(st["usd_liquidity"])
+                except Exception:
+                    pass
         except Exception:
             px = 0.0
         quotes[mint] = px
@@ -971,6 +1058,13 @@ def _poll_exits(price_fn):
                     pos["peak_partial"] = True
                 if px > float(pos.get("peak_price") or 0):
                     pos["peak_price"] = px
+                    pos["peak_ts"] = now  # F3 (2026-10-23)
+                if mint in liqs:
+                    pos["last_liquidity"] = liqs[mint]  # F5
+                # F3: per-eval quote journal (compact, capped).
+                jq = pos.setdefault("quote_journal", [])
+                jq.append({"ts": now, "px": px, "src": "poll"})
+                del jq[:-40]
 
                 # Hard stop first: -50% closes everything immediately.
                 if mult <= HARD_STOP_MULT:

@@ -75,19 +75,29 @@ def _script(name):
     return Spec(name, ["python3", "scripts/" + name], "scripts/" + name)
 
 
+# Roster changes 2026-10-23 (user "no dead code, nothing idle" order):
+# stacker-feed REMOVED — lane KILLED on the 2026-10-22 verdict (7 closes,
+# -$11.79, 0 wins; killswitch lane "stacker" halted). eagle-eye x3
+# REMOVED — audit verified their output has no consumer in the card
+# path or alerts. Both also retired in scripts/forex-watchdog so the
+# 5-min watchdog cannot resurrect them.
 ROSTER = [
     _module("market_monitor"), _module("signal_monitor"),
     _module("position_monitor"), _module("health_monitor"),
     _module("telegram"), _module("launch_scanner"),
     _script("degen-feed"), _script("smart-watcher"),
-    _script("stacker-feed"), _script("base-runner-feed"),
+    # degen-peak-tracker REVIVED 2026-10-23: it was retired from the
+    # watchdog on 2026-10-14 as "Degen v1" collateral while the nightly
+    # degen-learner still labels winners from its peaks — with no
+    # supervisor and no cron it died silently that day and stayed dead.
+    _script("degen-peak-tracker"),
+    _script("base-runner-feed"),
     _script("eth-runner-feed"), _script("locked-liq-scan"),
     _script("hl-listing-watch"), _script("mirror-exits"),
     _script("ceo-trader"), _script("grad-trader"),
+    _script("grad-raw-trader"), _script("momentum-trader"),
     _script("realtime-sync"),
-    _script("position-tracker"), _script("eagle-eye-discovery"),
-    _script("eagle-eye-momentum"), _script("eagle-eye-smartflow"),
-    _script("challenge-trader"),
+    _script("position-tracker"), _script("challenge-trader"),
 ]
 
 

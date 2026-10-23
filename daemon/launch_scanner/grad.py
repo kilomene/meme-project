@@ -62,6 +62,68 @@ except Exception:
     except Exception:
         _HAS_DEPS = False
 
+# P1/P8 accelerators (2026-10-23): direct-reserve pricing and birth
+# dossiers. Both are pure accelerators — any failure or absence
+# leaves the pre-existing behavior byte-identical.
+try:
+    from daemon.launch_scanner import reserves as _reserves
+    from daemon.launch_scanner import dossiers as _dossiers
+except Exception:
+    try:
+        import reserves as _reserves  # type: ignore
+        import dossiers as _dossiers  # type: ignore
+    except Exception:
+        _reserves = None  # type: ignore
+        _dossiers = None  # type: ignore
+
+# P4 event recorder (2026-10-23): fail-soft import, same pattern as
+# the reserves import above — recording must never break trading.
+try:
+    from daemon.launch_scanner import recorder as _recorder
+except Exception:
+    try:
+        import recorder as _recorder  # type: ignore
+    except Exception:
+        _recorder = None  # type: ignore
+
+
+def _record_event(kind, payload):
+    """Append one recorder event, stamped with this instance's LANE.
+    Never raises; a missing/dead recorder changes nothing."""
+    try:
+        if _recorder is not None:
+            body = dict(payload or {})
+            body.setdefault("lane", LANE)
+            _recorder.record(kind, body)
+    except Exception:
+        pass
+
+
+# Tamper-evident verdict ledger (2026-10-23): fail-soft import, same
+# pattern as the recorder above — journaling must never break trading.
+try:
+    from daemon.launch_scanner import verdict_ledger as _verdict_ledger
+except Exception:
+    try:
+        import verdict_ledger as _verdict_ledger  # type: ignore
+    except Exception:
+        _verdict_ledger = None  # type: ignore
+
+
+def _verdict_event(lane, kind, payload):
+    """Append one verdict-ledger record. Never raises. The chain path
+    is derived from this instance's LEDGER_PATH directory (== HOME in
+    production, so the chain lands at HOME/verdict_ledger/events.jsonl;
+    a temp ledger in tests isolates the chain with it)."""
+    try:
+        if _verdict_ledger is not None:
+            _p = os.path.join(
+                os.path.dirname(os.path.abspath(LEDGER_PATH)),
+                "verdict_ledger", "events.jsonl")
+            _verdict_ledger.append(lane, kind, payload, path=_p)
+    except Exception:
+        pass
+
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "grad_ledger.json")
 MAX_CLOSES = 500
@@ -72,6 +134,14 @@ MAX_OPEN = 20
 DAILY_ENTRY_CAP = 20
 LANE = "grad"
 CHAIN = "solana"
+# Venue for cost accounting (P3 fee audit, 2026-10-23): graduation
+# trades execute on pump.fun venues — the bonding curve at 1.25% per
+# swap and PumpSwap canonical pools at 1.25% per swap in the first
+# (graduation) market-cap tier, per pump.fun's own Fees Page
+# (https://pump.fun/docs/fees). chain_costs charges that fee on top
+# of the $0.001 Solana gas whenever this venue is named. This changes
+# COST ACCOUNTING ONLY — no gates, rungs, or caps move.
+VENUE = "pump"
 
 # Graduation detection: a `pump` mint on a REAL pool (PumpSwap is the
 # modern pump.fun graduation venue; Raydium is the legacy one). The
@@ -306,14 +376,20 @@ def _fresh_tape(mint):
 # _LAST_QUOTE_DETAIL so a skip names what was tried.
 QUOTE_RETRY_GAP_S = 2.0
 _LAST_QUOTE_DETAIL = ""
+_LAST_QUOTE_PAIR = ""      # pair address of the last DS quote (P1)
+_LAST_QUOTE_LIQ = 0.0      # its USD liquidity (F5)
 
 
 def _ds_pairs_price(pairs):
-    """(price, note): price of the highest-liquidity pair that carries
-    one — the same selection rule as the tape (sources.py)."""
+    """(price, note, pair_address, liquidity_usd): price of the
+    highest-liquidity pair that carries one — the same selection
+    rule as the tape (sources.py). Pair address + liquidity ride
+    along for the P1 graduation handler (pair-change detection) and
+    F5 (exit-time liquidity refresh)."""
     if not isinstance(pairs, list) or not pairs:
-        return 0.0, "no pairs returned"
+        return 0.0, "no pairs returned", "", 0.0
     best_px, best_liq, priced = 0.0, -1.0, 0
+    best_pair = ""
     for p in pairs:
         if not isinstance(p, dict):
             continue
@@ -326,18 +402,20 @@ def _ds_pairs_price(pairs):
             priced += 1
             if liq > best_liq:
                 best_px, best_liq = px, liq
+                best_pair = str(p.get("pairAddress") or "")
     if best_px > 0:
-        return best_px, "%d pair(s), %d priced" % (len(pairs), priced)
-    return 0.0, "%d pair(s), none priced" % len(pairs)
+        return best_px, "%d pair(s), %d priced" % (len(pairs), priced), \
+            best_pair, best_liq
+    return 0.0, "%d pair(s), none priced" % len(pairs), "", 0.0
 
 
 def _quote_detail(mint):
     """(price, trail): best-pair pairs fetch -> tape fallback -> one
     bounded retry. Trail is plain-language, for skip logs."""
-    global _LAST_QUOTE_DETAIL
+    global _LAST_QUOTE_DETAIL, _LAST_QUOTE_PAIR, _LAST_QUOTE_LIQ
     url = "https://api.dexscreener.com/tokens/v1/solana/%s" % mint
     trail = []
-    px, note = _ds_pairs_price(_http_json(url))
+    px, note, pair, liq = _ds_pairs_price(_http_json(url))
     trail.append("pairs fetch: " + note)
     if px <= 0:
         st = _fresh_tape(mint)
@@ -348,16 +426,19 @@ def _quote_detail(mint):
             logger.warning("grad quote via tape fallback %s",
                            (mint or "?")[:16])
             px = tpx
+            liq = float((st or {}).get("usd_liquidity") or 0)
         else:
             trail.append("tape fallback: "
                          + ("no tape" if not st else "tape unpriced"))
     if px <= 0:
         time.sleep(QUOTE_RETRY_GAP_S)
-        px2, note2 = _ds_pairs_price(_http_json(url))
+        px2, note2, pair2, liq2 = _ds_pairs_price(_http_json(url))
         trail.append("pairs retry: " + note2)
         if px2 > 0:
-            px = px2
+            px, pair, liq = px2, pair2, liq2
     _LAST_QUOTE_DETAIL = "; ".join(trail)
+    _LAST_QUOTE_PAIR = pair if px > 0 else ""
+    _LAST_QUOTE_LIQ = liq if px > 0 else 0.0
     return px, _LAST_QUOTE_DETAIL
 
 
@@ -376,12 +457,72 @@ def quote_price(chain, mint, spot_index=None):
 
 # ---- entry gates ------------------------------------------------------------
 
+# Journaling only (2026-10-23): the birth-dossier summary consulted
+# at entry, stamped into entry_features so closes carry it (the
+# dossier's curve velocity and deployer census were previously read
+# for the gate and then thrown away — zero closes carried them).
+# Reset in _consider_candidate before the safety call; _safety_ok
+# fills it. grad_raw's engine overrides _safety_ok with a no-gate
+# stub that never touches this dict (and never reads a dossier), so
+# raw-lane entries stamp dossier_used=False by construction.
+_LAST_DOSSIER_STAMP = {"dossier_used": False}
+
+
 def _safety_ok(mint):
     """(ok, why, report, transient). Instant safety via
     safety.check_token — RugCheck report when one exists, else the
     instant_safety on-chain fallback (incl. Token-2022 traps).
     Fail-closed: unknown chain data is NOT a pass (transient=True so
-    the candidate is retried while its pool is still in window)."""
+    the candidate is retried while its pool is still in window).
+
+    P8 (2026-10-23): a birth dossier may already hold this exact
+    check, computed during the curve phase. A fresh, conclusive
+    dossier report is reused; a miss/stale/unknown falls through to
+    the live check — identical behavior either way."""
+    if _dossiers is not None:
+        # Journaling only: capture what the birth dossier holds for
+        # this mint right now (curve velocity + deployer census), so
+        # the entry can stamp it into entry_features. The gate
+        # decision below is unchanged — it rides on read_safety
+        # exactly as before; an absent dossier stamps nothing extra.
+        try:
+            _doss = _dossiers.read_dossier(mint)
+        except Exception:
+            _doss = None
+        if isinstance(_doss, dict):
+            if _doss.get("curve_velocity_sol_s") is not None:
+                _LAST_DOSSIER_STAMP["curve_velocity_sol_s"] = \
+                    _doss["curve_velocity_sol_s"]
+            if _doss.get("deployer_dossiers_live") is not None:
+                _LAST_DOSSIER_STAMP["deployer_dossiers_live"] = \
+                    _doss["deployer_dossiers_live"]
+            _rug = _doss.get("deployer_rugger")
+            if isinstance(_rug, dict):
+                if _rug.get("launches") is not None:
+                    _LAST_DOSSIER_STAMP["deployer_launches"] = \
+                        _rug["launches"]
+                if _rug.get("dead") is not None:
+                    _LAST_DOSSIER_STAMP["deployer_dead"] = \
+                        _rug["dead"]
+        try:
+            drep = _dossiers.read_safety(mint)
+        except Exception:
+            drep = None
+        if isinstance(drep, dict) and not drep.get("unknown"):
+            # Journaling only: the entry's safety verdict IS the
+            # dossier's precomputed report — record that provenance.
+            _LAST_DOSSIER_STAMP["dossier_used"] = True
+            _LAST_DOSSIER_STAMP["dossier_safety_source"] = \
+                str(drep.get("source") or "")
+            _LAST_DOSSIER_STAMP["dossier_safety_verdict"] = \
+                "pass" if drep.get("passed") else "fail"
+            if drep.get("score") is not None:
+                _LAST_DOSSIER_STAMP["dossier_safety_score"] = \
+                    drep["score"]
+            if not drep.get("passed"):
+                return False, "; ".join(
+                    drep.get("fails", []))[:160], drep, False
+            return True, "", drep, False
     try:
         rep = _safety.check_token(CHAIN, mint, timeout=10)
     except Exception as e:
@@ -446,9 +587,11 @@ def consider_candidate(cand, now=None):
 
 
 def _consider_candidate(cand, now):
+    global _LAST_DOSSIER_STAMP
     if not _HAS_DEPS:
         return _skip(cand.get("mint"), "grad deps missing", False)
     now = time.time() if now is None else now
+    decided_ts = time.time()  # P5: the decision clock starts here
     mint = str(cand.get("mint") or "")
     symbol = str(cand.get("symbol") or "?")[:32]
     if not mint:
@@ -489,7 +632,7 @@ def _consider_candidate(cand, now):
 
     # Pre-registered cost gate (Solana passes trivially at $1; the
     # check stays so the lane obeys the same cost law as the others).
-    blocked, why = _costs.cost_gate(CHAIN, NOTIONAL_USD)
+    blocked, why = _costs.cost_gate(CHAIN, NOTIONAL_USD, venue=VENUE)
     if blocked:
         logger.warning("grad %s: %s", mint, why)
         return False, why, True
@@ -508,6 +651,11 @@ def _consider_candidate(cand, now):
         float(cand.get("fdv_usd") or 0)
     tape_source = (st or {}).get("tape_source") or ""
 
+    # Journaling only: reset the dossier stamp for THIS evaluation.
+    # The gated _safety_ok fills it when a dossier is consulted;
+    # grad_raw's no-gate override never does, so raw entries stamp
+    # dossier_used=False without any dossier being read.
+    _LAST_DOSSIER_STAMP = {"dossier_used": False}
     # Instant safety — fail-closed, hard fail is final.
     ok, why, rep, transient = _safety_ok(mint)
     if not ok:
@@ -521,7 +669,7 @@ def _consider_candidate(cand, now):
         _mark_dead(mint, "veto: " + why)
         return _skip(mint, "veto at entry: %s" % why, True)
 
-    gas_in = _costs.tx_cost_usd(CHAIN, NOTIONAL_USD)
+    gas_in = _costs.tx_cost_usd(CHAIN, NOTIONAL_USD, venue=VENUE)
     eff_notional = NOTIONAL_USD - gas_in
     if eff_notional <= 0:
         return _skip(mint, "costs exceed notional", True)
@@ -548,6 +696,13 @@ def _consider_candidate(cand, now):
         "entry_ts": time.time(), "quoted_price": quoted,
         "entry_price": filled, "notional_usd": NOTIONAL_USD,
         "peak_price": filled,
+        "peak_ts": time.time(),
+        # P5 latency stamps: born (pool creation) -> seen (first
+        # detection) -> decided (this evaluation) -> entered
+        # (entry_ts above). The report script medians each stage.
+        "born_ts": float(cand.get("created_ts") or 0),
+        "seen_ts": float(cand.get("first_seen_ts") or now),
+        "decided_ts": decided_ts,
         "tokens": tokens, "gas_in_usd": round(gas_in, 6),
         "legs": {
             "a": {"frac": LEG_A_FRAC, "target": LEG_A_TARGET,
@@ -565,7 +720,7 @@ def _consider_candidate(cand, now):
             "score": 0.0, "tier": "graduation",
             "mcap": mcap, "liquidity": liquidity,
             "quoted_price": quoted, "filled_price": filled,
-            "cost_summary": _costs.cost_summary(CHAIN, NOTIONAL_USD),
+            "cost_summary": _costs.cost_summary(CHAIN, NOTIONAL_USD, venue=VENUE),
             "graduation": dict(grad_block),
             "safety": {
                 "score": (rep or {}).get("score", 0),
@@ -580,9 +735,17 @@ def _consider_candidate(cand, now):
             "dex": grad_block["dex"],
             "mcap": mcap, "liquidity": liquidity,
             "quoted_price": quoted, "filled_price": filled,
-            "cost_summary": _costs.cost_summary(CHAIN, NOTIONAL_USD),
+            "cost_summary": _costs.cost_summary(CHAIN, NOTIONAL_USD, venue=VENUE),
+            # HOW this entry was detected (P2): stream rows carry
+            # "pumpportal-migration"; GT rows default to backfill.
+            "detection": str(cand.get("source")
+                             or "geckoterminal-backfill"),
         },
     }
+    # Journaling only: the dossier summary consulted at entry rides
+    # into entry_features — and therefore into the close record,
+    # which _finalize builds by copying entry_features verbatim.
+    pos["entry_features"].update(_LAST_DOSSIER_STAMP)
 
     # Authoritative section: dedupe + caps + bankroll re-checked
     # under the same lock that debits cash and inserts the position.
@@ -619,6 +782,16 @@ def _consider_candidate(cand, now):
                    "mcap $%.0f, cash now $%.2f)",
                    symbol, mint[:12], filled, age, liquidity, mcap,
                    account_cash())
+    # P4: entry event (fires for both grad and grad_raw engine
+    # instances; _record_event stamps this instance's LANE).
+    _record_event("entry", {
+        "mint": mint, "symbol": symbol, "entry_price": filled,
+        "quoted_price": quoted,
+        "born_ts": pos.get("born_ts"), "seen_ts": pos.get("seen_ts"),
+        "decided_ts": pos.get("decided_ts"),
+        "entry_ts": pos.get("entry_ts"),
+        "detection": (pos.get("entry_features") or {}).get("detection"),
+    })
     return True, "opened", True
 
 
@@ -640,20 +813,58 @@ def fetch_candidates(pages=GT_PAGES):
         return []
 
 
-def scan_once(now=None):
-    """One detection cycle: pull fresh pools, fold new graduations
-    into the watchlist, and attempt entries for everything still in
-    its age window. Returns counters. Never raises."""
-    out = {"pools": 0, "watching": 0, "opened": 0, "skipped": 0,
-           "dead": 0}
+def _migration_rows(feed, now):
+    """Drain a PumpPortalFeed into graduation candidate rows (P2:
+    the LIVE migration stream as an additional detection source for
+    the gated lane — the KWH fix: GT indexed that pool ~10 min after
+    graduation, the stream sees it in seconds). Conversion is
+    grad_raw's, shared so both lanes read the stream identically.
+    Never raises."""
+    rows = []
     try:
-        return _scan_once(out, now)
+        try:
+            from daemon.launch_scanner import grad_raw as _raw_mod
+        except Exception:
+            import grad_raw as _raw_mod  # type: ignore
+        for item in feed.drain() or []:
+            # P4: record every drained stream item as a migration
+            # event (the raw item's own `source` rides along, so a
+            # birth that arrived on this drain stays identifiable).
+            try:
+                body = dict(item) if isinstance(item, dict) else {}
+                body.setdefault("mint", str((item or {}).get("mint")
+                                            or ""))
+                _record_event("migration", body)
+            except Exception:
+                pass
+            cand = _raw_mod.migration_to_candidate(item, now)
+            if cand is not None:
+                cand.setdefault("first_seen_ts", now)
+                rows.append(cand)
+    except Exception:
+        pass
+    return rows
+
+
+def scan_once(now=None, feed=None, fetch_gt=True):
+    """One detection cycle: fold new graduations into the watchlist
+    and attempt entries for everything still in its age window.
+
+    Sources: the PumpPortal migration stream when `feed` is given
+    (primary, sub-second) and GeckoTerminal newest pools as backfill
+    (fetch_gt — the daemon calls with fetch_gt=False between its
+    60s backfill beats so the stream drives the loop). Returns
+    counters. Never raises."""
+    out = {"pools": 0, "stream": 0, "watching": 0, "opened": 0,
+           "skipped": 0, "dead": 0}
+    try:
+        return _scan_once(out, now, feed, fetch_gt)
     except Exception as e:
         logger.warning("grad scan_once failed: %s", e)
         return out
 
 
-def _scan_once(out, now):
+def _scan_once(out, now, feed=None, fetch_gt=True):
     now = time.time() if now is None else now
     ensure_ledger()
     try:
@@ -663,8 +874,12 @@ def _scan_once(out, now):
             return out
     except Exception:
         pass
-    pools = fetch_candidates()
+    pools = fetch_candidates() if fetch_gt else []
     out["pools"] = len(pools)
+    if feed is not None:
+        stream_rows = _migration_rows(feed, now)
+        out["stream"] = len(stream_rows)
+        pools = stream_rows + pools
     with _ledger_lock():
         d = _read()
         # Fold fresh graduation pools into the watchlist.
@@ -720,11 +935,14 @@ def _close_leg(pos, leg_key, exit_price, reason):
         leg_usd = leg_tokens * exit_price
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
-            pos["entry_snapshot"].get("liquidity") or None)
+            # F5: exit-time liquidity (refreshed every poll) beats
+            # the entry snapshot — pools drain between entry and exit.
+            pos.get("last_liquidity")
+            or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
         filled_exit = exit_price
     gross = leg_tokens * filled_exit
-    gas_out = _costs.tx_cost_usd(pos["chain"], gross)
+    gas_out = _costs.tx_cost_usd(pos["chain"], gross, venue=VENUE)
     net = gross - gas_out
     leg.update(done=True, exit_price=filled_exit,
                realized_usd=round(net, 6), exit_reason=reason)
@@ -744,11 +962,13 @@ def _close_remaining(pos, exit_price, reason):
         leg_usd = total_tokens * exit_price
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
-            pos["entry_snapshot"].get("liquidity") or None)
+            pos.get("last_liquidity")
+            or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
         filled_exit = exit_price
     gross = total_tokens * filled_exit
-    gas_out = _costs.tx_cost_usd(pos["chain"], gross)  # ONE tx total
+    gas_out = _costs.tx_cost_usd(pos["chain"], gross,
+                                 venue=VENUE)  # ONE tx total
     net = gross - gas_out
     for key in open_legs:
         leg = pos["legs"][key]
@@ -782,10 +1002,13 @@ def _peak_fields(pos):
             candidates.append(float(v["exit_price"]))
     if entry <= 0 or not candidates:
         return {"peak_price": None, "peak_mult": None,
-                "peak_unknown": True}
+                "peak_unknown": True, "peak_ts": None}
     peak_price = max(candidates)
     return {"peak_price": peak_price,
             "peak_mult": round(peak_price / entry, 4),
+            # F3: WHEN the peak happened (was discarded before P1 —
+            # peak-to-close lag is now measurable from closes).
+            "peak_ts": pos.get("peak_ts"),
             "peak_source": ("legacy_lower_bound"
                             if pos.get("peak_partial") else "tracked")}
 
@@ -830,6 +1053,10 @@ def _finalize(d, mint, pos, closed_reason):
         "mint": mint, "symbol": pos["symbol"], "chain": pos["chain"],
         "source": pos["source"], "lane": LANE,
         "entry_ts": pos["entry_ts"], "close_ts": time.time(),
+        # P5 latency stamps ride into the close so stage medians
+        # survive the position (entered = entry_ts).
+        "born_ts": pos.get("born_ts"), "seen_ts": pos.get("seen_ts"),
+        "decided_ts": pos.get("decided_ts"),
         "entry_price": pos["entry_price"],
         "realized_usd": realized,
         "realized_mult": round(realized / NOTIONAL_USD, 4),
@@ -842,11 +1069,18 @@ def _finalize(d, mint, pos, closed_reason):
                  for k, v in pos["legs"].items()},
         "entry_snapshot": pos["entry_snapshot"],
         "entry_features": pos.get("entry_features", {}),
+        # F3/P1 journals ride into the close record: the tail of the
+        # per-eval quote journal, the exit-time liquidity, and any
+        # graduation/pair transitions observed while held.
+        "quote_journal": list(pos.get("quote_journal") or [])[-10:],
+        "exit_liquidity": pos.get("last_liquidity"),
+        "transitions": list(pos.get("transitions") or []),
     }
     rec.update(_peak_fields(pos))
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
+    had_verdict = bool(d.get("verdict"))
     halt_verdict = _verdict_check(d)
     _write(d)  # lock held by caller
     try:
@@ -863,6 +1097,19 @@ def _finalize(d, mint, pos, closed_reason):
     logger.warning("grad CLOSE %s %s pnl=$%.2f realized=%.3fx (%s) "
                    "cash=$%.2f", pos["chain"], pos["symbol"], pnl,
                    rec["realized_mult"], closed_reason, d["bankroll"])
+    # P4: exit event (both engine instances; LANE-stamped).
+    _record_event("exit", {
+        "mint": mint, "symbol": pos["symbol"],
+        "pnl_usd": pnl, "realized_mult": rec["realized_mult"],
+        "realized_usd": realized, "closed_reason": closed_reason,
+        "peak_mult": rec.get("peak_mult"),
+        "peak_price": rec.get("peak_price"),
+        "entry_price": pos["entry_price"],
+        "entry_ts": pos["entry_ts"], "close_ts": rec["close_ts"],
+    })
+    _verdict_event(LANE, "close", {"mint": mint, "pnl_usd": pnl, "realized_mult": rec["realized_mult"], "closed_reason": closed_reason, "closes_count": len(d["closes"])})
+    if not had_verdict and d.get("verdict"):
+        _verdict_event(LANE, "verdict", {"closes": d["verdict"].get("n_closes"), "expectancy": d["verdict"].get("expectancy"), "decision": d["verdict"].get("action")})
     return rec
 
 
@@ -883,18 +1130,40 @@ def _poll_exits(price_fn):
         snapshot = {m: p for m, p in _read()["positions"].items()}
     if not snapshot:
         return []
-    # Phase 2: fetch quotes (no lock).
+    # Phase 2: fetch quotes (no lock). P1 quote hierarchy for ARMED
+    # positions (peak >= 1.5x): DIRECT pool/curve reserves first —
+    # current as of the last slot, no republisher in between — with
+    # the DS/GT path as fallback. Unarmed positions keep the
+    # existing path (a caller price_fn always wins: rt_sync's tape
+    # and the armed watcher's pushed prices arrive that way).
     quotes = {}
     for mint, pos in snapshot.items():
+        q = {"px": 0.0, "src": "", "liq": 0.0, "pair": ""}
         try:
+            entry = float(pos.get("entry_price") or 0)
+            peak = float(pos.get("peak_price") or 0)
+            armed = entry > 0 and peak >= 1.5 * entry
             if price_fn:
-                px = float(price_fn(pos["chain"], mint,
-                                    pos.get("spot_index")) or 0)
+                q["px"] = float(price_fn(pos["chain"], mint,
+                                         pos.get("spot_index")) or 0)
+                q["src"] = "external"
+            elif armed and _reserves is not None:
+                rpx, rsrc = _reserves.price_for_position(pos)
+                if rpx > 0:
+                    q["px"], q["src"] = rpx, rsrc
+                else:
+                    q["px"] = quote_price(pos["chain"], mint)
+                    q["src"] = "ds/gt (reserves: %s)" % rsrc
+                    q["pair"] = _LAST_QUOTE_PAIR
+                    q["liq"] = _LAST_QUOTE_LIQ
             else:
-                px = quote_price(pos["chain"], mint)
+                q["px"] = quote_price(pos["chain"], mint)
+                q["src"] = "ds/gt"
+                q["pair"] = _LAST_QUOTE_PAIR
+                q["liq"] = _LAST_QUOTE_LIQ
         except Exception:
-            px = 0.0
-        quotes[mint] = px
+            q["px"] = 0.0
+        quotes[mint] = q
     # Phase 3: mutate under lock.
     with _ledger_lock():
         d = _read()
@@ -902,7 +1171,38 @@ def _poll_exits(price_fn):
         now = time.time()
         for mint, pos in list(d["positions"].items()):
             try:
-                px = quotes.get(mint, 0)
+                q = quotes.get(mint) or {}
+                px = float(q.get("px") or 0)
+                # F5: refresh exit-time liquidity from the quote
+                # that priced this eval.
+                if float(q.get("liq") or 0) > 0:
+                    pos["last_liquidity"] = float(q["liq"])
+                # GRADUATION HANDLER: the mint's best pair changed
+                # while held (migration / venue move). Invalidate
+                # the cached quote source + resolved vaults, adopt
+                # the new pair, and journal the transition — exits
+                # themselves are NOT paused beyond this re-derivation.
+                qpair = str(q.get("pair") or "")
+                if qpair and pos.get("pair") and \
+                        qpair != pos.get("pair"):
+                    old_pair = pos["pair"]
+                    pos.setdefault("transitions", []).append({
+                        "ts": now, "kind": "pair_changed",
+                        "from": old_pair, "to": qpair})
+                    pos["pair"] = qpair
+                    pos.pop("pool_vaults", None)
+                    logger.warning(
+                        "grad TRANSITION %s: pair %s -> %s "
+                        "(quote re-derived, vaults invalidated)",
+                        mint[:12], old_pair[:12], qpair[:12])
+                elif qpair and not pos.get("pair"):
+                    pos["pair"] = qpair
+                # F3: per-eval quote journal (compact, capped).
+                if px > 0:
+                    jq = pos.setdefault("quote_journal", [])
+                    jq.append({"ts": now, "px": px,
+                               "src": q.get("src") or ""})
+                    del jq[:-40]
                 if px <= 0:
                     # Unknown price: skip this cycle — but past the
                     # 24h backstop an unquotable token is dead, so
@@ -925,6 +1225,7 @@ def _poll_exits(price_fn):
                     pos["peak_partial"] = True
                 if px > float(pos.get("peak_price") or 0):
                     pos["peak_price"] = px
+                    pos["peak_ts"] = now  # F3: peak timing persists
 
                 # Hard stop first: -50% closes everything immediately.
                 if mult <= HARD_STOP_MULT:

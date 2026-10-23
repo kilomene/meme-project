@@ -6,8 +6,35 @@ tagging + proof-snapshot recording, kill-switch respect, the
 _paper_enter volume override, and config knob declarations.
 """
 
+import os
+import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
+
+# --- Test isolation (repair 2026-10-23) -----------------------------------
+# LaunchScanner._paper_enter gates every paper entry with a bare
+# ``import killswitch`` and fails CLOSED on any gate error. Two live-state
+# leaks broke the PaperEnterScoutTests when this file is run standalone
+# (``PYTHONPATH=. python tests/test_scouts.py``):
+#   1. daemon/launch_scanner/ is not on sys.path in that invocation, so
+#      the bare import raised ModuleNotFoundError and every entry was
+#      refused with "killswitch gate error".
+#   2. Once importable, killswitch reads the LIVE state file under
+#      ~/.forex-agent/killswitch/ at import time, where the "main" lane
+#      is halted — entries were refused for a production reason.
+# Fix (established suite style, cf. test_killswitch.py / test_steady.py):
+# put daemon/launch_scanner/ on sys.path and redirect FOREX_AGENT_HOME
+# to a fresh empty temp dir BEFORE any scanner/killswitch import, so the
+# gate sees an empty (unhalted) state. FOREX_AGENT_TESTING=1 keeps the
+# graduation filter local (no live Dex sentinel lookup, no live journal
+# writes). No assertion below was changed.
+_TEST_HOME = tempfile.mkdtemp(prefix="forex-test-scouts-")
+os.environ["FOREX_AGENT_HOME"] = _TEST_HOME
+os.environ["FOREX_AGENT_TESTING"] = "1"
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "daemon", "launch_scanner"))
 
 from daemon.launch_scanner import scouts
 from daemon.launch_scanner.__init__ import LaunchScanner

@@ -17,6 +17,7 @@ GUARDRAILS (never violated):
 import json
 import logging
 import os
+import sys
 import time
 import urllib.request
 from datetime import datetime
@@ -35,6 +36,53 @@ LEARN_LOG = os.path.join(HOME, "log", "degen-learner.log")
 # What counts as a winner for learning
 WIN_MULT = 3.0
 MIN_SAMPLES = 5  # need at least this many resolved outcomes to learn
+
+# Minimum-evidence gate (2026-10-23, signal audit): no weight or
+# min_score change may take effect unless at least this many winners
+# WITH score components exist in the resolved set. Records written by
+# smart-watcher carry no components at all; until 2026-10-23 the learner
+# read their missing components as 0, so component-less "winners"
+# mechanically showed a negative edge on every signal and ratcheted
+# every weight to its floor tuning pure missing-data noise.
+MIN_WINNERS_WITH_FEATURES = 10
+
+# --dry-run: resolve + report only. Never writes the weights file and
+# never appends to the live learner log; the summary goes to stdout.
+DRY_RUN = "--dry-run" in sys.argv
+
+
+def record_has_components(rec):
+    """True only when the record carries a non-empty components dict.
+
+    Missing components are NOT zeros (audit 2026-10-23): a record
+    without components must be skipped in signal-stat computation,
+    never averaged in as 0 on every signal."""
+    comps = rec.get("components") if isinstance(rec, dict) else None
+    return isinstance(comps, dict) and len(comps) > 0
+
+
+def compute_signal_stats(winners, losers, comp_names):
+    """Mean component values per group, component-bearing records only.
+
+    A record contributes to a component's average only when that
+    component is actually present in its components dict."""
+    stats = {}
+    for comp in comp_names:
+        w_vals = [r["components"][comp] for r in winners
+                  if comp in (r.get("components") or {})]
+        l_vals = [r["components"][comp] for r in losers
+                  if comp in (r.get("components") or {})]
+        w_avg = sum(w_vals) / len(w_vals) if w_vals else 0
+        l_avg = sum(l_vals) / len(l_vals) if l_vals else 0
+        edge = (w_avg - l_avg) / (l_avg + 1) if l_avg else 0
+        stats[comp] = {"w_avg": w_avg, "l_avg": l_avg, "edge": edge,
+                       "w_n": len(w_vals), "l_n": len(l_vals)}
+    return stats
+
+
+def is_gated(n_winners_with_features):
+    """Tuning gate: too few component-bearing winners -> no changes."""
+    return n_winners_with_features < MIN_WINNERS_WITH_FEATURES
 
 
 def _http(url, timeout=10):
@@ -68,10 +116,13 @@ def save_weights(w):
 
 
 def log_change(msg):
+    logger.warning(msg)
+    if DRY_RUN:
+        print(msg)
+        return
     line = "%s %s\n" % (datetime.utcnow().isoformat(), msg)
     with open(LEARN_LOG, "a") as f:
         f.write(line)
-    logger.warning(msg)
 
 
 def main():
@@ -117,6 +168,7 @@ def main():
             "close_mult": close_mult,  # reported for honesty
             "winner": peak >= WIN_MULT,
             "components": v.get("components", {}),
+            "has_components": record_has_components(v),
         })
         time.sleep(0.5)  # rate limit
 
@@ -128,6 +180,16 @@ def main():
     winners = [r for r in resolved if r["winner"]]
     losers = [r for r in resolved if not r["winner"]]
     win_rate = len(winners) / len(resolved)
+
+    # Component-less records (e.g. every smart-watcher record) are
+    # EXCLUDED from signal stats — missing is not 0 (audit 2026-10-23).
+    featured = [r for r in resolved if r["has_components"]]
+    n_excluded = len(resolved) - len(featured)
+    feat_winners = [r for r in winners if r["has_components"]]
+    feat_losers = [r for r in losers if r["has_components"]]
+    log_change("resolved %d outcomes: %d with components, %d excluded "
+               "as component-less from signal stats" % (
+                   len(resolved), len(featured), n_excluded))
 
     log_change("analyzed %d outcomes: %d runners by PEAK (%.0f%%) | "
                "%d held 3x+ at close" % (
@@ -148,18 +210,29 @@ def main():
     comp_names = ["freshness", "buy_pressure", "buyer_count",
                   "momentum", "fdv_zone", "smart_money",
                   "deployer", "holders", "lp_locked"]
-    comp_stats = {}
+    # Signal stats run ONLY on component-bearing records: a record
+    # contributes to a component's average only when it actually has
+    # that component (missing != 0).
+    comp_stats = compute_signal_stats(feat_winners, feat_losers,
+                                      comp_names)
     for comp in comp_names:
-        w_vals = [r.get("components", {}).get(comp, 0) for r in winners]
-        l_vals = [r.get("components", {}).get(comp, 0) for r in losers]
-        w_avg = sum(w_vals) / len(w_vals) if w_vals else 0
-        l_avg = sum(l_vals) / len(l_vals) if l_vals else 0
-        # Predictive edge: how much higher winners scored on this signal
-        edge = (w_avg - l_avg) / (l_avg + 1) if l_avg else 0
-        comp_stats[comp] = {"w_avg": w_avg, "l_avg": l_avg, "edge": edge}
-        if winners and losers:
+        stats = comp_stats[comp]
+        if feat_winners and feat_losers:
             log_change("  signal %s: winners %.1f vs losers %.1f (edge %+.0f%%)" % (
-                comp, w_avg, l_avg, edge * 100))
+                comp, stats["w_avg"], stats["l_avg"], stats["edge"] * 100))
+
+    # --- Minimum-evidence gate (2026-10-23) ---
+    # No weight / min_score change may take effect unless >=10 winners
+    # WITH components exist in the resolved set. Log the gate out loud
+    # so the nightly log shows WHY nothing changed.
+    if is_gated(len(feat_winners)):
+        log_change("gated: %d winners-with-features < %d — no changes" % (
+            len(feat_winners), MIN_WINNERS_WITH_FEATURES))
+        if DRY_RUN:
+            print("DRY-RUN SUMMARY resolved=%d excluded_component_less=%d "
+                  "winners_with_features=%d gated=True changes=0" % (
+                      len(resolved), n_excluded, len(feat_winners)))
+        return
 
     # --- Auto-tune logic ---
     weights = load_weights()
@@ -210,11 +283,24 @@ def main():
                 new_min, win_rate * 100))
 
     if changed:
-        save_weights(weights)
-        for c in changed:
-            log_change("AUTO-TUNE: " + c)
+        if DRY_RUN:
+            for c in changed:
+                log_change("DRY-RUN would apply: " + c)
+            print("DRY-RUN SUMMARY resolved=%d excluded_component_less=%d "
+                  "winners_with_features=%d gated=False changes=%d "
+                  "(weights file NOT written)" % (
+                      len(resolved), n_excluded, len(feat_winners),
+                      len(changed)))
+        else:
+            save_weights(weights)
+            for c in changed:
+                log_change("AUTO-TUNE: " + c)
     else:
         log_change("no tuning changes needed")
+        if DRY_RUN:
+            print("DRY-RUN SUMMARY resolved=%d excluded_component_less=%d "
+                  "winners_with_features=%d gated=False changes=0" % (
+                      len(resolved), n_excluded, len(feat_winners)))
 
 
 if __name__ == "__main__":

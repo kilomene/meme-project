@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Graduation RAW lane tests (2026-10-23).
+
+Covers grad_raw.py: killswitch registration, engine isolation (the
+gated grad module is untouched by the raw engine's overrides), the
+pre-registered no-gate terms, PumpPortal migration conversion,
+NO-GATE entry (a candidate opens even though the safety module
+would explode if consulted), stream-vs-backfill detection stamps,
+dedupe-ever, and the absence of a daily entry cap. No network:
+every feed is stubbed. Plain script — run directly, not via pytest.
+"""
+import json
+import os
+import sys
+import tempfile
+import time
+
+REPO = "/home/hatch/workspace/Forex-agent/Forex-agent-main"
+sys.path.insert(0, os.path.join(REPO, "daemon", "launch_scanner"))
+sys.path.insert(0, REPO)
+
+from daemon.launch_scanner import grad as GATED
+from daemon.launch_scanner import grad_raw as GR
+from daemon.launch_scanner import killswitch as KS
+
+fails = []
+
+
+def check(name, cond):
+    print(("PASS " if cond else "FAIL ") + name)
+    if not cond:
+        fails.append(name)
+
+
+NOW = time.time()
+MINT1 = "RawMint11111111111111111111111111111111pump"
+MINT2 = "RawMint22222222222222222222222222222222pump"
+
+# ---------------- killswitch registration ----------------
+check("killswitch: grad_raw registered (window/min 100, halt)",
+      "grad_raw" in KS.CFG and KS.CFG["grad_raw"]["window"] == 100
+      and KS.CFG["grad_raw"]["min_trades"] == 100
+      and KS.CFG["grad_raw"]["halt"] is True)
+
+# isolate killswitch state for the whole run
+_ks_tmp = tempfile.mkdtemp(prefix="gradraw-ks-")
+KS.STATE_DIR = _ks_tmp
+KS.STATE_FILE = os.path.join(_ks_tmp, "state.json")
+
+# ---------------- engine isolation + policy ----------------
+eng = GR.make_engine()
+check("engine: lane is grad_raw", eng.LANE == "grad_raw")
+check("engine: ledger is grad_raw_ledger.json",
+      eng.LEDGER_PATH.endswith("grad_raw_ledger.json"))
+check("engine: age window widened to 1800s",
+      eng.MAX_GRAD_AGE_S == 1800.0)
+check("engine: no daily cap (bankroll-bound)",
+      eng.DAILY_ENTRY_CAP >= 100000)
+check("gated lane untouched: grad module still lane 'grad'",
+      GATED.LANE == "grad"
+      and GATED.LEDGER_PATH.endswith("grad_ledger.json")
+      and GATED.MAX_GRAD_AGE_S == 600.0
+      and GATED.DAILY_ENTRY_CAP == 20)
+
+_tmp = tempfile.mkdtemp(prefix="gradraw-ledger-")
+eng.LEDGER_PATH = os.path.join(_tmp, "grad_raw_ledger.json")
+led = eng.ensure_ledger()
+pre = led["preregistered_verdict"]
+check("preregistration: lane grad_raw, sample 100",
+      pre["lane"] == "grad_raw" and pre["sample_closes"] == 100)
+check("preregistration: terms declare NO safety gate / NO veto",
+      "NONE" in pre["terms"]["safety_gate"]
+      and pre["terms"]["veto"] == "NONE")
+check("preregistration: terms declare no daily cap",
+      pre["terms"]["daily_entry_cap"] is None)
+
+# stub the price layer (no network); safety must NEVER be consulted
+eng.quote_price = lambda chain, mint, spot_index=None: 0.001
+eng._fresh_tape = lambda mint: {"usd_liquidity": 5000.0,
+                                "usd_market_cap": 60000.0,
+                                "tape_source": "test"}
+
+
+class _ExplodingSafety:
+    def check_token(self, *a, **k):
+        raise AssertionError("safety consulted on the RAW lane")
+
+
+eng._safety = _ExplodingSafety()
+
+# ---------------- migration conversion ----------------
+mig = {"mint": MINT1, "symbol": "RAW1", "source": "pumpportal-migration",
+       "created_ts": NOW,
+       "extra": {"migration_pool": "pumpswap", "market_id": "PoolA"}}
+cand = GR.migration_to_candidate(mig, NOW)
+check("migration: pumpswap graduation converts",
+      cand is not None and cand["mint"] == MINT1
+      and cand["dex"] == "pumpswap"
+      and cand["pool_address"] == "PoolA"
+      and cand["source"] == "pumpportal-migration")
+check("migration: new-token event rejected",
+      GR.migration_to_candidate(
+          {"mint": MINT1, "source": "pumpportal-new",
+           "extra": {"migration_pool": "pumpswap"}}, NOW) is None)
+check("migration: non-pump mint rejected",
+      GR.migration_to_candidate(
+          {"mint": "SomeMint111111111111111111111111111111",
+           "source": "pumpportal-migration",
+           "extra": {"migration_pool": "pumpswap"}}, NOW) is None)
+check("migration: unknown venue rejected",
+      GR.migration_to_candidate(
+          {"mint": MINT1, "source": "pumpportal-migration",
+           "extra": {"migration_pool": "meteora"}}, NOW) is None)
+check("migration: converted row passes the graduation filter",
+      eng.is_graduation_candidate(cand, NOW) is not None)
+
+# ---------------- no-gate entry via the stream ----------------
+class FakeFeed:
+    def __init__(self, items):
+        self._items = items
+
+    def drain(self):
+        out, self._items = self._items, []
+        return out
+
+
+res = GR.scan_once(eng, feed=FakeFeed([mig]), now=NOW)
+check("scan: stream candidate opened with NO safety gate",
+      res["opened"] == 1 and res["stream"] == 1)
+st = eng.account_state()
+check("ledger: 1 open, bankroll $99 after the $1 shot",
+      st["n_open"] == 1 and abs(st["bankroll"] - 99.0) < 1e-6)
+d = eng._read()
+pos = d["positions"][MINT1]
+check("entry stamped: detection=pumpportal-migration, gate=none",
+      pos["entry_features"].get("detection") == "pumpportal-migration"
+      and pos["entry_features"].get("gate") == "none"
+      and pos["source"] == "graduation-raw")
+check("entry snapshot honestly shows no safety data",
+      pos["entry_snapshot"]["safety"]["score"] == 0
+      and pos["entry_snapshot"]["safety"]["flags"] == [])
+
+# dedupe-ever: the same graduation can never re-enter
+res2 = GR.scan_once(eng, feed=FakeFeed([mig]), now=NOW + 5)
+check("dedupe: same mint never opens twice", res2["opened"] == 0)
+
+# ---------------- GT backfill path + no daily cap ----------------
+# Pre-load today's entry count far beyond the gated lane's cap of
+# 20 — the raw lane must still enter (bankroll is its only limit).
+with eng._ledger_lock():
+    d = eng._read()
+    d["entries_day"] = {"date": eng._today(), "count": 5000}
+    eng._write(d)
+gt_row = {"mint": MINT2, "symbol": "RAW2", "created_ts": NOW - 900,
+          "dex": "raydium", "pool_address": "PoolB",
+          "reserve_usd": 8000.0, "fdv_usd": 70000.0}
+res3 = GR.scan_once(eng, gt_rows=[gt_row], now=NOW)
+check("backfill: 15-min-old GT graduation still enters (30m window)",
+      res3["opened"] == 1)
+d = eng._read()
+check("backfill: entry stamped geckoterminal-backfill",
+      d["positions"][MINT2]["entry_features"].get("detection")
+      == "geckoterminal-backfill")
+check("no daily cap: entries_day count kept counting past 5000",
+      d["entries_day"]["count"] == 5001)
+
+# ---------------- exits still the user's ladder ----------------
+closes = eng.poll_exits(price_fn=lambda c, m, s: 0.0021)  # 2.1x
+d = eng._read()
+check("ladder: leg A (50% @2x) fired on both positions at 2.1x",
+      all(d["positions"][m]["legs"]["a"]["done"] for m in (MINT1, MINT2)))
+closes = eng.poll_exits(price_fn=lambda c, m, s: 0.0004)  # -60%
+d = eng._read()
+check("ladder: hard stop closed both positions",
+      d["positions"] == {} and len(d["closes"]) == 2
+      and all(c["closed_reason"] == "hard_stop_-50pct"
+              for c in d["closes"]))
+check("closes recorded under lane grad_raw",
+      all(c["lane"] == "grad_raw" for c in d["closes"]))
+
+print()
+if fails:
+    print("FAILURES (%d): %s" % (len(fails), fails))
+    sys.exit(1)
+print("ALL GRAD-RAW TESTS PASSED")

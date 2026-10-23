@@ -4,10 +4,35 @@ Leg A keeps the classic exits (stop 30% / TP 3x / 4h hold / trail).
 Leg B skips the fixed TP and holds up to tier_b_max_hold_hours (24h)
 with the same stop and trail. Tests are hermetic: no HOME reads.
 """
+import os
+import sys
+import tempfile
 import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+
+# --- Test isolation (repair 2026-10-23) -----------------------------------
+# The header above claims "no HOME reads", but _paper_enter never was
+# hermetic: it gates entries with a bare ``import killswitch`` and fails
+# CLOSED on any gate error. Run standalone
+# (``PYTHONPATH=. python tests/test_twotier.py``) that import raised
+# ModuleNotFoundError (daemon/launch_scanner/ is not on sys.path), and
+# with the import fixed the gate would read the LIVE killswitch state
+# under ~/.forex-agent/killswitch/, where "main" is halted. Either way
+# every entry returned False and the two-tier entry tests failed.
+# Fix (established suite style, cf. test_killswitch.py / test_steady.py):
+# put daemon/launch_scanner/ on sys.path and redirect FOREX_AGENT_HOME
+# to a fresh empty temp dir BEFORE any scanner/killswitch import.
+# FOREX_AGENT_TESTING=1 keeps the graduation filter local (the cards
+# below carry extra={"complete": True}; no live Dex lookup / journal).
+# No assertion below was changed.
+_TEST_HOME = tempfile.mkdtemp(prefix="forex-test-twotier-")
+os.environ["FOREX_AGENT_HOME"] = _TEST_HOME
+os.environ["FOREX_AGENT_TESTING"] = "1"
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "daemon", "launch_scanner"))
 
 from daemon.launch_scanner import LaunchScanner, count_base_positions
 

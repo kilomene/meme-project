@@ -257,6 +257,104 @@ def exit_eval_needed(tape: Tape, mints: Set[str],
     return changed
 
 
+# ---- P7: freshness state + reconnect reconciliation ---------------------
+
+RECONCILE_LOG = os.path.join(HOME, "reconciliation_log.jsonl")
+GAP_S = 3 * SWEEP_S          # a sweep gap beyond this means we were dark
+RECONCILE_MOVE_PCT = 20.0    # position moves worth journaling
+_POSITION_KINDS = ("ceo", "mirror", "grad")
+
+
+def journal_reconciliation(record: Dict[str, Any],
+                             path: str = RECONCILE_LOG) -> bool:
+    """Append one reconciliation record (JSONL). Never raises."""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps(record) + "\n")
+        return True
+    except Exception:
+        return False
+
+
+class TapeHealth:
+    """Freshness state machine for the tape loop (P7).
+
+    LIVE — sweeps landing on cadence. STALE — no successful sweep
+    inside STALE_AFTER_S. RECONCILING — the first sweep after a
+    gap: open-position prices from before the gap are compared
+    against the re-pulled tape and any move beyond
+    RECONCILE_MOVE_PCT is journaled, because a position that moved
+    >20% while we were dark was, for that interval, unprotected.
+    """
+
+    STALE_AFTER_S = 60.0
+
+    def __init__(self) -> None:
+        self.state = "STALE"
+        self.last_ok_ts = 0.0
+        self._pre_gap: Dict[str, float] = {}
+
+    def begin_sweep(self, tape: Tape,
+                    watched: Dict[str, Dict[str, Any]],
+                    now: float) -> Dict[str, Any]:
+        """Snapshot pre-refresh prices when a gap is detected."""
+        gap = now - self.last_ok_ts if self.last_ok_ts else 0.0
+        ctx: Dict[str, Any] = {"gap_s": gap, "reconciling": False}
+        if self.last_ok_ts and gap > GAP_S and self.state == "LIVE":
+            ctx["reconciling"] = True
+            self._pre_gap = {}
+            for mint, row in watched.items():
+                if set(row.get("kinds") or ()) & set(_POSITION_KINDS):
+                    px = tape.price(mint, now)
+                    if px > 0:
+                        self._pre_gap[mint] = px
+            self.state = "RECONCILING"
+        return ctx
+
+    def end_sweep(self, tape: Tape,
+                  watched: Dict[str, Dict[str, Any]], now: float,
+                  ctx: Dict[str, Any], updated: int) -> List[Any]:
+        """Close a sweep; returns [(state, info)] transitions."""
+        out: List[Any] = []
+        if updated > 0 or not watched:
+            self.last_ok_ts = now
+        if ctx.get("reconciling"):
+            moved = []
+            for mint, old in self._pre_gap.items():
+                new = tape.price(mint, now)
+                if old > 0 and new > 0:
+                    pct = (new - old) / old * 100.0
+                    if abs(pct) > RECONCILE_MOVE_PCT:
+                        rec = {"ts": now, "mint": mint,
+                               "gap_s": round(ctx["gap_s"], 1),
+                               "from_px": old, "to_px": new,
+                               "pct": round(pct, 1),
+                               "source": "rt_sync-tape"}
+                        moved.append(rec)
+                        journal_reconciliation(rec)
+            self.state = "LIVE"
+            out.append(("RECONCILING",
+                        {"gap_s": round(ctx["gap_s"], 1)}))
+            out.append(("LIVE", {"gap_s": round(ctx["gap_s"], 1),
+                                 "moved": moved}))
+        elif self.state != "LIVE" and self.last_ok_ts:
+            self.state = "LIVE"
+            out.append(("LIVE", {"gap_s": round(ctx.get("gap_s", 0),
+                                              1)}))
+        if self.last_ok_ts and now - self.last_ok_ts \
+                > self.STALE_AFTER_S and self.state == "LIVE":
+            self.state = "STALE"
+            out.append(("STALE", {"since": self.last_ok_ts}))
+        return out
+
+    def state_now(self, now: float) -> str:
+        if self.state == "LIVE" and self.last_ok_ts and \
+                now - self.last_ok_ts > self.STALE_AFTER_S:
+            return "STALE"
+        return self.state
+
+
 def write_tape(tape: Tape, now: float, path: str = TAPE_PATH) -> bool:
     """Atomic tape snapshot (tmp + rename). Never raises."""
     try:

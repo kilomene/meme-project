@@ -1,10 +1,54 @@
 """Tests for the degen launch radar: sources normalization, qualification
-tiers, paper entry idempotency, exits, and the Telegram launch card."""
+tiers, paper entry idempotency, exits, and the Telegram launch card.
 
+Test-repair note (2026-10-23): state isolation added at import time
+(same pattern as tests/test_killswitch.py, tests/test_mirror.py and
+tests/test_veto_log.py). _paper_enter's killswitch gate (added
+2026-10-15, after this suite was written) does a bare
+``import killswitch`` — resolvable only when daemon/launch_scanner is
+on sys.path, which every production entry script arranges
+(scripts/degen-feed, scripts/grad-trader, ...) but this suite never
+did — and it reads $FOREX_AGENT_HOME/killswitch/state.json, where the
+live main lane has been halted since 2026-10-15. Without isolation
+both PaperEntryTest entries died at the gate with "killswitch gate
+error" before any entry logic ran. PaperEntryTest also stubs the veto
+engine (added 2026-10-16 in front of the entry path): veto_check's
+bundle scan makes live Solana RPC calls, which made these tests
+network-dependent; the veto has its own suites (test_veto_log,
+test_verdict_ledger), and stubbing it to "passed" is the established
+style (test_grad, test_ceo, test_mirror). FOREX_AGENT_TESTING=1 keeps
+dataset/journal writers off live paths, as in tests/test_graduation.py.
+No assertion was changed or removed.
+
+Known structural quirk (pre-existing, left as-is): the
+``if __name__ == "__main__": unittest.main()`` block sits mid-file
+(after LaunchCardTest), so running this file as a script executes the
+28 tests defined above it; the classes below it only run under a
+unittest loader. Verified 2026-10-23 pre-repair: loader mode ran 98
+tests with the same 2 PaperEntryTest failures and no others.
+"""
+
+import os
+import sys
+import tempfile
 import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+
+# Isolation BEFORE any daemon import: temp agent home (killswitch and
+# veto resolve their state/log paths from FOREX_AGENT_HOME, and
+# storage resolves its DB from FOREX_AGENT_STORAGE, at import time)
+# and the launch_scanner dir on sys.path for the bare sibling imports
+# the production entry scripts rely on (`import killswitch`).
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_TMP = tempfile.mkdtemp(prefix="forex_launch_scanner_")
+os.environ["FOREX_AGENT_HOME"] = _TMP
+os.environ["FOREX_AGENT_STORAGE"] = os.path.join(_TMP, "test.db")
+os.environ["FOREX_AGENT_TESTING"] = "1"
+for _p in (os.path.join(_REPO, "daemon", "launch_scanner"), _REPO):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from daemon.launch_scanner import sources
 from daemon.launch_scanner import LaunchScanner
@@ -277,6 +321,23 @@ class QualifyTest(unittest.TestCase):
 class PaperEntryTest(unittest.TestCase):
     def setUp(self):
         self.sc = LaunchScanner.__new__(LaunchScanner)
+        # Isolate the entry logic from the veto gate that _paper_enter
+        # runs first: veto_check's bundle scan performs live Solana
+        # RPC, so unstubbed these tests pass or fail (and take
+        # seconds-to-minutes) based on the network. Established suite
+        # style: test_grad/test_ceo/test_mirror stub their module's
+        # veto dependency to a passing result the same way. The
+        # killswitch gate is NOT stubbed — it reads the temp
+        # FOREX_AGENT_HOME set at import, where no lane is halted.
+        from daemon.launch_scanner import veto as veto_mod
+        self._veto_patch = patch.object(
+            veto_mod, "veto_check",
+            return_value={"passed": True, "vetoes": [], "flags": [],
+                          "details": {}})
+        self._veto_patch.start()
+
+    def tearDown(self):
+        self._veto_patch.stop()
 
     def _adapter(self, price=0.001):
         def _result():

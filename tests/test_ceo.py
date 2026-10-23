@@ -423,10 +423,14 @@ exec(compile(open(AUDIT_SRC).read().split('if __name__ == "__main__":')[0],
 
 entries = _ns["supervised_daemons"]()
 names = {e["name"] for e in entries}
-check("audit: supervised list derived incl. ceo-trader + core + eagle-eye",
+check("audit: supervised list derived incl. ceo-trader + core",
       {"ceo-trader", "mirror-exits", "degen-feed", "launch_scanner",
-       "telegram", "eagle-eye-discovery", "eagle-eye-momentum",
-       "eagle-eye-smartflow", "challenge-trader"} <= names)
+       "telegram", "challenge-trader"} <= names)
+# eagle-eye trio retired 2026-10-23 (user-ordered fix batch: output
+# had no consumer) — the roster must NOT resurrect them.
+check("audit: eagle-eye trio NOT supervised (retired 2026-10-23)",
+      not ({"eagle-eye-discovery", "eagle-eye-momentum",
+            "eagle-eye-smartflow"} & names))
 check("audit: launch-radar (paused) NOT supervised",
       "launch-radar" not in names)
 
@@ -478,6 +482,47 @@ done, _note = _ns["_repair_rotate_log"](big)
 check("audit: rotation gzips + truncates",
       done and os.path.getsize(big) == 0
       and os.path.exists(big + ".1.gz"))
+
+# decommissioned-components registry (2026-10-23): the spark_seen
+# freshness check is silenced ONLY by the registry at
+# <HOME>/decommissioned.json — never hardcoded — and revives the
+# moment the entry is removed or its flag flips false.
+DTMP = tempfile.mkdtemp(prefix="audit-decom-")
+_ns["HOME"] = DTMP
+_ns["SPARK_SEEN_PATH"] = os.path.join(DTMP, "spark_seen.json")
+with open(_ns["SPARK_SEEN_PATH"], "w") as f:
+    f.write("{}")
+stale = time.time() - 2 * 3600
+os.utime(_ns["SPARK_SEEN_PATH"], (stale, stale))
+ok_msg, prob = _ns["_check_spark_freshness"]()
+check("audit: no registry -> stale spark_seen is a problem",
+      ok_msg is None and prob is not None and "stale" in prob)
+with open(os.path.join(DTMP, "decommissioned.json"), "w") as f:
+    json.dump({"version": 1, "components": {"spark": {
+        "decommissioned": True,
+        "decommissioned_at": "2026-10-23T09:02:00+01:00",
+        "reason": "test"}}}, f)
+ok_msg, prob = _ns["_check_spark_freshness"]()
+check("audit: registry-decommissioned spark -> ok skip, no problem",
+      prob is None and ok_msg is not None
+      and "decommissioned" in ok_msg)
+with open(os.path.join(DTMP, "decommissioned.json"), "w") as f:
+    json.dump({"version": 1, "components": {"spark": {
+        "decommissioned": False}}}, f)
+ok_msg, prob = _ns["_check_spark_freshness"]()
+check("audit: revival (flag false) restores the stale problem",
+      ok_msg is None and prob is not None and "stale" in prob)
+with open(os.path.join(DTMP, "decommissioned.json"), "w") as f:
+    f.write("{corrupt,,,")
+ok_msg, prob = _ns["_check_spark_freshness"]()
+check("audit: corrupt registry fails toward alerting (problem back)",
+      ok_msg is None and prob is not None and "stale" in prob)
+os.remove(os.path.join(DTMP, "decommissioned.json"))
+fresh = time.time()
+os.utime(_ns["SPARK_SEEN_PATH"], (fresh, fresh))
+ok_msg, prob = _ns["_check_spark_freshness"]()
+check("audit: fresh spark_seen passes when check is active",
+      prob is None and ok_msg is not None and "fresh" in ok_msg)
 
 
 # ---------------- peak_mult on closes (2026-10-20) ----------------

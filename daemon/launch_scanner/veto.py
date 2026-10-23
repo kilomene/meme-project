@@ -25,6 +25,10 @@ veto_check(mint, chain, context) -> dict(passed, vetoes, flags, details)
 
 Vetoes are logged to ~/.forex-agent/veto_log.jsonl for measurement:
 which vetoes fire, on what, and whether vetoed coins later ran (counterfactual).
+
+Every EVALUATION (pass and fail) is also journaled to
+~/.forex-agent/veto_events.jsonl (see _log_veto_event below), so the
+veto path's reachability is observable even when nothing is vetoed.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -100,6 +105,113 @@ def _log_veto(mint: str, symbol: str, chain: str, vetoes: List[str],
     except Exception as e:
         logger.warning("veto log write failed for %s (%s): %r",
                        mint, lane, e)
+
+
+# ---- veto-event journal (observability only, 2026-10-23) ----------------
+# veto_log.jsonl above records only FAILED checks, and in production
+# it was never written — so "vetoes never fire" and "veto path
+# unreachable" were indistinguishable. This journal records EVERY
+# evaluation (pass and fail) to ~/.forex-agent/veto_events.jsonl so
+# reachability is provable from the file's existence and pass rate.
+# It NEVER influences a decision: fail-soft, single buffered append.
+# Volume: veto_check is called only at entry consideration (grad
+# _veto_ok, ceo _veto_ok, mirror _veto_ok, and the main/steady entry
+# paths — once per candidate/card, never in exit-polling or any hot
+# loop), so full per-evaluation journaling is bounded by candidate
+# volume (hundreds/day worst case) and needs no sampling.
+# Rotation follows recorder.py's discipline: daily roll of the
+# active file to veto_events-YYYYMMDD.jsonl, oldest archives pruned
+# so all veto_events files together stay <= ~50MB.
+
+_VETO_EVENTS_MAX_BYTES = 50 * 1024 * 1024
+_veto_events_lock = threading.Lock()
+
+
+def _veto_events_path() -> Path:
+    """Resolve at WRITE time (same lesson as _veto_log_path)."""
+    home = os.environ.get("FOREX_AGENT_HOME")
+    if home:
+        return Path(home) / "veto_events.jsonl"
+    return _HOME / "veto_events.jsonl"
+
+
+def _prune_veto_events(active: Path) -> None:
+    """Delete oldest rotated archives until veto_events* files fit
+    the cap. The active file is never deleted. Never raises."""
+    try:
+        files = []
+        total = 0
+        for p in active.parent.glob("veto_events*.jsonl"):
+            try:
+                st = p.stat()
+                files.append((st.st_mtime, str(p), st.st_size))
+                total += st.st_size
+            except Exception:
+                continue
+        files.sort()
+        for _mt, pstr, size in files:
+            if total <= _VETO_EVENTS_MAX_BYTES:
+                break
+            if Path(pstr) == active:
+                continue
+            try:
+                os.unlink(pstr)
+                total -= size
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+
+def _rotate_veto_events_if_needed(active: Path) -> None:
+    """Roll the active file when its UTC day has passed or it alone
+    has reached the cap. Never raises."""
+    try:
+        if not active.exists():
+            return
+        st = active.stat()
+        file_day = time.strftime("%Y%m%d", time.gmtime(st.st_mtime))
+        today = time.strftime("%Y%m%d", time.gmtime())
+        if file_day == today and st.st_size < _VETO_EVENTS_MAX_BYTES:
+            return
+        base = active.parent / ("veto_events-%s.jsonl" % file_day)
+        dest = base
+        n = 1
+        while dest.exists():
+            dest = active.parent / ("veto_events-%s.%d.jsonl"
+                                    % (file_day, n))
+            n += 1
+        os.replace(str(active), str(dest))
+        _prune_veto_events(active)
+    except Exception:
+        pass
+
+
+def _log_veto_event(mint: str, chain: str, passed: bool,
+                    vetoes: List[str], lane: str = "unknown") -> None:
+    """Append one compact evaluation record. Fail-soft: a journal
+    failure is reported to the daemon log, never raised, and never
+    changes the veto result."""
+    try:
+        rec: Dict[str, Any] = {
+            "ts": time.time(),
+            "mint": mint,
+            "chain": chain,
+            "passed": bool(passed),
+            "vetoes": list(vetoes or []),
+        }
+        if lane and lane != "unknown":
+            rec["source_lane"] = lane
+        line = json.dumps(rec, default=str)
+        with _veto_events_lock:
+            path = _veto_events_path()
+            _rotate_veto_events_if_needed(path)
+            with open(path, "a") as f:
+                f.write(line + "\n")
+            _prune_veto_events(path)
+    except Exception as e:
+        logger.warning("veto event journal write failed for %s: %r",
+                       mint, e)
 
 
 def _check_bundle(mint: str) -> tuple[bool, str, Dict]:
@@ -268,6 +380,7 @@ def veto_check(mint: str, chain: str = "solana", symbol: str = "",
         _log_veto(mint, symbol, chain, vetoes, details, lane=lane)
         logger.warning("VETO [%s] %s %s: %s", lane, symbol, mint[:8],
                        "; ".join(vetoes))
+    _log_veto_event(mint, chain, passed, vetoes, lane=lane)
 
     return {
         "passed": passed,

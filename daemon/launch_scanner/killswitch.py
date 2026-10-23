@@ -48,6 +48,18 @@ CFG = {
     # enforces the exact <= 0 boundary via halt_lane() at the moment
     # the 100th close lands, and records the verdict in its ledger.
     "grad":         {"window": 100, "min_trades": 100, "halt": True},
+    # Graduation RAW lane (2026-10-23, user-ordered): the friend's
+    # exact game — buys EVERY graduation with NO safety gate and NO
+    # veto, so his coins are a subset and can't be missed. Same
+    # pre-registered verdict as grad: 100 closes, expectancy <= 0
+    # halts permanently. grad_raw.py enforces the boundary in-ledger.
+    "grad_raw":     {"window": 100, "min_trades": 100, "halt": True},
+    # Momentum paper lane (2026-10-23, completion build): $1 paper
+    # shots on momentum-feed runners (momentum_lane.py). Same
+    # pre-registered verdict shape as grad/grad_raw: 100 closes,
+    # expectancy <= 0 halts permanently; momentum_lane.py enforces
+    # the exact boundary in-ledger via halt_lane() at close #100.
+    "momentum":     {"window": 100, "min_trades": 100, "halt": True},
 }
 
 def _load() -> Dict:

@@ -1,6 +1,35 @@
 #!/usr/bin/env python3
-"""Tests for the Stacker lane: scoring, tiered exits, stops, risk limits."""
-import sys, time
+"""RETIRED 2026-10-23 — Stacker lane test suite (do not re-enable).
+
+Rationale for retiring the whole suite instead of repairing it:
+- The Stacker lane was KILLED by the 2026-10-22 lane verdict
+  (7 closes, -$11.79, 0 wins) and its machinery was removed on
+  2026-10-23: scripts/supervisor and scripts/forex-watchdog both record
+  stacker-feed REMOVED from the daemon roster, killswitch lane
+  "stacker" halted, do not restart.
+- Everything below tests only that dead lane: score_stacker /
+  StackerLedger in daemon/launch_scanner/stacker.py, whose sole caller
+  was the removed scripts/stacker-feed. No live or shared code imports
+  them (verified by grep 2026-10-23), so there are no still-live parts
+  to keep.
+- The suite's last 6 checks (stats / serialization round-trip) failed
+  precisely because they run after killswitch.gate is restored to the
+  live state file, where "stacker" is halted — i.e. the suite asserted
+  a deliberately halted lane could still enter. "Fixing" that would
+  mean permanently bypassing a deliberate halt to keep a killed lane's
+  tests green, which is the opposite of isolation.
+The original checks are preserved below the early exit for history;
+they no longer execute. Original header: "Tests for the Stacker lane:
+scoring, tiered exits, stops, risk limits."
+"""
+import sys
+print("RETIRED 2026-10-23: Stacker lane killed by the 2026-10-22 "
+      "verdict and removed from the roster 2026-10-23 — suite retired, "
+      "see header rationale.")
+sys.exit(0)
+
+# --- Original suite below (retired 2026-10-23, not executed) --------------
+import time
 sys.path.insert(0, "/home/hatch/workspace/Forex-agent/Forex-agent-main/daemon/launch_scanner")
 
 # Bypass killswitch for ledger tests (test the gate separately)

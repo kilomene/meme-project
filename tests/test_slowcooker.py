@@ -20,10 +20,36 @@ Covers:
     treat it as a signal event.
 """
 
+import os
+import sys
+import tempfile
 import time
 import unittest
 import unittest.mock
 from types import SimpleNamespace
+
+# --- Test isolation (repair 2026-10-23) -----------------------------------
+# SafetyTests.test_safety_pass_emits_card_and_position reaches
+# LaunchScanner._paper_enter via slowcooker.handle_late. _paper_enter
+# gates entries with a bare ``import killswitch`` and fails CLOSED on
+# any gate error: run standalone
+# (``PYTHONPATH=. python tests/test_slowcooker.py``)
+# daemon/launch_scanner/ is not on sys.path, so the import raised
+# ModuleNotFoundError and the published card's entry stayed None; with
+# the import fixed, the gate would read the LIVE killswitch state under
+# ~/.forex-agent/killswitch/, where "main" is halted. Fix (established
+# suite style, cf. test_killswitch.py / test_steady.py): put
+# daemon/launch_scanner/ on sys.path and redirect FOREX_AGENT_HOME to a
+# fresh empty temp dir BEFORE any project import. FOREX_AGENT_TESTING=1
+# keeps _paper_enter's graduation check local. The _handle() helper's
+# existing graduation.check stub is unaffected. No assertion below was
+# changed.
+_TEST_HOME = tempfile.mkdtemp(prefix="forex-test-slowcooker-")
+os.environ["FOREX_AGENT_HOME"] = _TEST_HOME
+os.environ["FOREX_AGENT_TESTING"] = "1"
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "daemon", "launch_scanner"))
 
 from agent.events import bus as event_bus
 from daemon.launch_scanner import LaunchScanner

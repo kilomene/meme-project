@@ -110,6 +110,27 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
 
 
+# Venue normalization (2026-10-23 repair): live PumpPortal migration
+# payloads name the PumpSwap venue "pump-amm" (82 of 84 real migration
+# items recorded that day) — NOT "pumpswap". The un-normalized value
+# failed every downstream venue whitelist, so stream detection folded
+# ZERO candidates while the GT backfill carried all entries. Unknown
+# venues pass through lowercased so consumers still fail closed.
+_VENUE_ALIASES = {"pump-amm": "pumpswap", "pump-fun-amm": "pumpswap",
+                  "pumpswap": "pumpswap", "raydium": "raydium"}
+
+
+def _venue(raw: Any) -> Optional[str]:
+    v = _s(raw).lower()
+    if not v:
+        return None
+    if v in _VENUE_ALIASES:
+        return _VENUE_ALIASES[v]
+    if v.startswith("raydium"):
+        return "raydium"
+    return v
+
+
 def parse_migration(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Normalize one ``subscribeMigration`` event into a candidate dict.
 
@@ -128,7 +149,7 @@ def parse_migration(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         mint = _mint(payload.get("mint"))
         if not mint:
             return None
-        pool = _s(payload.get("pool")).lower() or None  # pumpswap|raydium
+        pool = _venue(payload.get("pool"))  # normalized: pumpswap|raydium
         return {
             "mint": mint,
             "symbol": _s(payload.get("symbol")),

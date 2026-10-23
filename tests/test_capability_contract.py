@@ -4,6 +4,15 @@ Every command, path, and URL in the manifest must resolve to something
 real: files exist, CLI commands parse, HTTP endpoints are actually served,
 and broker/mode fields match live probes. The generator
 (scripts/gen_manifest.py) is the source of truth; --check must pass.
+
+Test-repair note (2026-10-23): TestBrokerAndMode now isolates the broker
+provider explicitly (see its setUpClass). It previously probed
+backend.broker_adapter() with whatever provider the ambient environment
+/ config defaults resolved to — the defaults.yaml default is now
+"memecoin", whose self-contained paper engine honestly reports
+connected=True after connect(), so the "never fakes connected" check
+failed deterministically against live config instead of testing the
+disconnected adapter it describes. No assertion was changed.
 """
 
 import http.client
@@ -256,6 +265,37 @@ class TestLifecycleInterface(unittest.TestCase):
 
 
 class TestBrokerAndMode(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # State isolation (2026-10-23): these checks describe the
+        # DISCONNECTED provider ("With provider=disconnected the honest
+        # answer is disconnected"), so pin that provider — plus a temp
+        # agent home/storage — for the in-process backend probes, and
+        # drop any adapter cached under a different provider by an
+        # earlier test class in this process. Env is restored and the
+        # cache cleared again in tearDownClass so no state leaks into
+        # other classes (TestLocalApiInterface sets its own env).
+        cls._saved_env = {
+            key: os.environ.get(key)
+            for key in ("BROKER_PROVIDER", "FOREX_AGENT_HOME",
+                        "FOREX_AGENT_STORAGE")
+        }
+        os.environ["BROKER_PROVIDER"] = "disconnected"
+        os.environ["FOREX_AGENT_HOME"] = _TMP
+        os.environ["FOREX_AGENT_STORAGE"] = os.path.join(_TMP, "broker.db")
+        from agent.tools import backend
+        backend.reset_adapter_cache()
+
+    @classmethod
+    def tearDownClass(cls):
+        for key, val in cls._saved_env.items():
+            if val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = val
+        from agent.tools import backend
+        backend.reset_adapter_cache()
+
     def test_broker_fields_match_live_probe(self):
         from agent.tools import backend
         live = backend.broker_adapter().broker_status()["broker"]

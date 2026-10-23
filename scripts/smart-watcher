@@ -39,11 +39,19 @@ try:
 except ImportError:
     _HAS_LPLOCK = False
 try:
+    # P9b (2026-10-23): realtime wake stream + reconciliation journal.
+    import logstream as _ls
+    import rt_sync as _rt_journal
+    _HAS_STREAM = True
+except ImportError:
+    _HAS_STREAM = False
+try:
     import saturation
     _HAS_SATURATION = True
 except ImportError:
     _HAS_SATURATION = False
 import urllib.parse
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 logging.basicConfig(level=logging.WARNING,
@@ -453,18 +461,169 @@ def load_registry():
         return {}
 
 
-def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
-    """Build + send the converged smart-money card; track the outcome."""
+def _window_txns(info, window):
+    """(buys, sells) for one DexScreener txns window ("m5"/"h1"/"h24"),
+    or (None, None) when the window was not in the enrich payload.
+    A present window with 0 buys is a MEASURED 0 and returns as such."""
+    try:
+        txns = (info or {}).get("txns") or {}
+        w = txns.get(window) or {}
+        if not isinstance(w, dict) or "buys" not in w or "sells" not in w:
+            return None, None
+        return int(w.get("buys") or 0), int(w.get("sells") or 0)
+    except Exception:
+        return None, None
+
+
+def _pair_age_min(info, now_ts=None):
+    """Pair age in minutes from DexScreener pairCreatedAt (epoch ms).
+    None when unmeasured or in the future — never guessed."""
+    try:
+        created = float((info or {}).get("pairCreatedAt") or 0)
+        if created <= 0:
+            return None
+        if created < 1e11:  # seconds, not ms
+            created *= 1000.0
+        age = (float(now_ts or time.time()) - created / 1000.0) / 60.0
+        if age < 0:
+            return None
+        return round(age, 2)
+    except Exception:
+        return None
+
+
+def _safety_score(report):
+    """The safety report's own measured score, when it carries one:
+    RugCheck payloads expose score_normalised (0-100); instant-safety
+    fallback reports expose score (0-100). None otherwise. This is a
+    SAFETY score — journaled as safety_score, never as a signal score."""
+    try:
+        if not isinstance(report, dict):
+            return None
+        v = report.get("score_normalised")
+        if v is None and "passed" in report:
+            v = report.get("score")
+        if v is None:
+            return None
+        return float(v)
+    except Exception:
+        return None
+
+
+def _measured_features(info, rec=None, n_groups=None, report=None):
+    """The REAL measured values behind a converged card (2026-10-23
+    producer fix). This lane measures NO total signal score: it fires
+    on convergence (>=2 independent wallet groups, see
+    smartwatch_filters) plus the runner-gate tape in `info` (DexScreener
+    enrich). Those measured inputs are the score components, and they
+    are what published records must carry — the old hardcoded score=85
+    published to the bus / mirror / outcomes made 30/36 CEO closes
+    carry a constant (85.0/buys=0/age=0.0) as if it were a measurement.
+
+    Returns {"components": {...}, "wallets": [...], "wallet_groups":
+    [...]} plus buys/sells (m5 window), age_min and safety_score ONLY
+    when actually measured — absent fields are omitted by callers,
+    never zero- or constant-filled. Smart money stays watchlist-only:
+    nothing here produces a score for any other lane to consume."""
+    info = info or {}
+    rec = rec or {}
+    sightings = [s for s in (rec.get("sightings") or [])
+                 if isinstance(s, dict)]
+    wallets = []
+    groups = []
+    for s in sightings:
+        w = str(s.get("wallet") or "")
+        if w and w not in wallets:
+            wallets.append(w)
+        g = str(s.get("group") or "")
+        if g and g not in groups:
+            groups.append(g)
+    if n_groups is None:
+        n_groups = len(groups) or None
+    comp = {}
+    if n_groups:
+        comp["convergence_groups"] = int(n_groups)
+    if sightings:
+        comp["sightings"] = len(sightings)
+    sol_total = sum(float(s.get("sol_spent") or 0) for s in sightings)
+    if sol_total > 0:
+        comp["sol_spent_total"] = round(sol_total, 6)
+    for win in ("m5", "h1", "h24"):
+        b, s_ = _window_txns(info, win)
+        if b is not None:
+            comp["buys_%s" % win] = b
+            comp["sells_%s" % win] = s_
+    if info.get("has_mom"):
+        comp["chg_m5"] = float(info.get("chg_m5") or 0)
+        comp["chg_h1"] = float(info.get("chg_h1") or 0)
+    if rec.get("runup_mult"):
+        try:
+            comp["runup_mult"] = float(rec["runup_mult"])
+        except Exception:
+            pass
+    if rec.get("anchor_price_usd"):
+        try:
+            comp["anchor_price_usd"] = float(rec["anchor_price_usd"])
+        except Exception:
+            pass
+    if float(info.get("vol") or 0) > 0:
+        comp["vol_h24"] = float(info["vol"])
+    feat = {"components": comp, "wallets": wallets,
+            "wallet_groups": groups}
+    b, s_ = _window_txns(info, "m5")
+    if b is not None:
+        feat["buys"] = b
+        feat["sells"] = s_
+    age = _pair_age_min(info)
+    if age is not None:
+        feat["age_min"] = age
+    ss = _safety_score(report)
+    if ss is not None:
+        feat["safety_score"] = ss
+        comp["safety_score"] = ss
+    return feat
+
+
+def fire_card(mint, info, safety_reason, n_wallets, wallet_names,
+              rec=None, report=None):
+    """Build + send the converged smart-money card; track the outcome.
+
+    Published records (signal bus, paper mirror, degen_outcomes) carry
+    the measured features from _measured_features — real m5 buys/sells,
+    pair age, hitting wallets, convergence + tape components. No total
+    score is published: this lane never measured one (see
+    _measured_features), so the key is omitted, not constant-filled."""
     price = float(info.get("price", 0) or 0)
+    feat = _measured_features(info, rec=rec, n_groups=n_wallets,
+                              report=report)
+    evidence = {"smart_wallets": n_wallets,
+                "wallet_names": wallet_names,
+                "wallets": feat["wallets"],
+                "wallet_groups": feat["wallet_groups"],
+                "safety": safety_reason,
+                "components": feat["components"]}
+    if "age_min" in feat:
+        evidence["age_min"] = feat["age_min"]
+    if "safety_score" in feat:
+        evidence["safety_score"] = feat["safety_score"]
     if _HAS_CARDS:
         card_text = build_card(
             symbol=info["symbol"],
-            score=85,  # converged smart money = high conviction
+            # build_card uses score ONLY to pick the headline color and
+            # never prints it. Every card reaching here has passed the
+            # runner gate, so is_runner=True selects the color on a
+            # measured fact; score=0 is unused on that path and no
+            # total score is claimed anywhere on the card.
+            score=0,
+            is_runner=True,
             mint=mint,
             entry_price=price,
             current_price=price,
             mcap=info["mcap"],
             liquidity=info["liq"],
+            age_min=feat.get("age_min", 0),
+            buys_5m=feat.get("buys", 0),
+            sells_5m=feat.get("sells", 0),
             smart_wallets=n_wallets,
             safety=safety_reason,
             risk_note="💸 If this rugs, you lose 0.010 SOL.",
@@ -492,27 +651,42 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
         # Phase 0: publish the fired signal to the normalized bus.
         try:
             from signal_bus import make_signal, publish
-            publish(make_signal(
+            sig = make_signal(
                 "solana", "smart-watcher", mint, symbol=info["symbol"],
-                score=85, tier="converged",
+                tier="converged",
                 mcap=info.get("mcap", 0), liquidity=info.get("liq", 0),
-                evidence={"smart_wallets": n_wallets,
-                          "wallet_names": wallet_names,
-                          "safety": safety_reason}))
+                evidence=evidence)
+            # make_signal zero-defaults the fields this lane does not
+            # measure as a total (score) or did not measure for this
+            # token (buys/sells/age): substitute the REAL measured
+            # values where they exist and OMIT the keys where they
+            # don't — never publish a zero/constant as a measurement.
+            sig.pop("score", None)  # no total score is measured here
+            if "buys" in feat:
+                sig["buys"] = feat["buys"]
+                sig["sells"] = feat["sells"]
+            else:
+                sig.pop("buys", None)
+                sig.pop("sells", None)
+            if "age_min" in feat:
+                sig["age_min"] = feat["age_min"]
+            else:
+                sig.pop("age_min", None)
+            publish(sig)
         except Exception:
             pass
         # Paper mirror (2026-10-17): every Solana card opens a $1 paper
         # position with honest fills + the user's exit ladder. Never
-        # affects the card. Solana only.
+        # affects the card. Solana only. No score is passed: the lane
+        # measures none, and the real components ride in evidence
+        # (mirror journals evidence into entry_snapshot/entry_features).
         try:
             from mirror import mirror_card
             opened, why = mirror_card(
                 "solana", "smart-watcher", mint, symbol=info["symbol"],
-                score=85, tier="converged",
+                tier="converged",
                 mcap=info.get("mcap", 0), liquidity=info.get("liq", 0),
-                evidence={"smart_wallets": n_wallets,
-                          "wallet_names": wallet_names,
-                          "safety": safety_reason})
+                evidence=evidence)
             if not opened:
                 logger.warning("mirror skip %s: %s", mint[:12], why)
         except Exception:
@@ -522,7 +696,7 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
             if os.path.exists(TRACK_FILE):
                 with open(TRACK_FILE) as f:
                     outcomes = json.load(f)
-            outcomes[mint] = {
+            record = {
                 "symbol": info["symbol"],
                 "alert_ts": time.time(),
                 "alert_price": info["price"],
@@ -530,7 +704,19 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names):
                 "source": "smart_wallet",
                 "smart_wallets": n_wallets,
                 "converged": True,
+                "wallet_names": wallet_names,
+                "wallets": feat["wallets"],
+                "wallet_groups": feat["wallet_groups"],
+                "components": feat["components"],
             }
+            if "buys" in feat:
+                record["buys"] = feat["buys"]
+                record["sells"] = feat["sells"]
+            if "age_min" in feat:
+                record["age_min"] = feat["age_min"]
+            if "safety_score" in feat:
+                record["safety_score"] = feat["safety_score"]
+            outcomes[mint] = record
             with open(TRACK_FILE, "w") as f:
                 json.dump(outcomes, f)
         except Exception:
@@ -638,7 +824,8 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
                        mint[:8], MAX_CARDS_PER_HOUR)
         rec["last_block_reason"] = "hourly card cap reached"
         return "capped"
-    if fire_card(mint, info, reason, n_groups, wallet_names):
+    if fire_card(mint, info, reason, n_groups, wallet_names,
+                 rec=rec, report=report):
         return "fired"
     return _block("card send failed")
 
@@ -943,6 +1130,88 @@ def save_seen(seen):
         pass
 
 
+class _WalletWake:
+    """P9b realtime wake (2026-10-23): ONE Helius WSS connection with
+    a logsSubscribe(mentions=[wallet]) per tracked wallet (the same
+    low-level WSClient the launch logstream uses). Any wallet
+    transaction pushes instantly and wakes the main loop, which then
+    runs its normal signature-walk cycle immediately — the 30s poll
+    becomes the BACKSTOP (it is also the processor: buy extraction /
+    convergence logic is unchanged). Stream gaps are journaled via
+    rt_sync.journal_reconciliation; the catch-up cycle on reconnect
+    walks signatures back to the pre-gap cursor, so a gap loses
+    nothing (the page-back logic already covers bursts)."""
+
+    def __init__(self, api_key, wallets, wake):
+        self._wake = wake
+        self._wallets = list(wallets)
+        self._url = ("wss://mainnet.helius-rpc.com/?api-key=%s"
+                     % api_key)
+        self._stop = threading.Event()
+        self._down_since = None
+        self._thread = None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run,
+                                        name="smart-watcher-wake",
+                                        daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        backoff = 5.0
+        while not self._stop.is_set():
+            try:
+                self._serve()
+            except Exception as e:
+                logger.warning("smart-watcher stream down: %s", e)
+                if self._down_since is None:
+                    self._down_since = time.time()
+            if self._stop.wait(backoff):
+                break
+            backoff = min(backoff * 2, 120.0)
+
+    def _serve(self):
+        ws = _ls.WSClient(self._url)
+        try:
+            ws.connect()
+            for i, w in enumerate(self._wallets):
+                ws.send_text(json.dumps({
+                    "jsonrpc": "2.0", "id": i + 1,
+                    "method": "logsSubscribe",
+                    "params": [{"mentions": [w]},
+                               {"commitment": "confirmed"}]}))
+            logger.warning("smart-watcher stream: subscribed to %d "
+                           "wallets", len(self._wallets))
+            if self._down_since is not None:
+                gap = time.time() - self._down_since
+                self._down_since = None
+                try:
+                    _rt_journal.journal_reconciliation({
+                        "ts": time.time(),
+                        "source": "smart-watcher-stream",
+                        "gap_s": round(gap, 1),
+                        "note": "stream reconnected; catch-up "
+                                "signature walk reconciles the gap"})
+                except Exception:
+                    pass
+                self._wake.set()  # immediate catch-up cycle
+            while not self._stop.is_set():
+                msg = ws.recv_text()
+                if msg is None:
+                    raise _ls.WSError("server closed the stream")
+                try:
+                    data = json.loads(msg)
+                except Exception:
+                    continue
+                if data.get("method") == "logsNotification":
+                    self._wake.set()
+        finally:
+            try:
+                ws.close()
+            except Exception:
+                pass
+
+
 def main():
     api_key = get_helius_key()
     if not api_key:
@@ -952,6 +1221,18 @@ def main():
     if not wallets:
         logger.warning("no wallets, exiting")
         return
+    wake = None
+    if _HAS_STREAM:
+        wake = threading.Event()
+        try:
+            _WalletWake(api_key, wallets, wake).start()
+            logger.warning("smart-watcher: realtime wake stream on "
+                           "(logsSubscribe x%d); poll is backstop",
+                           len(wallets))
+        except Exception:
+            logger.exception("smart-watcher stream failed to start; "
+                             "poll-only")
+            wake = None
     logger.warning("smart watcher started: %d wallets", len(wallets))
     registry = load_registry()
 
@@ -1055,7 +1336,13 @@ def main():
             save_seen(seen)
         except Exception:
             logger.exception("watcher loop failed")
-        time.sleep(POLL_SECS)
+        if wake is not None:
+            # Event-driven: a wallet tx wakes us instantly; the poll
+            # interval is only the backstop when the stream is quiet.
+            wake.wait(POLL_SECS)
+            wake.clear()
+        else:
+            time.sleep(POLL_SECS)
 
 
 if __name__ == "__main__":

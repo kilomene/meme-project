@@ -401,10 +401,40 @@ class TestNoBrokerSdk(unittest.TestCase):
                          "solders",     # broker/memecoin/execution only (devnet tx signing)
                          "numpy", "pandas", "sklearn", "xgboost"}  # intelligence/ml trainer only
 
+    @staticmethod
+    def _launch_scanner_sibling_modules(base):
+        """Bare sibling module names of daemon/launch_scanner.
+
+        Test-repair note (2026-10-23): launch_scanner modules import
+        each other BARE (``import killswitch``, ``import signal_bus``,
+        ...) because every production entry script first puts
+        daemon/launch_scanner on sys.path (scripts/degen-feed,
+        scripts/grad-trader, tests/test_killswitch.py, ...). Those
+        names are first-party code in this repo, not third-party
+        imports, but the static FIRST_PARTY package list above cannot
+        see them — as the scanner grew, every new sibling module
+        (44 by 2026-10-23) failed this check. A name qualifies ONLY
+        when a same-named .py file exists in daemon/launch_scanner,
+        so a genuine third-party SDK import (ccxt, requests, a broker
+        SDK, ...) still fails exactly as before: no such file exists.
+        """
+        sibling_dir = os.path.join(base, "daemon", "launch_scanner")
+        names = set()
+        try:
+            entries = os.listdir(sibling_dir)
+        except OSError:
+            return names
+        for fn in entries:
+            if fn.endswith(".py"):
+                names.add(os.path.splitext(fn)[0])
+        return names
+
     def test_no_broker_sdk_import_anywhere_in_repo(self):
         """No broker SDK is ever imported: the memecoin provider is
         self-contained and keyless."""
         base = os.path.join(os.path.dirname(registry.__file__), "..", "..")
+        first_party = (self.FIRST_PARTY
+                       | self._launch_scanner_sibling_modules(base))
         hits = []
         for path in glob.glob(os.path.join(base, "**", "*.py"),
                               recursive=True):
@@ -426,7 +456,7 @@ class TestNoBrokerSdk(unittest.TestCase):
                 for name in names:
                     top = name.split(".")[0]
                     if (top not in sys.stdlib_module_names
-                            and top not in self.FIRST_PARTY
+                            and top not in first_party
                             and top not in self.KNOWN_THIRD_PARTY):
                         hits.append("%s: %s" % (path, name))
         self.assertEqual(hits, [], "unknown third-party import: %s" % hits)

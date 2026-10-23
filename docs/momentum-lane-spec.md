@@ -66,4 +66,18 @@ From the 2026-10-16 deep research:
 *Amendments require a dated entry below with reason.*
 
 ## Amendments
-(none yet)
+
+### 2026-10-23 — Lane BUILT under the completion-build order
+
+The momentum lane was built 2026-10-23 (`daemon/launch_scanner/momentum_lane.py` + `scripts/momentum-trader`, killswitch lane "momentum", ledger `~/.forex-agent/momentum_ledger.json`). Reason: the completion-build order directed building this lane under the task standard terms, which win where they differ from the 2026-10-16 text above.
+
+Terms taken from the task standard set (differing from the 2026-10-16 text):
+- **Exits:** the user's ladder — 50% @2x, 25% @3x, final 25% on a 30% trailing stop, −50% hard stop, 24h time stop — instead of this spec's trail-12% / −30% stop / 4h time stop / half-at-2x.
+- **Verdict sample:** pre-registered at **100 closes** (killswitch {window:100, min_trades:100}; expectancy ≤ 0 at 100 closes halts) instead of 200 closes with the win-rate bands above.
+- **Candidates:** the existing momentum feed (GeckoTerminal trending pools qualified by `momentum.MomentumScanner`, lowcap + established) instead of post-graduation tokens only — the feed's candidates are broader runners and normally carry no graduation data, so the graduated-only / 30min–6h-age / above-graduation-price filters apply only where a candidate actually carries graduation info, with per-entry applicability journaled in `entry_features.spec_filters`.
+- **Liquidity floor:** **$25k** (standing runner rule, re-checked at entry from fresh tape with $50k mcap + positive momentum) instead of $20k.
+
+Kept from this spec unchanged:
+- **Veto engine as a HARD gate** (a veto blocks entry).
+- **Counterfactual tracking of vetoed coins for 24h** (vetoed mints journaled with price-at-veto; 24h-later price stamped by the daemon loop).
+- **Max 3 concurrent positions**, $1 per shot (paper), $100 paper bankroll, no cards.
