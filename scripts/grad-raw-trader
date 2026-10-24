@@ -12,6 +12,13 @@ second they happen — the gated lane lost KWH to GeckoTerminal's
 every ~60s over a 30-minute window for stream gaps. Exits are
 evaluated in this same loop (~5s cycle).
 
+FIRE-FIRST (2026-10-23): a dedicated entry thread wakes the moment
+the migration stream delivers, so stream entries no longer wait
+behind this loop's exit polling (measured drain wait: median 83s).
+Entries it makes are priced from the migration transaction itself
+(grad_raw's FIRE-FIRST path); watchlist retries and the GT backfill
+stay in this main loop at its normal cadence.
+
 Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "grad_raw", human-only re-enable).
 
@@ -22,6 +29,7 @@ Free-only: PumpPortal public stream + GeckoTerminal + DexScreener.
 import logging
 import os
 import sys as _sys
+import threading
 import time
 
 logging.basicConfig(level=logging.WARNING,
@@ -122,6 +130,29 @@ def main():
                     _recorder.record(kind, body)
                 except Exception:
                     continue
+
+    # FIRE-FIRST entry thread: wake on stream arrival and run a
+    # fresh-only scan (entries for just-drained migrations, priced
+    # from the migration tx). The engine's ledger access is
+    # flock-serialized and the armed watcher already calls poll_exits
+    # from its own thread, so a second scan thread follows an
+    # existing concurrency pattern; dedupe/bankroll/caps are
+    # re-checked under the write lock inside consider_candidate.
+    def _entry_loop():
+        while True:
+            try:
+                q = getattr(feed, "_q", None)
+                if q is not None and not q.empty():
+                    _raw.scan_once(engine, feed=feed, gt_rows=None,
+                                   on_items=_observe, fresh_only=True)
+                else:
+                    time.sleep(0.1)
+            except Exception:
+                logger.exception("grad-raw entry loop failed")
+                time.sleep(1.0)
+
+    threading.Thread(target=_entry_loop, name="grad-raw-entry",
+                     daemon=True).start()
 
     logger.warning("grad-raw-trader started (paper only, NO safety "
                    "gate, bankroll $%.2f, state %s, verdict sample "

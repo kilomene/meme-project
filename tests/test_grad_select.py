@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Graduation SELECT lane tests (2026-10-24).
+
+Covers grad_select.py: killswitch registration (append-only),
+engine isolation + policy, the pre-registered terms, and the four
+evidence filters as unit evaluations with every data source
+stubbed (recorder index, curve pagination, saturation tally):
+serial deployer rejected, copycat rejected, non-canonical
+rejected, slow curve rejected, many-trades curve rejected,
+unknown inputs rejected (fail-closed), and a clean fast
+graduation ACCEPTED end-to-end through scan_once with the safety
+module rigged to explode if consulted. Plus the verdict report
+(raw + ex-top-1 + same-window head-to-head vs grad_raw).
+No network. Plain script — run directly, not via pytest.
+"""
+import json
+import os
+import sys
+import tempfile
+import time
+
+REPO = "/home/hatch/workspace/Forex-agent/Forex-agent-main"
+sys.path.insert(0, os.path.join(REPO, "daemon", "launch_scanner"))
+sys.path.insert(0, REPO)
+
+from daemon.launch_scanner import grad as GATED
+from daemon.launch_scanner import grad_raw as GR
+from daemon.launch_scanner import grad_select as GS
+from daemon.launch_scanner import killswitch as KS
+
+fails = []
+
+
+def check(name, cond):
+    print(("PASS " if cond else "FAIL ") + name)
+    if not cond:
+        fails.append(name)
+
+
+NOW = time.time()
+MINT_OK = "SelMintOK111111111111111111111111111111pump"
+MINT_SER = "SelMintSer11111111111111111111111111111pump"
+MINT_COPY = "SelMintCopy1111111111111111111111111111pump"
+MINT_SLOW = "SelMintSlow1111111111111111111111111111pump"
+MINT_MANY = "SelMintMany1111111111111111111111111111pump"
+MINT_NC = "SelMintNC111111111111111111111111111111pump"
+MINT_UNK = "SelMintUnk11111111111111111111111111111pump"
+MINT_FB = "SelMintFB111111111111111111111111111111pump"
+TRADER_OK = "TraderOK1111111111111111111111111111111111"
+TRADER_SER = "TraderSerial111111111111111111111111111111"
+
+# ---------------- killswitch registration (append-only) ----------------
+check("killswitch: grad_select registered (window/min 100, halt)",
+      "grad_select" in KS.CFG
+      and KS.CFG["grad_select"]["window"] == 100
+      and KS.CFG["grad_select"]["min_trades"] == 100
+      and KS.CFG["grad_select"]["halt"] is True)
+check("killswitch: other lanes unchanged",
+      KS.CFG["grad_raw"]["window"] == 100
+      and KS.CFG["grad"]["min_trades"] == 100
+      and KS.CFG["watcher"]["halt"] is True)
+
+_ks_tmp = tempfile.mkdtemp(prefix="gradsel-ks-")
+KS.STATE_DIR = _ks_tmp
+KS.STATE_FILE = os.path.join(_ks_tmp, "state.json")
+
+# ---------------- engine isolation + policy ----------------
+eng = GS.make_engine()
+check("engine: lane is grad_select", eng.LANE == "grad_select")
+check("engine: ledger is grad_select_ledger.json",
+      eng.LEDGER_PATH.endswith("grad_select_ledger.json"))
+check("engine: MAX_OPEN 20 (task terms)", eng.MAX_OPEN == 20)
+check("engine: no daily cap (bankroll-bound)",
+      eng.DAILY_ENTRY_CAP is None)
+check("engine: age window 1800s like grad_raw",
+      eng.MAX_GRAD_AGE_S == 1800.0)
+check("engine: safety override behaves as the no-gate policy",
+      eng._safety_ok("anymint") == (True, "", None, False)
+      and eng._veto_ok("anymint", "SYM", None) == (True, ""))
+check("gated lane untouched", GATED.LANE == "grad"
+      and GATED.LEDGER_PATH.endswith("grad_ledger.json"))
+check("raw lane untouched", GR.LANE == "grad_raw"
+      and GR.LEDGER_PATH.endswith("grad_raw_ledger.json"))
+
+_tmp = tempfile.mkdtemp(prefix="gradsel-ledger-")
+eng.LEDGER_PATH = os.path.join(_tmp, "grad_select_ledger.json")
+led = eng.ensure_ledger()
+pre = led["preregistered_verdict"]
+check("preregistration: lane grad_select, sample 100",
+      pre["lane"] == "grad_select" and pre["sample_closes"] == 100)
+check("preregistration: terms declare NO safety gate / NO veto",
+      "NONE" in pre["terms"]["safety_gate"]
+      and pre["terms"]["veto"] == "NONE")
+check("preregistration: terms declare all four filters",
+      all(k in pre["terms"]["filters"] for k in (
+          "serial_deployer", "fast_curve_few_trades",
+          "canonical_only", "copycat_ticker")))
+check("preregistration: rule promises raw + ex-top-1 + head-to-head",
+      "EX-TOP-1" in pre["rule"] and "head-to-head" in pre["rule"])
+
+# stub the price layer (no network); safety must NEVER be consulted
+eng.quote_price = lambda chain, mint, spot_index=None: 0.001
+eng._fresh_tape = lambda mint: {"usd_liquidity": 5000.0,
+                                "usd_market_cap": 60000.0,
+                                "tape_source": "test"}
+
+
+class _ExplodingSafety:
+    def check_token(self, *a, **k):
+        raise AssertionError("safety consulted on the SELECT lane")
+
+
+eng._safety = _ExplodingSafety()
+
+# ---------------- filter data stubs ----------------
+# Recorder index: fully in-memory, refresh disabled.
+GS._index_refresh = lambda now: None
+GS._INDEX["available"] = True
+GS._INDEX["coverage_start"] = NOW - 90000
+
+
+def _birth(mint, trader, ts, curve="Curve111"):
+    GS._INDEX["by_mint"][mint] = {
+        "trader": trader, "ts": ts, "bonding_curve": curve}
+
+
+# by_trader launch logs are populated explicitly per scenario:
+# TRADER_OK has exactly ONE launch in the trailing 24h; the
+# serial deployer has three. Other mints get their own traders
+# (absent from by_trader = zero other launches counted).
+_birth(MINT_OK, TRADER_OK, NOW - 600)
+GS._INDEX["by_trader"][TRADER_OK] = [NOW - 600]
+_birth(MINT_SER, TRADER_SER, NOW - 300)
+GS._INDEX["by_trader"][TRADER_SER] = [NOW - 3600, NOW - 3500, NOW - 300]
+_birth(MINT_COPY, "TraderCopy11111111111111111111111111111111",
+       NOW - 900)
+_birth(MINT_SLOW, "TraderSlow11111111111111111111111111111111",
+       NOW - 7200)
+_birth(MINT_MANY, "TraderMany11111111111111111111111111111111",
+       NOW - 400)
+_birth(MINT_NC, "TraderNC1111111111111111111111111111111111",
+       NOW - 300)
+GS._INDEX["by_mig"][MINT_NC] = {"pool": "RealPool", "ts": NOW - 60}
+
+_CURVE = {
+    MINT_OK: {"trades": 80, "created_ts": NOW - 600,
+              "oldest_sig": "sig-ok", "capped": False,
+              "exhausted": True},
+    MINT_SER: {"trades": 90, "created_ts": NOW - 300,
+               "oldest_sig": "sig-ser", "capped": False,
+               "exhausted": True},
+    MINT_COPY: {"trades": 70, "created_ts": NOW - 900,
+                "oldest_sig": "sig-copy", "capped": False,
+                "exhausted": True},
+    MINT_SLOW: {"trades": 50, "created_ts": NOW - 7200,
+                "oldest_sig": "sig-slow", "capped": False,
+                "exhausted": True},
+    MINT_MANY: {"trades": 900, "created_ts": None,
+                "oldest_sig": None, "capped": True,
+                "exhausted": False},
+    MINT_NC: {"trades": 60, "created_ts": NOW - 300,
+              "oldest_sig": "sig-nc", "capped": False,
+              "exhausted": True},
+    MINT_UNK: {"trades": None, "created_ts": None,
+               "oldest_sig": None, "capped": False,
+               "exhausted": False},
+    MINT_FB: {"trades": 40, "created_ts": NOW - 500,
+              "oldest_sig": "sig-fb", "capped": False,
+              "exhausted": True},
+}
+def _fake_curve_stats(addr):
+    # the stub keys on the curve address the evaluator derived;
+    # tests give every mint the same curve string, so resolve via
+    # the currently-evaluated mint recorded by the wrapper below.
+    return _CURVE[_fake_curve_stats.mint]
+
+
+GS._curve_stats = _fake_curve_stats
+GS._creator_from_oldest_tx = lambda sig: {"sig-fb": TRADER_OK}.get(sig)
+
+
+class _FakeSat:
+    """Saturation stand-in with the real _norm/_day_key shapes."""
+
+    def __init__(self, counts):
+        self.counts = counts      # norm symbol -> count today
+        self.updated = NOW
+
+    def _refresh_if_stale(self):
+        days = {self._day_key(int(NOW * 1000)): dict(self.counts)}
+        return {"updated": self.updated, "wm_ts": NOW * 1000,
+                "days": days}
+
+    def _norm(self, s):
+        return str(s or "").strip().upper().lstrip("$").strip()
+
+    def _day_key(self, ts_ms):
+        return time.strftime("%Y-%m-%d", time.gmtime(ts_ms / 1000.0))
+
+
+_SAT = _FakeSat({})
+GS._saturation = _SAT
+
+
+def _stream_cand(mint, symbol):
+    return {"mint": mint, "symbol": symbol, "created_ts": NOW,
+            "dex": "pumpswap", "pool_address": "PoolX",
+            "migration_sig": "", "reserve_usd": 0.0, "fdv_usd": 0.0,
+            "source": "pumpportal-migration"}
+
+
+def _eval(mint, symbol):
+    _fake_curve_stats.mint = mint
+    return GS.evaluate_candidate(eng, _stream_cand(mint, symbol), NOW)
+
+
+# ---------------- filter unit evaluations ----------------
+v = _eval(MINT_OK, "OKONE")
+check("filter: clean fast graduation PASSES",
+      v["verdict"] == "pass")
+check("filter: pass journals measured values",
+      v["values"].get("creator") == TRADER_OK
+      and v["values"].get("deployer_launches_24h") == 1
+      and v["values"].get("curve_trades") == 80
+      and abs(v["values"].get("ttg_s", -1) - 600) < 2
+      and v["values"].get("canonical_basis") == "migration_event")
+
+v = _eval(MINT_SER, "SERONE")
+check("filter: serial deployer (>=3 launches/24h) REJECTED",
+      v["verdict"] == "reject" and v["reason"] == "serial_deployer"
+      and v["values"].get("deployer_launches_24h") >= 3)
+
+_SAT.counts = {"COPYCAT": 4}   # tally incl. self (wm passed creation)
+v = _eval(MINT_COPY, "CopyCat")
+check("filter: copycat ticker (>=3 others/24h) REJECTED",
+      v["verdict"] == "reject" and v["reason"] == "copycat_ticker"
+      and v["values"].get("ticker_others_24h") == 3)
+_SAT.counts = {}
+
+v = _eval(MINT_SLOW, "SLOWONE")
+check("filter: slow curve (TTG 2h) REJECTED",
+      v["verdict"] == "reject" and v["reason"] == "slow_curve")
+
+v = _eval(MINT_MANY, "MANYONE")
+check("filter: many-trades curve (900 sigs) REJECTED",
+      v["verdict"] == "reject" and v["reason"] == "many_trades_curve")
+
+gt_nc = {"mint": MINT_NC, "symbol": "NCONE", "created_ts": NOW - 60,
+         "dex": "pumpswap", "pool_address": "FakePool",
+         "reserve_usd": 8000.0, "fdv_usd": 70000.0,
+         "source": "geckoterminal-backfill"}
+_fake_curve_stats.mint = MINT_NC
+v = GS.evaluate_candidate(eng, gt_nc, NOW)
+check("filter: backfill pool != migration pool REJECTED noncanonical",
+      v["verdict"] == "reject" and v["reason"] == "noncanonical_pool")
+
+gt_unk = dict(gt_nc)
+gt_unk["mint"] = MINT_UNK
+gt_unk["pool_address"] = "AnyPool"
+_fake_curve_stats.mint = MINT_UNK
+v = GS.evaluate_candidate(eng, gt_unk, NOW)
+check("filter: backfill with no migration record REJECTED (fail-closed)",
+      v["verdict"] == "reject" and v["reason"] == "unknown_canonical")
+
+v = _eval(MINT_UNK, "UNKONE")
+check("filter: unmeasurable curve REJECTED (fail-closed)",
+      v["verdict"] == "reject" and v["reason"] in (
+          "unknown_serial", "unknown_curve"))
+
+# No birth record at all: creator must come from the curve's
+# create transaction (exhausted pagination), then pass serial.
+v = _eval(MINT_FB, "FBONE")
+check("filter: creator via curve create-tx fallback PASSES",
+      v["verdict"] == "pass"
+      and v["values"].get("creator_source") == "curve_oldest_tx"
+      and v["values"].get("creator") == TRADER_OK)
+
+# ---------------- scan_once integration ----------------
+class FakeFeed:
+    def __init__(self, items):
+        self._items = items
+
+    def drain(self):
+        out, self._items = self._items, []
+        return out
+
+
+def _mig_item(mint, symbol):
+    return {"mint": mint, "symbol": symbol,
+            "source": "pumpportal-migration", "created_ts": NOW,
+            "extra": {"migration_pool": "pumpswap",
+                      "market_id": "PoolX", "signature": ""}}
+
+
+_fake_curve_stats.mint = MINT_OK
+res = GS.scan_once(eng, feed=FakeFeed([_mig_item(MINT_OK, "OKONE")]),
+                   now=NOW)
+check("scan: clean stream graduation OPENED (safety never consulted)",
+      res["opened"] == 1 and res["stream"] == 1)
+d = eng._read()
+pos = d["positions"][MINT_OK]
+check("entry stamped: source graduation-select, gate=select",
+      pos["source"] == "graduation-select"
+      and pos["entry_features"].get("gate") == "select")
+check("entry journals the select measurements",
+      (pos["entry_features"].get("select") or {}).get(
+          "curve_trades") == 80
+      and (pos["entry_features"].get("select") or {}).get(
+          "creator") == TRADER_OK)
+
+_fake_curve_stats.mint = MINT_SER
+res = GS.scan_once(eng, feed=FakeFeed([_mig_item(MINT_SER, "SERONE")]),
+                   now=NOW + 5)
+check("scan: serial deployer NOT opened, counted as filter-rejected",
+      res["opened"] == 0 and res["select_rejected"] == 1
+      and res["select_reasons"].get("serial_deployer") == 1)
+d = eng._read()
+check("rejection journaled in ledger select_journal",
+      (d.get("select_journal") or {}).get("counts", {}).get(
+          "serial_deployer") == 1)
+check("rejected mint is dead with the select reason",
+      "select: serial_deployer" in str(
+          d["dead_mints"].get(MINT_SER, {}).get("reason", "")))
+
+res = GS.scan_once(eng, feed=FakeFeed([_mig_item(MINT_OK, "OKONE")]),
+                   now=NOW + 10)
+check("dedupe: accepted mint never opens twice", res["opened"] == 0)
+
+# ---------------- verdict report ----------------
+with eng._ledger_lock():
+    d = eng._read()
+    d["closes"] = [
+        {"mint": "c1", "pnl_usd": 10.0, "close_ts": NOW + 100,
+         "entry_ts": NOW},
+        {"mint": "c2", "pnl_usd": -1.0, "close_ts": NOW + 200,
+         "entry_ts": NOW},
+        {"mint": "c3", "pnl_usd": -1.0, "close_ts": NOW + 300,
+         "entry_ts": NOW},
+    ]
+    eng._write(d)
+_raw_tmp = tempfile.mkdtemp(prefix="gradsel-raw-")
+GS.GRAD_RAW_LEDGER_PATH = os.path.join(_raw_tmp, "grad_raw_ledger.json")
+with open(GS.GRAD_RAW_LEDGER_PATH, "w") as f:
+    json.dump({"closes": [
+        {"mint": "r1", "pnl_usd": 2.0, "close_ts": NOW + 150},
+        {"mint": "r2", "pnl_usd": -0.5, "close_ts": NOW + 250},
+        {"mint": "r3", "pnl_usd": 99.0, "close_ts": NOW - 10 ** 7},
+    ]}, f)
+rep = GS.verdict_report(eng, end=NOW + 400)
+check("verdict report: raw expectancy over the sample",
+      rep["n_closes"] == 3
+      and abs(rep["expectancy_raw"] - (8.0 / 3)) < 1e-6)
+check("verdict report: ex-top-1 drops the single best close",
+      abs(rep["expectancy_ex_top1"] - (-1.0)) < 1e-9)
+h2h = rep["head_to_head_grad_raw_same_window"]
+check("verdict report: head-to-head counts only same-window raw closes",
+      h2h is not None and h2h["n_closes"] == 2
+      and abs(h2h["expectancy"] - 0.75) < 1e-9)
+
+print("\n%d failures" % len(fails))
+sys.exit(1 if fails else 0)

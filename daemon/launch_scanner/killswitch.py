@@ -60,6 +60,22 @@ CFG = {
     # expectancy <= 0 halts permanently; momentum_lane.py enforces
     # the exact boundary in-ledger via halt_lane() at close #100.
     "momentum":     {"window": 100, "min_trades": 100, "halt": True},
+    # Watcher paper lane (2026-10-23, trading-arm build): $1 paper
+    # shots on smart-watcher convergence fires (watcher_lane.py) —
+    # the trading arm for the one signal source with winner receipts
+    # in the outcome data. Same pre-registered verdict shape as
+    # grad/grad_raw/momentum: 100 closes, expectancy <= 0 halts
+    # permanently; watcher_lane.py enforces the exact boundary
+    # in-ledger via halt_lane() at close #100.
+    "watcher":      {"window": 100, "min_trades": 100, "halt": True},
+    # Graduation SELECT lane (2026-10-24, user-ordered): grad_raw's
+    # spray + the only externally-evidenced filters (serial
+    # deployers, fast-curve/few-trades, canonical-only, copycat
+    # tickers); NO safety gate by design. Same pre-registered
+    # verdict shape as grad/grad_raw: 100 closes, expectancy <= 0
+    # halts permanently; grad.py's engine enforces the boundary
+    # in-ledger via halt_lane() at close #100.
+    "grad_select":  {"window": 100, "min_trades": 100, "halt": True},
 }
 
 def _load() -> Dict:

@@ -95,6 +95,22 @@ except Exception:
     except Exception:
         _trials = None  # type: ignore
 
+# F2 sustained-unquotability exit (2026-10-23, user-approved) +
+# the direct-reserve cross-probe it needs: fail-soft imports — a
+# missing module leaves the pre-F2 behavior byte-identical. (This
+# lane copied the shared exit machinery, so it takes the same F2
+# branch via the same f2.check choke point.)
+try:
+    from daemon.launch_scanner import f2 as _f2
+    from daemon.launch_scanner import reserves as _reserves
+except Exception:
+    try:
+        import f2 as _f2  # type: ignore
+        import reserves as _reserves  # type: ignore
+    except Exception:
+        _f2 = None  # type: ignore
+        _reserves = None  # type: ignore
+
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "momentum_ledger.json")
 MAX_CLOSES = 500
@@ -1049,6 +1065,11 @@ def _finalize(d, mint, pos, closed_reason):
         "exit_liquidity": pos.get("last_liquidity"),
     }
     rec.update(_peak_fields(pos))
+    # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
+    # branch — its presence is the unmistakable marker. (This lane
+    # has no verdict-ledger hook; the close record carries it.)
+    if pos.get("_f2"):
+        rec["f2"] = dict(pos["_f2"])
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
@@ -1104,6 +1125,22 @@ def _poll_exits(price_fn):
                     pass
         except Exception:
             px = 0.0
+        # F2 cross-probe (2026-10-23): aggregator dark on an ARMED
+        # Solana position — the direct pool reserves get their say
+        # before anyone may call it unquotable. A live reserve
+        # price makes the position quotable and is evaluated
+        # normally; both dark is what phase 3's F2 check requires.
+        if px <= 0 and not price_fn and _f2 is not None \
+                and _reserves is not None \
+                and (pos.get("chain") or "solana") == "solana" \
+                and _f2.is_candidate(pos):
+            try:
+                rpx, _rsrc = _reserves.price_for_position(
+                    dict(pos, mint=mint))
+                if rpx > 0:
+                    px = rpx
+            except Exception:
+                pass
         quotes[mint] = px
     with _ledger_lock():
         d = _read()
@@ -1113,6 +1150,22 @@ def _poll_exits(price_fn):
             try:
                 px = float(quotes.get(mint, 0) or 0)
                 if px <= 0:
+                    # F2 (2026-10-23): an ARMED position dark across
+                    # every source for a sustained stretch exits at
+                    # its last real observed price, stamped — instead
+                    # of waiting for the first post-rug dust print.
+                    # Never-armed positions keep the exact pre-F2
+                    # behavior below (incl. the 24h backstop).
+                    _f2_stamp = _f2.check(pos, now) \
+                        if _f2 is not None else None
+                    if _f2_stamp is not None:
+                        pos["_f2"] = _f2_stamp
+                        _close_remaining(
+                            pos, _f2_stamp["last_real_price"],
+                            _f2.F2_REASON)
+                        closes.append(_finalize(
+                            d, mint, pos, _f2.F2_REASON))
+                        continue
                     if now - pos["entry_ts"] > TIME_STOP_H * 3600:
                         _close_remaining(pos, 0.0,
                                          "time_stop_24h_unquotable")

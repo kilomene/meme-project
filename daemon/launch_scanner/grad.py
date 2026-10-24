@@ -109,6 +109,17 @@ except Exception:
     except Exception:
         _verdict_ledger = None  # type: ignore
 
+# F2 sustained-unquotability exit (2026-10-23, user-approved):
+# fail-soft import — a missing f2 module leaves the pre-F2
+# skip-on-no-quote behavior byte-identical.
+try:
+    from daemon.launch_scanner import f2 as _f2
+except Exception:
+    try:
+        import f2 as _f2  # type: ignore
+    except Exception:
+        _f2 = None  # type: ignore
+
 
 def _verdict_event(lane, kind, payload):
     """Append one verdict-ledger record. Never raises. The chain path
@@ -131,7 +142,14 @@ MAX_CLOSES = 500
 BANKROLL_START = 100.00
 NOTIONAL_USD = 1.00       # the user's $1/shot rule
 MAX_OPEN = 20
-DAILY_ENTRY_CAP = 20
+# Daily entry cap REMOVED 2026-10-24 (user order, CEO-mode authority):
+# the 20/day cap caused the Oct 23 ODIE miss — the stream caught ODIE
+# 1s after graduation, the lane passed the safety gate at +22s, but the
+# cap was already exhausted; ODIE ran +4,739% to $2.76M mcap. Entry
+# limits are now the bankroll + MAX_OPEN only (the same bankroll-only
+# limiting as grad_raw). None = no cap; the entries_day counter still
+# increments for journaling but never refuses an entry.
+DAILY_ENTRY_CAP = None
 LANE = "grad"
 CHAIN = "solana"
 # Venue for cost accounting (P3 fee audit, 2026-10-23): graduation
@@ -436,6 +454,18 @@ def _quote_detail(mint):
         trail.append("pairs retry: " + note2)
         if px2 > 0:
             px, pair, liq = px2, pair2, liq2
+    # F6 phantom-print guard (2026-10-23): a priced print with no
+    # backing pool liquidity ($0 or unknown) is untradable — a real
+    # fill can never happen there, so the price is fiction. Fail
+    # closed: treat as no quote (entry skips; exit polls skip the
+    # cycle). The 2026-10-23 phantom booked +$60,749 off exactly
+    # such a print ($0-liq pool, empty pool address).
+    if px > 0 and liq <= 0:
+        trail.append("zero-liquidity print: treated as no quote")
+        logger.warning("grad quote %s: priced $%s but liquidity $%.2f "
+                       "-> fail-closed (no quote)", (mint or "?")[:16],
+                       px, liq)
+        px, pair, liq = 0.0, "", 0.0
     _LAST_QUOTE_DETAIL = "; ".join(trail)
     _LAST_QUOTE_PAIR = pair if px > 0 else ""
     _LAST_QUOTE_LIQ = liq if px > 0 else 0.0
@@ -625,7 +655,8 @@ def _consider_candidate(cand, now):
             return _skip(mint, "max open positions (%d)" % MAX_OPEN,
                          False)
         ed = d["entries_day"]
-        if ed.get("date") == _today() and \
+        if DAILY_ENTRY_CAP is not None and \
+                ed.get("date") == _today() and \
                 int(ed.get("count") or 0) >= DAILY_ENTRY_CAP:
             return _skip(mint, "daily entry cap (%d)" % DAILY_ENTRY_CAP,
                          False)
@@ -650,6 +681,38 @@ def _consider_candidate(cand, now):
     mcap = float((st or {}).get("usd_market_cap") or 0) or \
         float(cand.get("fdv_usd") or 0)
     tape_source = (st or {}).get("tape_source") or ""
+
+    # Phantom-entry guard (2026-10-23): an empty pool address means
+    # there is no real pool behind this candidate — the 2026-10-23
+    # phantom (mint 274rXqtA) entered on exactly such a row, then
+    # "filled" exits at a phantom print. Refused but retryable: a
+    # backfill row may carry the pool address later (the watchlist
+    # merges it in), and the mint stays in the age window.
+    pool_addr = str(cand.get("pool_address") or "")
+    if not pool_addr:
+        return _skip(mint, "no pool address (no real pool to trade)",
+                     False)
+
+    # Phantom-entry guard 2 (2026-10-24): price/mcap consistency.
+    # A real quote and a real mcap imply a sane token supply
+    # (supply = mcap/price). The 2026-10-24 phantom (mint BVY5qMsi9G5f,
+    # CI) entered on a 4.7e-12 print against an $81k mcap — implied
+    # supply 1.7e16, ~7 orders of magnitude above any real pump.fun
+    # graduation supply (~1e9 by construction). The Oct 23 guards
+    # (pool address present, liquidity > 0) both passed because the
+    # row LOOKED real; the numbers were mutually inconsistent.
+    # Fail closed when both numbers are present; fail open when mcap
+    # is unknown (0), same spirit as the existing guards. Retryable:
+    # a later row may carry sane numbers. Bounds [1e6, 1e13] span
+    # every real memecoin supply (micro-supply ~1e6 to trillion-
+    # supply ~1e12, pump.fun ~1e9) while sitting ~3 orders of
+    # magnitude inside the phantom's 1.7e16.
+    if mcap > 0 and quoted > 0:
+        implied_supply = mcap / quoted
+        if not (1e6 <= implied_supply <= 1e13):
+            return _skip(
+                mint, "price/mcap inconsistent (implied supply %.2e)"
+                % implied_supply, False)
 
     # Journaling only: reset the dossier stamp for THIS evaluation.
     # The gated _safety_ok fills it when a dossier is consulted;
@@ -685,7 +748,7 @@ def _consider_candidate(cand, now):
     grad_block = {
         "pool_created_ts": float(cand.get("created_ts") or 0),
         "grad_age_s": round(age, 1),
-        "pool_address": str(cand.get("pool_address") or ""),
+        "pool_address": pool_addr,
         "dex": str(cand.get("dex") or ""),
         "tape_source": tape_source,
     }
@@ -769,7 +832,8 @@ def _consider_candidate(cand, now):
         ed = d["entries_day"]
         if ed.get("date") != _today():
             ed = {"date": _today(), "count": 0}
-        if int(ed.get("count") or 0) >= DAILY_ENTRY_CAP:
+        if DAILY_ENTRY_CAP is not None and \
+                int(ed.get("count") or 0) >= DAILY_ENTRY_CAP:
             return _skip(mint, "daily entry cap (%d) (race)"
                          % DAILY_ENTRY_CAP, False)
         ed["count"] = int(ed.get("count") or 0) + 1
@@ -1077,6 +1141,13 @@ def _finalize(d, mint, pos, closed_reason):
         "transitions": list(pos.get("transitions") or []),
     }
     rec.update(_peak_fields(pos))
+    # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
+    # branch, immediately before _close_remaining/_finalize — its
+    # presence is the unmistakable marker. Copied into the close
+    # record and the verdict-ledger payload so verdict math can
+    # include/exclude F2 closes explicitly.
+    if pos.get("_f2"):
+        rec["f2"] = dict(pos["_f2"])
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
@@ -1107,7 +1178,13 @@ def _finalize(d, mint, pos, closed_reason):
         "entry_price": pos["entry_price"],
         "entry_ts": pos["entry_ts"], "close_ts": rec["close_ts"],
     })
-    _verdict_event(LANE, "close", {"mint": mint, "pnl_usd": pnl, "realized_mult": rec["realized_mult"], "closed_reason": closed_reason, "closes_count": len(d["closes"])})
+    _vp = {"mint": mint, "pnl_usd": pnl,
+           "realized_mult": rec["realized_mult"],
+           "closed_reason": closed_reason,
+           "closes_count": len(d["closes"])}
+    if rec.get("f2"):
+        _vp["f2"] = rec["f2"]
+    _verdict_event(LANE, "close", _vp)
     if not had_verdict and d.get("verdict"):
         _verdict_event(LANE, "verdict", {"closes": d["verdict"].get("n_closes"), "expectancy": d["verdict"].get("expectancy"), "decision": d["verdict"].get("action")})
     return rec
@@ -1204,6 +1281,25 @@ def _poll_exits(price_fn):
                                "src": q.get("src") or ""})
                     del jq[:-40]
                 if px <= 0:
+                    # F2 (2026-10-23): px<=0 here means every source
+                    # is dark this cycle (armed positions probed the
+                    # direct reserves first in phase 2; a caller
+                    # price_fn already folds the tape + the pushed
+                    # reserve price). An ARMED position dark for a
+                    # sustained stretch exits at its last real
+                    # observed price, stamped — instead of waiting
+                    # for the first post-rug dust print. Never-armed
+                    # positions keep the exact pre-F2 behavior below.
+                    _f2_stamp = _f2.check(pos, now) \
+                        if _f2 is not None else None
+                    if _f2_stamp is not None:
+                        pos["_f2"] = _f2_stamp
+                        _close_remaining(
+                            pos, _f2_stamp["last_real_price"],
+                            _f2.F2_REASON)
+                        closes.append(_finalize(
+                            d, mint, pos, _f2.F2_REASON))
+                        continue
                     # Unknown price: skip this cycle — but past the
                     # 24h backstop an unquotable token is dead, so
                     # finalize at 0 (same rule as ceo/mirror).
@@ -1215,6 +1311,53 @@ def _poll_exits(price_fn):
                     continue
                 entry = pos["entry_price"]
                 mult = px / entry if entry > 0 else 0
+
+                # Phantom-print guard 2 (2026-10-24): an absurd upside
+                # print (>50x entry — the audit's ledger-sanity bound,
+                # shared with f2.F2_MAX_LAST_MULT) is a bad data row,
+                # not a moon. The 2026-10-24 phantom banked legs A/B as
+                # "2x"/"3x" on a 21.7M-x print (1.027e-4 vs a 4.7e-12
+                # fiction entry). Never bank a leg at it and never let
+                # it corrupt the tracked peak: journal the refusal and
+                # skip the cycle; the position retries next poll. (In a
+                # genuine gradual moon legs A/B bank at 2x/3x long
+                # before 50x; only a single-poll vertical gap — which is
+                # indistinguishable from bad data — is affected.)
+                _max_mult = getattr(_f2, "F2_MAX_LAST_MULT", 50.0) \
+                    if _f2 is not None else 50.0
+                if entry > 0 and mult > _max_mult:
+                    _jq = pos.setdefault("quote_journal", [])
+                    _jq.append({"ts": now, "px": px,
+                               "src": q.get("src") or "",
+                               "skipped": "absurd print %.1fx entry "
+                               "(>%.0fx sanity bound, phantom guard)"
+                               % (mult, _max_mult)})
+                    del _jq[:-40]
+                    logger.warning("grad %s: absurd print $%s (%.1fx "
+                                   "entry) skipped (phantom guard)",
+                                   (mint or "?")[:16], px, mult)
+                    _write(d)
+                    continue
+
+                # F6 phantom-print guard (2026-10-23): a grad-lane
+                # position is ALWAYS a graduated token — a bonding-
+                # curve price is meaningless for it (the curve holds
+                # no post-graduation state; a print from it is
+                # fiction, as in the 2026-10-23 phantom). Never bank
+                # a leg at it: journal the attempt and skip the
+                # cycle; the position retries next poll.
+                if str(q.get("src") or "").startswith("reserves:curve"):
+                    _jq = pos.setdefault("quote_journal", [])
+                    _jq.append({"ts": now, "px": px,
+                                "src": q.get("src") or "",
+                                "skipped": "curve print on graduated "
+                                           "token (phantom guard)"})
+                    del _jq[:-40]
+                    logger.warning("grad %s: untradable curve print "
+                                   "$%s skipped (phantom guard)",
+                                   (mint or "?")[:16], px)
+                    _write(d)
+                    continue
 
                 # Position-level peak tracking (same as ceo/mirror):
                 # fold the quote into the running peak BEFORE exits

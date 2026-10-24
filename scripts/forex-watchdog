@@ -160,6 +160,57 @@ if ! pgrep -f "scripts/grad-trader" > /dev/null 2>&1; then
     after="$after + grad-trader"
 fi
 
+# Graduation RAW trader: the friend's exact no-gate game, head-to-head with
+# the gated grad-trader (2026-10-23, user-ordered "Build the every-graduation
+# lane now"). Buys EVERY pump.fun graduation — NO safety gate, NO veto —
+# so the friend's coins are a subset and can't be missed. Live PumpPortal
+# migration stream + GT backfill; $1 paper shots, user's ladder,
+# killswitch lane "grad_raw", pre-registered 100-close verdict. NO cards.
+# Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/grad-raw-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/grad-raw-trader \
+        >> "$HOME_DIR/log/grad-raw-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead grad-raw-trader" >> "$WLOG"
+    after="$after + grad-raw-trader"
+fi
+
+# Graduation SELECT trader: grad_raw's spray + the only
+# externally-evidenced filters (serial deployers, fast-curve/
+# few-trades, canonical-only, copycat tickers); NO safety gate
+# by design (2026-10-24, user-ordered). Head-to-head vs grad_raw.
+# Live PumpPortal migration stream + GT backfill; $1 paper shots,
+# user's ladder, killswitch lane "grad_select", pre-registered
+# 100-close verdict (raw + ex-top-1 + head-to-head). NO cards.
+# Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/grad-select-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/grad-select-trader \
+        >> "$HOME_DIR/log/grad-select-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead grad-select-trader" >> "$WLOG"
+    after="$after + grad-select-trader"
+fi
+
+# Watcher trader: the smart-watcher convergence TRADING ARM
+# (2026-10-23, user-ordered). Consumes convergence fires off the
+# signal bus event-driven (~1s watch), $1 paper shots, user's
+# ladder, killswitch lane "watcher", pre-registered 100-close
+# verdict. Paper only; NO cards (smart-watcher sends them).
+# Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/watcher-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/watcher-trader \
+        >> "$HOME_DIR/log/watcher-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead watcher-trader" >> "$WLOG"
+    after="$after + watcher-trader"
+fi
+
 # Resident supervisor (2026-10-21): owns/adopts all 22 daemons and
 # restarts any death within ~1-2s (backoff ladder + storm guard), far
 # faster than this cron's 5-minute cycle. This watchdog's remaining
@@ -249,13 +300,29 @@ fi
 
 python3 - "$HEARTBEAT" "$after" "$actions" <<'PYEOF'
 import json, sys, datetime
-hb = {
+# Preserve the realtime "beats" section (2026-10-23): the trading
+# arm and realtime-sync beat into this same file every 2 seconds
+# (daemon/launch_scanner/heartbeat.py). The watchdog owns
+# checked_at/daemons/actions only — clobbering beats would blind
+# the cadence consumers (self-audit freshness check).
+hb = {}
+try:
+    with open(sys.argv[1]) as f:
+        old = json.load(f)
+    if isinstance(old, dict):
+        hb = old
+except Exception:
+    hb = {}
+hb.update({
     "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "daemons": sys.argv[2].splitlines(),
     "actions": sys.argv[3],
-}
-with open(sys.argv[1], "w") as f:
+})
+tmp = sys.argv[1] + ".tmp"
+with open(tmp, "w") as f:
     json.dump(hb, f, indent=2)
+import os
+os.replace(tmp, sys.argv[1])
 PYEOF
 
 echo "$(ts) watchdog | actions: $actions" >> "$WLOG"

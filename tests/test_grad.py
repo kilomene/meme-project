@@ -448,6 +448,67 @@ check("scan: repeat scan does not duplicate the entry",
 _unpatch(ps)
 
 
+# ---------------- F6 phantom-fill guards (2026-10-23) ----------------
+# The phantom (mint 274rXqtA) booked +$60,749: entered on a row with
+# an empty pool address, quoted via a $0-liquidity DS print, then
+# "filled" exits at a 60,750x print. Three guards, three tests.
+
+ps, _mv, _ms = _fresh()
+with patch.object(G, "_http_json",
+                  return_value=[{"priceUsd": "2.7e-05",
+                                 "liquidity": {"usd": 0},
+                                 "pairAddress": "PAIRX"}]):
+    with patch.object(G, "_fresh_tape", return_value=None):
+        px, trail = G._quote_detail("ZZZPHANTOMpump")
+check("phantom guard: zero-liquidity DS print is not a quote",
+      px == 0.0 and "zero-liquidity" in trail)
+with patch.object(G, "_http_json",
+                  return_value=[{"priceUsd": "0.00007",
+                                 "liquidity": {"usd": 5000},
+                                 "pairAddress": "PAIRX"}]):
+    with patch.object(G, "_fresh_tape", return_value=None):
+        px2, _t2 = G._quote_detail("ZZZPHANTOMpump")
+check("phantom guard: backed print still quotes",
+      px2 > 0)
+_unpatch(ps)
+
+ps, _mv, _ms = _fresh()
+opened, why, final = G.consider_candidate(
+    _cand(mint="NOPOOLpump", pool_address=""))
+check("phantom guard: empty pool address refuses entry (retryable)",
+      not opened and "pool address" in why and final is False)
+_unpatch(ps)
+
+ps, _mv, _ms = _fresh()
+opened, _w, _f = G.consider_candidate(_cand(mint="PHANT1pump"))
+check("phantom guard: candidate WITH pool address still enters",
+      opened)
+with G._ledger_lock():
+    d = G._read()
+    d["positions"]["PHANT1pump"]["peak_price"] = \
+        2.0 * d["positions"]["PHANT1pump"]["entry_price"]
+    G._write(d)
+
+
+class _CurveReserves:
+    @staticmethod
+    def price_for_position(pos):
+        return 999.0, "reserves:curve"
+
+
+with patch.object(G, "_reserves", _CurveReserves()):
+    closes = G.poll_exits()
+d = G._load()
+_p = d["positions"].get("PHANT1pump")
+check("phantom guard: curve print on graduated token banks no legs",
+      closes == [] and _p is not None
+      and all(not v["done"] for v in _p["legs"].values()))
+check("phantom guard: skipped curve print is journaled",
+      _p is not None and any(j.get("skipped")
+                             for j in (_p.get("quote_journal") or [])))
+_unpatch(ps)
+
+
 print()
 if fails:
     print("FAILURES:", fails)

@@ -55,6 +55,32 @@ except Exception:
     except Exception:
         _recorder = None
 
+# 2-second heartbeat (2026-10-23, user order): this daemon beats
+# into ~/.forex-agent/run/heartbeat.json at the ordered cadence
+# from a dedicated thread — the main loop's sweep cadence (5s,
+# wake-driven) must not gate liveness proof. Fail-soft, like the
+# recorder: a missing heartbeat module never stops the sync loop.
+try:
+    import heartbeat as _heartbeat
+except Exception:
+    try:
+        from daemon.launch_scanner import heartbeat as _heartbeat
+    except Exception:
+        _heartbeat = None
+
+
+def _heartbeat_loop():
+    """Beat every BEAT_INTERVAL_S (2s) into the shared heartbeat
+    doc, forever. Runs in a daemon thread; never raises."""
+    if _heartbeat is None:
+        return
+    while True:
+        try:
+            _heartbeat.beat("realtime-sync")
+        except Exception:
+            pass
+        time.sleep(_heartbeat.BEAT_INTERVAL_S)
+
 DIRTY_EVAL_GAP_S = 1.0  # min seconds between push-driven evals per lane
 
 
@@ -62,6 +88,8 @@ def main():
     if not _HAS_ALL:
         logger.warning("realtime-sync deps missing: %s", _IMPORT_ERROR)
         return 1
+    threading.Thread(target=_heartbeat_loop, daemon=True,
+                     name="heartbeat-2s").start()
     tape = _rt.Tape()
     tape_fn = _rt.make_price_fn(tape)
     health = _rt.TapeHealth()

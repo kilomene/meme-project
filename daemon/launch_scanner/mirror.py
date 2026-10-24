@@ -72,6 +72,20 @@ except Exception:
     except Exception:
         _verdict_ledger = None  # type: ignore
 
+# F2 sustained-unquotability exit (2026-10-23, user-approved) +
+# the direct-reserve cross-probe it needs: fail-soft imports — a
+# missing module leaves the pre-F2 behavior byte-identical.
+try:
+    from daemon.launch_scanner import f2 as _f2
+    from daemon.launch_scanner import reserves as _reserves
+except Exception:
+    try:
+        import f2 as _f2  # type: ignore
+        import reserves as _reserves  # type: ignore
+    except Exception:
+        _f2 = None  # type: ignore
+        _reserves = None  # type: ignore
+
 
 def _verdict_event(lane, kind, payload):
     """Append one verdict-ledger record. Never raises. The chain path
@@ -766,6 +780,11 @@ def _finalize(d, mint, pos, closed_reason):
         "transitions": list(pos.get("transitions") or []),
     }
     rec.update(_peak_fields(pos))
+    # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
+    # branch — its presence is the unmistakable marker, copied into
+    # the record and the verdict-ledger payload below.
+    if pos.get("_f2"):
+        rec["f2"] = dict(pos["_f2"])
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
@@ -777,7 +796,14 @@ def _finalize(d, mint, pos, closed_reason):
         pass
     logger.warning("mirror CLOSE %s %s pnl=$%.2f (%s)",
                    pos["chain"], pos["symbol"], pnl, closed_reason)
-    _verdict_event(pos["lane"], "close", {"mint": mint, "pnl_usd": pnl, "realized_mult": round(float(pos["realized_usd"]) / NOTIONAL_USD, 4), "closed_reason": closed_reason, "closes_count": len(d["closes"])})
+    _vp = {"mint": mint, "pnl_usd": pnl,
+           "realized_mult": round(float(pos["realized_usd"])
+                                  / NOTIONAL_USD, 4),
+           "closed_reason": closed_reason,
+           "closes_count": len(d["closes"])}
+    if rec.get("f2"):
+        _vp["f2"] = rec["f2"]
+    _verdict_event(pos["lane"], "close", _vp)
     return rec
 
 
@@ -823,6 +849,25 @@ def _poll_exits(price_fn):
                     pass
         except Exception:
             px = 0.0
+        # F2 cross-probe (2026-10-23): aggregator dark on an ARMED
+        # Solana position — the direct pool reserves get their say
+        # before anyone may call it unquotable (same source grad's
+        # phase 2 and rt_sync's pushed pricing already use). A live
+        # reserve price makes the position quotable and is evaluated
+        # normally; both dark is what phase 3's F2 check requires.
+        # (With a caller price_fn, rt_sync's 0 already folds the
+        # tape + the pushed reserve price, so no probe is needed.)
+        if px <= 0 and not price_fn and _f2 is not None \
+                and _reserves is not None \
+                and (pos.get("chain") or "solana") == "solana" \
+                and _f2.is_candidate(pos):
+            try:
+                rpx, _rsrc = _reserves.price_for_position(
+                    dict(pos, mint=mint))
+                if rpx > 0:
+                    px = rpx
+            except Exception:
+                pass
         quotes[mint] = px
     # Phase 3: mutate under lock (fresh read; positions opened between
     # phase 1 and 3 simply wait for the next cycle).
@@ -834,6 +879,22 @@ def _poll_exits(price_fn):
             try:
                 px = quotes.get(mint, 0)
                 if px <= 0:
+                    # F2 (2026-10-23): an ARMED position dark across
+                    # every source for a sustained stretch exits at
+                    # its last real observed price, stamped — instead
+                    # of waiting for the first post-rug dust print.
+                    # Never-armed positions keep the exact pre-F2
+                    # behavior below (incl. the 24h backstop).
+                    _f2_stamp = _f2.check(pos, now) \
+                        if _f2 is not None else None
+                    if _f2_stamp is not None:
+                        pos["_f2"] = _f2_stamp
+                        _close_remaining(
+                            pos, _f2_stamp["last_real_price"],
+                            _f2.F2_REASON)
+                        closes.append(_finalize(
+                            d, mint, pos, _f2.F2_REASON))
+                        continue
                     # Unknown price: a transient feed blip skips this cycle,
                     # never force-close on missing data. But if the position
                     # is ALSO past the 24h backstop, the token is almost

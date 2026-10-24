@@ -62,6 +62,12 @@ LOG_DIR = os.path.join(HOME, "log")
 BACKUP_DIR = os.path.join(HOME, "backups")
 RUN_DIR = os.path.join(HOME, "run")
 BUS_PATH = os.path.join(HOME, "launch_scanner", "signal_bus.jsonl")
+HEARTBEAT_PATH = os.path.join(RUN_DIR, "heartbeat.json")
+# Realtime beats (2026-10-23): watcher-trader + realtime-sync beat
+# into run/heartbeat.json every 2s. 30s = 15 missed beats — beyond
+# that the emitter is dead/wedged, not jittering.
+HEARTBEAT_STALE_S = 30
+HEARTBEAT_SOURCES = ("realtime-sync", "watcher-trader")
 SPARK_SEEN_PATH = os.path.join(HOME, "spark_seen.json")
 KILLSWITCH_STATE = os.path.join(HOME, "killswitch", "state.json")
 DECOMMISSIONED_NAME = "decommissioned.json"
@@ -190,6 +196,149 @@ def find_dead_daemons(entries=None):
 
 
 # ---- read-only checks --------------------------------------------------------
+
+SANITY_STAMP_NAME = "ledger_sanity_stamp.json"
+# A 50x multiple or a $25 P&L on a $1 paper shot is absurd — flag for
+# human review (2026-10-23: a $60,749 phantom close sat in a ledger
+# while the audit reported "ok" because it only checked parseability).
+SANITY_MAX_MULT = 50.0
+SANITY_MAX_ABS_PNL = 25.0
+# Equity more than doubling between audit runs is anomalous — but
+# only the part NOT explained by recorded closes is flagged
+# (principal-aware since 2026-10-24; see _check_ledger_sanity).
+SANITY_BANKROLL_JUMP = 2.0
+SANITY_MAX_PROBLEMS = 15
+
+
+def _read_sanity_stamp():
+    try:
+        with open(os.path.join(HOME, SANITY_STAMP_NAME)) as _sf:
+            d = json.load(_sf)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_sanity_stamp(data):
+    try:
+        with open(os.path.join(HOME, SANITY_STAMP_NAME), "w") as _sf:
+            json.dump(data, _sf)
+    except Exception:
+        pass
+
+
+def _check_ledger_sanity():
+    """Flag-only anomaly scan of every ledger (2026-10-23). Each
+    anomaly is reported ONCE (ids persist in the stamp), into
+    problems; ledgers are never edited here — a bad row is voided
+    by a human. Returns (ok_notes, problems). Never raises."""
+    ok_notes, problems = [], []
+    try:
+        ledger_files = sorted(
+            os.path.join(HOME, n) for n in os.listdir(HOME)
+            if "ledger" in n and n.endswith(".json"))
+    except Exception:
+        ledger_files = []
+    stamp = _read_sanity_stamp()
+    flagged = set(stamp.get("_flagged") or [])
+    new_stamp = {}
+    for path in ledger_files:
+        name = os.path.basename(path)
+        try:
+            with open(path) as _lf:
+                d = json.load(_lf)
+        except Exception:
+            continue  # parseability is checked separately
+        for c in (d.get("closes") or [])[-500:]:
+            if not isinstance(c, dict):
+                continue
+            try:
+                mult = float(c.get("realized_mult") or 0)
+                pnl = float(c.get("pnl_usd") or 0)
+            except (TypeError, ValueError):
+                continue
+            if abs(mult) > SANITY_MAX_MULT or \
+                    abs(pnl) > SANITY_MAX_ABS_PNL:
+                cid = "%s|%s|%s" % (
+                    name, str(c.get("mint") or ""),
+                    str(c.get("close_ts") or ""))
+                if cid not in flagged:
+                    flagged.add(cid)
+                    if len(problems) < SANITY_MAX_PROBLEMS:
+                        problems.append(
+                            "ledger anomaly: %s close %s realized=%.1fx "
+                            "pnl=$%.2f (human review — never auto-edited)"
+                            % (name, str(c.get("mint") or "")[:12],
+                               mult, pnl))
+        cash = 0.0
+        try:
+            cash = float(d.get("bankroll") or 0)
+        except (TypeError, ValueError):
+            pass
+        # Principal-aware equity (2026-10-24): a close returns its $1
+        # principal to cash, so raw cash can legitimately jump in a hot
+        # close window — the 2026-10-23 21:01 flag on grad_raw was a
+        # false alarm caused by comparing cash alone. Equity (cash +
+        # open principal) moves only via P&L, and the jump check below
+        # flags only growth NOT explained by recorded closes.
+        open_principal = 0.0
+        _positions = d.get("positions") or []
+        if isinstance(_positions, dict):
+            _positions = list(_positions.values())
+        for _p in _positions:
+            if not isinstance(_p, dict):
+                continue
+            _sz = None
+            for _k in ("notional_usd", "size_usd", "size", "notional"):
+                if _p.get(_k) is not None:
+                    try:
+                        _sz = float(_p[_k])
+                    except (TypeError, ValueError):
+                        _sz = None
+                    break
+            open_principal += _sz if _sz is not None else 1.0
+        equity = cash + open_principal
+        total_pnl = 0.0
+        for _c in (d.get("closes") or d.get("closed") or []):
+            if not isinstance(_c, dict):
+                continue
+            _v = _c.get("pnl_usd")
+            if _v is None:
+                _v = _c.get("pnl")
+            try:
+                total_pnl += float(_v or 0)
+            except (TypeError, ValueError):
+                continue
+        new_stamp[name] = {"equity": round(equity, 4),
+                           "total_pnl": round(total_pnl, 4)}
+        prev = stamp.get(name)
+        # Legacy stamps stored raw cash floats — skip the jump check
+        # once and re-stamp in the new format.
+        if isinstance(prev, dict):
+            try:
+                prev_equity = float(prev.get("equity"))
+                prev_pnl = float(prev.get("total_pnl"))
+            except (TypeError, ValueError):
+                prev_equity = prev_pnl = None
+            if prev_equity is not None and prev_equity > 10 and \
+                    equity > prev_equity * SANITY_BANKROLL_JUMP:
+                unexplained = (equity - prev_equity) - \
+                    (total_pnl - prev_pnl)
+                if unexplained > SANITY_MAX_ABS_PNL and \
+                        len(problems) < SANITY_MAX_PROBLEMS:
+                    problems.append(
+                        "ledger anomaly: %s equity grew $%.2f -> $%.2f "
+                        "with $%.2f unexplained by recorded closes "
+                        "since last audit (human review — never "
+                        "auto-edited)" % (name, prev_equity, equity,
+                                          unexplained))
+    new_stamp["_flagged"] = sorted(flagged)[-2000:]
+    _write_sanity_stamp(new_stamp)
+    if not problems:
+        ok_notes.append("ledger sanity: no absurd closes or bankroll "
+                        "jumps in %d ledger(s)" % len(ledger_files))
+    return ok_notes, problems
+
 
 def _mtime_age(path):
     """Seconds since mtime, or None if the file is missing."""
@@ -392,6 +541,40 @@ def collect_findings():
         f["ok"].append(spark_ok)
     if spark_problem:
         f["problems"].append(spark_problem)
+    # (2b) realtime heartbeat cadence: the trading arm and the core
+    # exit machinery beat every 2s into run/heartbeat.json (merged
+    # doc owned section-wise; the watchdog writes the rest). A beats
+    # section that exists but is stale means an emitter stopped
+    # ticking while its process may still look alive.
+    try:
+        with open(HEARTBEAT_PATH) as _hbf:
+            _hb_doc = json.load(_hbf)
+        _beats = _hb_doc.get("beats") if isinstance(_hb_doc, dict) \
+            else None
+    except Exception:
+        _beats = None
+    if not isinstance(_beats, dict) or not _beats:
+        f["ok"].append("realtime beats: none recorded yet "
+                       "(daemon liveness checks govern)")
+    else:
+        for _src in HEARTBEAT_SOURCES:
+            _rec = _beats.get(_src) or {}
+            try:
+                _ts = float(_rec.get("ts") or 0)
+            except (TypeError, ValueError):
+                _ts = 0
+            if _ts <= 0:
+                f["ok"].append("realtime beats: %s not beating yet"
+                               % _src)
+                continue
+            _age = time.time() - _ts
+            if _age > HEARTBEAT_STALE_S:
+                f["problems"].append(
+                    "realtime heartbeat stale: %s %.0fs old "
+                    "(2s cadence)" % (_src, _age))
+            else:
+                f["ok"].append("realtime heartbeat fresh: %s "
+                               "(%.0fs)" % (_src, _age))
     for label, path in (("killswitch state", KILLSWITCH_STATE),):
         if _json_parses(path):
             f["ok"].append("%s parses" % label)
@@ -409,6 +592,16 @@ def collect_findings():
             f["ok"].append("ledger parses: %s" % os.path.basename(path))
         else:
             f["problems"].append("ledger UNPARSEABLE: %s" % path)
+
+    # (6b) ledger sanity: absurd closes / bankroll jumps (flag-only,
+    # never repairs — the 2026-10-23 phantom close sat in a ledger
+    # while this audit reported "ok").
+    try:
+        _s_ok, _s_problems = _check_ledger_sanity()
+        f["ok"].extend(_s_ok)
+        f["problems"].extend(_s_problems)
+    except Exception as e:
+        f["problems"].append("ledger sanity check failed: %s" % e)
 
     # (3) backup freshness
     try:

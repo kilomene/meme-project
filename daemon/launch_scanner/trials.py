@@ -254,6 +254,7 @@ BACKFILL_LEDGERS = {
     "ceo": "ceo_ledger.json",
     "degen_mirror": "degen_mirror_ledger.json",
     "momentum": "momentum_ledger.json",
+    "watcher": "watcher_ledger.json",
 }
 
 # Used only when NO killswitch state file exists at all.

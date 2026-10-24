@@ -96,6 +96,8 @@ ROSTER = [
     _script("hl-listing-watch"), _script("mirror-exits"),
     _script("ceo-trader"), _script("grad-trader"),
     _script("grad-raw-trader"), _script("momentum-trader"),
+    _script("grad-select-trader"),
+    _script("watcher-trader"),
     _script("realtime-sync"),
     _script("position-tracker"), _script("challenge-trader"),
 ]

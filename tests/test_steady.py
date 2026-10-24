@@ -170,6 +170,63 @@ evs = L13.on_price("s13", T0+60, 1.6)  # +60% > 1.5x TP1
 check("TP1 fires", any("TP1" in e for e in evs))
 check("TP1 partial (still open)", p13.exit_ts is None and p13.tp1_done)
 
+# --- Accounting fix regression (2026-10-24): partial exits must bank PnL
+# only on the fraction ACTUALLY closed. The old _close_frac computed the
+# final leg on 100% of the ORIGINAL size after TP1 had already banked
+# 50% — a TP1+trail position banked 1.5x its size. Hand-computed:
+# entry 1.00, size $1. TP1 poll 1.55 -> leg (0.55)(1.0)(0.5) - 0.04*0.5
+# = 0.255. Trail poll 1.16 (25.2% off the 1.55 peak) -> final leg on the
+# REMAINING 0.5: (0.16)(1.0)(0.5) - 0.04*0.5 = 0.06. Total = 0.315.
+# (The buggy code produced 0.375: final leg on the full original size.)
+L15 = SteadyLedger()
+p15 = L15.enter("a15", "A15", T0, 1.00, portfolio_usd=100)
+L15.on_price("a15", T0+3600, 1.55)  # TP1
+check("acct: TP1 leg pnl", abs(p15.pnl - 0.255) < 1e-9)
+check("acct: remaining after TP1", p15.remaining == 0.5)
+evs = L15.on_price("a15", T0+7200, 1.16)  # trail off 1.55 peak
+check("acct: trail fires", any("TRAIL" in e for e in evs))
+check("acct: TP1+trail total pnl == 0.315 (not buggy 0.375)",
+      abs(p15.pnl - 0.315) < 1e-9)
+check("acct: fraction banked never exceeds size (remaining == 0)",
+      p15.remaining == 0.0 and p15.exit_ts is not None)
+
+# TP1 + TP2 + final: TP2 banks 25% of ORIGINAL (CFG tp2_frac), the final
+# leg banks only the last 25%. Hand-computed: TP1 leg 0.255 (as above);
+# TP2 poll 2.05 -> (1.05)(1.0)(0.25) - 0.04*0.25 = 0.2525; time-exit poll
+# 2.05 at +7h -> (1.05)(1.0)(0.25) - 0.04*0.25 = 0.2525. Total = 0.76.
+L16 = SteadyLedger()
+p16 = L16.enter("a16", "A16", T0, 1.00, portfolio_usd=100)
+L16.on_price("a16", T0+3600, 1.55)  # TP1
+L16.on_price("a16", T0+5400, 2.05)  # TP2
+check("acct: remaining after TP2", p16.remaining == 0.25)
+check("acct: pnl after TP1+TP2", abs(p16.pnl - 0.5075) < 1e-9)
+evs = L16.on_price("a16", T0+7*3600, 2.05)  # time exit (max_hold 6h)
+check("acct: time exit fires", any("TIME EXIT" in e for e in evs))
+check("acct: TP1+TP2+final total pnl == 0.76", abs(p16.pnl - 0.76) < 1e-9)
+check("acct: fully closed, remaining 0",
+      p16.remaining == 0.0 and p16.exit_ts is not None)
+
+# --- Persistence: `remaining` round-trips; legacy saves derive it ---
+L17 = SteadyLedger()
+p17 = L17.enter("a17", "A17", T0, 1.00, portfolio_usd=100)
+L17.on_price("a17", T0+3600, 1.55)  # TP1 -> remaining 0.5
+d17 = L17.to_dict()
+check("persist: remaining in dict", d17["positions"][0].get("remaining") == 0.5)
+L18 = SteadyLedger.from_dict(d17)
+check("persist: remaining round-trip", L18.positions[0].remaining == 0.5)
+# Legacy save (no "remaining" key): derive from banked fractions
+d17b = L17.to_dict()
+del d17b["positions"][0]["remaining"]
+L19 = SteadyLedger.from_dict(d17b)
+check("persist: legacy derives remaining from tp1 flag",
+      L19.positions[0].remaining == 0.5)
+d17c = L17.to_dict()
+del d17c["positions"][0]["remaining"]
+d17c["positions"][0]["tp2_done"] = True
+L20 = SteadyLedger.from_dict(d17c)
+check("persist: legacy derives remaining from tp1+tp2 flags",
+      L20.positions[0].remaining == 0.25)
+
 killswitch.gate = _orig
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

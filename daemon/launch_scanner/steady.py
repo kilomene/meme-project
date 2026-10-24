@@ -126,6 +126,10 @@ class SteadyPosition:
     exit_ts: Optional[float] = None
     exit_reason: str = ""
     pnl: float = 0.0
+    # Fraction of the ORIGINAL size still open (1.0 at entry). Partial
+    # exits decrement it; PnL is only ever banked on the fraction
+    # actually closed (2026-10-24 accounting fix — see _close_frac).
+    remaining: float = 1.0
     # Drawdown zone at entry (60-75 or 75-85) for sub-zone validation
     dd_zone: str = "unknown"
 
@@ -138,6 +142,10 @@ class SteadyLedger:
     positions: List[SteadyPosition] = field(default_factory=list)
     closed: List[SteadyPosition] = field(default_factory=list)
     daily_pnl: Dict[str, float] = field(default_factory=dict)
+    # Audit trail for book corrections (e.g. the 2026-10-24 accounting
+    # restatement). Preserved across saves so the record can't be lost
+    # by the next scan's ledger write.
+    corrections: List[Dict] = field(default_factory=list)
 
     def _today(self, ts: float) -> str:
         import datetime
@@ -199,11 +207,24 @@ class SteadyLedger:
             price = fills_mod.honest_exit(price, pos.size_usd, None)
         except Exception:
             pass  # fail-open: fall back to quoted price
-        gross = (price / pos.entry_price - 1.0) * pos.size_usd * frac
-        # Cost: 4% round-trip (from research), allocated by fraction
-        cost = pos.size_usd * 0.04 * frac
-        pos.pnl += gross - cost
+        # Fraction ACTUALLY closed (2026-10-24 accounting fix): partial
+        # calls bank min(frac, remaining); a final close (frac >= 0.999)
+        # closes only what is still open. The old code computed the final
+        # leg on 100% of the ORIGINAL size even after TP1/TP2 had already
+        # banked fractions of it — a TP1+trail position banked 1.5x its
+        # size, inflating every partial-exit winner in the ledger.
         if frac >= 0.999:
+            close_frac = pos.remaining
+        else:
+            close_frac = min(frac, pos.remaining)
+        if close_frac <= 0:
+            return
+        gross = (price / pos.entry_price - 1.0) * pos.size_usd * close_frac
+        # Cost: 4% round-trip (from research), allocated by fraction
+        cost = pos.size_usd * 0.04 * close_frac
+        pos.pnl += gross - cost
+        pos.remaining = max(0.0, pos.remaining - close_frac)
+        if pos.remaining <= 1e-9:
             pos.exit_ts = ts
             pos.exit_reason = reason
             self.closed.append(pos)
@@ -246,9 +267,11 @@ class SteadyLedger:
                 pos.tp1_done = True
                 events.append(f"{pos.symbol} TP1 1.5x (half)")
                 continue
-            # TP2: 25% of original at 2x
+            # TP2: 25% of original at 2x (= half of what remains after
+            # TP1). Was hard-coded 0.5, which banked half the ORIGINAL
+            # size a second time (2026-10-24 accounting fix).
             if pos.tp1_done and not pos.tp2_done and price >= pos.entry_price * CFG["tp2_mult"]:
-                self._close_frac(pos, ts, price, "tp2", 0.5)  # half of remaining
+                self._close_frac(pos, ts, price, "tp2", CFG["tp2_frac"])
                 pos.tp2_done = True
                 events.append(f"{pos.symbol} TP2 2x (quarter)")
                 continue
@@ -294,10 +317,11 @@ class SteadyLedger:
             return {k: getattr(p, k) for k in (
                 "mint", "symbol", "entry_ts", "entry_price", "size_usd",
                 "tp1_done", "tp2_done", "peak_price", "exit_ts",
-                "exit_reason", "pnl", "dd_zone")}
+                "exit_reason", "pnl", "remaining", "dd_zone")}
         return {"positions": [_p(p) for p in self.positions],
                 "closed": [_p(p) for p in self.closed],
-                "daily_pnl": self.daily_pnl}
+                "daily_pnl": self.daily_pnl,
+                "corrections": self.corrections}
 
     @classmethod
     def from_dict(cls, d: Dict) -> "SteadyLedger":
@@ -321,10 +345,21 @@ class SteadyLedger:
                               "exit_ts", "exit_reason", "pnl"):
                         if k in pd and pd[k] is not None:
                             setattr(p, k, pd[k])
+                    # Remaining fraction: take the saved value when the
+                    # save has one; old saves predate the field, so derive
+                    # it from the banked fractions (TP1 50%, TP2 25% of
+                    # original).
+                    if pd.get("remaining") is not None:
+                        p.remaining = float(pd["remaining"])
+                    else:
+                        p.remaining = max(0.0, 1.0
+                                          - (CFG["tp1_frac"] if p.tp1_done else 0.0)
+                                          - (CFG["tp2_frac"] if p.tp2_done else 0.0))
                     getattr(led, key).append(p)
                 except Exception:
                     continue
         led.daily_pnl = d.get("daily_pnl") or {}
+        led.corrections = d.get("corrections") or []
         return led
 
     def bucket_stats(self) -> Dict:

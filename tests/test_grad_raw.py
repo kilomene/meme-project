@@ -60,7 +60,9 @@ check("gated lane untouched: grad module still lane 'grad'",
       GATED.LANE == "grad"
       and GATED.LEDGER_PATH.endswith("grad_ledger.json")
       and GATED.MAX_GRAD_AGE_S == 600.0
-      and GATED.DAILY_ENTRY_CAP == 20)
+      # gated daily cap REMOVED 2026-10-24 (user order, ODIE miss);
+      # the raw engine's 100000 override must not leak either way.
+      and GATED.DAILY_ENTRY_CAP is None)
 
 _tmp = tempfile.mkdtemp(prefix="gradraw-ledger-")
 eng.LEDGER_PATH = os.path.join(_tmp, "grad_raw_ledger.json")
@@ -177,6 +179,33 @@ check("ladder: hard stop closed both positions",
               for c in d["closes"]))
 check("closes recorded under lane grad_raw",
       all(c["lane"] == "grad_raw" for c in d["closes"]))
+
+# ---------------- pool-address merge (phantom guard, 2026-10-23) ----------------
+# A stream row that arrives without market_id must not be lost AND
+# must not enter pool-less: it waits on the watchlist until the GT
+# backfill row supplies the pool address.
+MINT3 = "RawMint33333333333333333333333333333333pump"
+mig_nopool = {"mint": MINT3, "symbol": "RAW3",
+              "source": "pumpportal-migration", "created_ts": NOW,
+              "extra": {"migration_pool": "pumpswap"}}
+res4 = GR.scan_once(eng, feed=FakeFeed([mig_nopool]), now=NOW)
+d = eng._read()
+check("phantom guard: stream row without pool address waits, never opens",
+      res4["opened"] == 0 and MINT3 in d["watchlist"]
+      and MINT3 not in d["positions"])
+gt_row3 = {"mint": MINT3, "symbol": "RAW3", "created_ts": NOW - 300,
+           "dex": "pumpswap", "pool_address": "PoolC",
+           "reserve_usd": 9000.0, "fdv_usd": 80000.0}
+res5 = GR.scan_once(eng, gt_rows=[gt_row3], now=NOW)
+d = eng._read()
+check("phantom guard: backfill pool address reached the position",
+      d["positions"].get(MINT3, {}).get("entry_features", {})
+      .get("pool") == "PoolC")
+check("phantom guard: merged row opens once the pool is known",
+      res5["opened"] == 1 and MINT3 in d["positions"])
+check("phantom guard: first-detection stamp kept (stream source)",
+      d["positions"][MINT3]["entry_features"].get("detection")
+      == "pumpportal-migration")
 
 print()
 if fails:
