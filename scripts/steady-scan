@@ -24,7 +24,18 @@ def _save_ledger(ledger):
         tmp = STEADY_LEDGER_PATH + ".tmp"
         with open(tmp, "w") as f:
             json.dump(ledger.to_dict(), f)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, STEADY_LEDGER_PATH)
+        try:
+            dfd = os.open(os.path.dirname(STEADY_LEDGER_PATH) or ".",
+                          os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
     except Exception:
         pass
 

@@ -59,6 +59,13 @@ check("fire-first installed on the raw engine only",
 _tmp = tempfile.mkdtemp(prefix="gradraw-ff-ledger-")
 eng.LEDGER_PATH = os.path.join(_tmp, "grad_raw_ledger.json")
 eng.ensure_ledger()
+# Fund the fixture for every planned entry at the lane's notional
+# (7 entries), whatever the current stake is — the test asserts
+# entry mechanics, not the $1-era bankroll size.
+with eng._ledger_lock():
+    _d = eng._read()
+    _d["bankroll"] = 10 * GR.NOTIONAL_USD
+    eng._write(_d)
 
 # Classic-path stubs at the ORIGINAL layer: the fire-first wrappers
 # delegate here whenever no entry context is active. A mutable
@@ -160,19 +167,22 @@ check("instant: entry_price_source=migration_payload journaled",
       and ef.get("payload_pool") == PAYLOAD_INFO["pool"])
 check("instant: quoted price IS the payload price",
       pos["quoted_price"] == 8.0e-5)
-gas = eng._costs.tx_cost_usd("solana", 1.0, venue=eng.VENUE)
-exp_filled = eng._fills.honest_entry(8.0e-5, 1.0 - gas,
+gas = eng._costs.tx_cost_usd("solana", GR.NOTIONAL_USD,
+                             venue=eng.VENUE)
+exp_filled = eng._fills.honest_entry(8.0e-5,
+                                     GR.NOTIONAL_USD - gas,
                                      PAYLOAD_INFO["liquidity_usd"])
 check("instant: same honest adverse fill + venue fee as classic",
       abs(pos["entry_price"] - exp_filled) < 1e-12
-      and abs(pos["tokens"] - (1.0 - gas) / exp_filled) < 1e-3)
+      and abs(pos["tokens"]
+              - (GR.NOTIONAL_USD - gas) / exp_filled) < 1e-3)
 check("instant: pool address filled from the migration tx",
       pos["pair"] == PAYLOAD_INFO["pool"]
       and ef.get("pool") == PAYLOAD_INFO["pool"])
 check("instant: entered at the migration instant (no quote chain)",
       pos["entry_ts"] - pos["born_ts"] < 2.0)
-check("instant: $1 debited, verification pending",
-      abs(d["bankroll"] - 99.0) < 1e-6
+check("instant: notional debited, verification pending",
+      abs(d["bankroll"] - 9 * GR.NOTIONAL_USD) < 1e-6
       and MINT in getattr(eng, "_ff_pending", {}))
 
 # ---------------- post-entry verification ----------------

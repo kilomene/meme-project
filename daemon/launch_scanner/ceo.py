@@ -348,13 +348,29 @@ def _read():
 
 
 def _write(d):
-    """Bare ledger write (atomic tmp+rename). Hold _ledger_lock."""
+    """Bare ledger write (atomic tmp+rename, fsync'd). Hold _ledger_lock.
+
+    Flush+fsync the tmp file before the rename and fsync the
+    directory after it (best-effort): this VM hard-resets, and an
+    un-fsync'd rename can come back hollow/stale (2026-10-24
+    grad_select ledger loss)."""
     try:
         tmp = LEDGER_PATH + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f)
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(tmp, 0o600)
         os.replace(tmp, LEDGER_PATH)
+        try:
+            dfd = os.open(os.path.dirname(LEDGER_PATH) or ".",
+                          os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
         return True
     except Exception:
         return False

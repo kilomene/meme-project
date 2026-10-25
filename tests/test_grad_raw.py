@@ -130,8 +130,10 @@ res = GR.scan_once(eng, feed=FakeFeed([mig]), now=NOW)
 check("scan: stream candidate opened with NO safety gate",
       res["opened"] == 1 and res["stream"] == 1)
 st = eng.account_state()
-check("ledger: 1 open, bankroll $99 after the $1 shot",
-      st["n_open"] == 1 and abs(st["bankroll"] - 99.0) < 1e-6)
+check("ledger: 1 open, bankroll $%.2f after the $%.2f shot"
+      % (100.0 - GR.NOTIONAL_USD, GR.NOTIONAL_USD),
+      st["n_open"] == 1
+      and abs(st["bankroll"] - (100.0 - GR.NOTIONAL_USD)) < 1e-6)
 d = eng._read()
 pos = d["positions"][MINT1]
 check("entry stamped: detection=pumpportal-migration, gate=none",

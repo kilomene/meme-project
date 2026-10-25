@@ -48,6 +48,23 @@ check("learner: record_has_components false when absent",
       not L["record_has_components"]({"symbol": "X"}))
 check("learner: record_has_components false on None",
       not L["record_has_components"]({"components": None}))
+# 2026-10-25 fix: tracker-style components (non-empty, but only tape
+# fields, no score keys) must NOT count as features — the old
+# non-empty check counted these as featured winners, so with zero
+# genuine winners the stats read winners 0.0 on every signal and
+# ratcheted weights to the floor on missing-data noise.
+check("learner: record_has_components false on tracker-only dict",
+      not L["record_has_components"](
+          {"components": {"buys_m5": 458, "sells_m5": 149,
+                          "chg_m5": 93.17, "vol_h24": 359303.29,
+                          "safety_score": 1.0}}))
+check("learner: record_has_components true on partial score dict",
+      L["record_has_components"]({"components": {"buy_pressure": 7.5}}))
+check("learner: tracker-only winners give w_n=0 per signal",
+      L["compute_signal_stats"](
+          [{"components": {"buys_m5": 10}}],
+          [{"components": {"freshness": 4.0}}],
+          COMPS)["freshness"]["w_n"] == 0)
 
 winners = [
     {"components": {"freshness": 10.0, "buy_pressure": 20.0}},

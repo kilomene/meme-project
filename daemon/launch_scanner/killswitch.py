@@ -68,6 +68,14 @@ CFG = {
     # permanently; watcher_lane.py enforces the exact boundary
     # in-ledger via halt_lane() at close #100.
     "watcher":      {"window": 100, "min_trades": 100, "halt": True},
+    # Watcher v2 paper lane (2026-10-24, user-approved): same
+    # smart-watcher convergence-fire arm as watcher, but the first
+    # ladder rung banks half at 1.5x instead of 2x (v1 diagnosis:
+    # 56 of 77 closes peaked 1-2x, then hit the -50% stop). Same
+    # pre-registered verdict shape: 100 closes, expectancy <= 0
+    # halts permanently; watcher_v2_lane.py enforces the boundary
+    # in-ledger via halt_lane() at close #100.
+    "watcher_v2":   {"window": 100, "min_trades": 100, "halt": True},
     # Graduation SELECT lane (2026-10-24, user-ordered): grad_raw's
     # spray + the only externally-evidenced filters (serial
     # deployers, fast-curve/few-trades, canonical-only, copycat

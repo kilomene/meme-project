@@ -119,7 +119,7 @@ LANE = "grad_select"
 CHAIN = "solana"
 
 BANKROLL_START = 100.00
-NOTIONAL_USD = 1.00
+NOTIONAL_USD = 25.00    # CEO-ordered 2026-10-24: $1 -> $25/shot (paper only)
 MAX_OPEN = 20             # task terms (grad_raw runs 150; select is 20)
 DAILY_ENTRY_CAP = None    # NO daily cap by design; bankroll is the limit
 MAX_GRAD_AGE_S = 1800.0   # 30-min window, same as grad_raw
@@ -200,6 +200,7 @@ def make_engine():
     spec.loader.exec_module(eng)
     eng.LEDGER_PATH = LEDGER_PATH
     eng.LANE = LANE
+    eng.NOTIONAL_USD = NOTIONAL_USD
     eng.MAX_OPEN = MAX_OPEN
     eng.DAILY_ENTRY_CAP = DAILY_ENTRY_CAP
     eng.MAX_GRAD_AGE_S = MAX_GRAD_AGE_S

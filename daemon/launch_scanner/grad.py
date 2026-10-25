@@ -281,38 +281,79 @@ def _blank():
 
 
 def _read():
-    """Bare ledger read. Hold _ledger_lock if you will modify+write."""
+    """Bare ledger read. Hold _ledger_lock if you will modify+write.
+
+    Missing file -> blank ledger (first run). An EXISTING but
+    unparseable file is never silently blanked (2026-10-24: a hard
+    VM reset left grad_select's ledger unreadable and the next boot
+    re-seeded $100, silently dropping 17 closes + 2 open positions):
+    the file is preserved as .corrupt-<ts> and an error is logged
+    before returning blank, so the loss is loud and recoverable."""
     try:
         with open(LEDGER_PATH) as f:
             d = json.load(f)
-        if isinstance(d, dict):
-            b = _blank()
-            for k, v in b.items():
-                d.setdefault(k, v)
-            if not isinstance(d.get("positions"), dict):
-                d["positions"] = {}
-            if not isinstance(d.get("closes"), list):
-                d["closes"] = []
-            if not isinstance(d.get("dead_mints"), dict):
-                d["dead_mints"] = {}
-            if not isinstance(d.get("watchlist"), dict):
-                d["watchlist"] = {}
-            if not isinstance(d.get("entries_day"), dict):
-                d["entries_day"] = {"date": "", "count": 0}
-            return d
+    except FileNotFoundError:
+        return _blank()
     except Exception:
-        pass
+        aside = None
+        try:
+            stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+            aside = LEDGER_PATH + ".corrupt-" + stamp
+            try:
+                os.replace(LEDGER_PATH, aside)
+            except OSError:
+                import shutil
+                shutil.copyfile(LEDGER_PATH, aside)
+        except Exception:
+            aside = None
+        logger.error(
+            "LEDGER CORRUPT: %s failed to parse; preserved as %s; "
+            "starting blank — recover from the verdict chain / "
+            "backups, do not trust the blank ledger",
+            LEDGER_PATH, aside)
+        return _blank()
+    if isinstance(d, dict):
+        b = _blank()
+        for k, v in b.items():
+            d.setdefault(k, v)
+        if not isinstance(d.get("positions"), dict):
+            d["positions"] = {}
+        if not isinstance(d.get("closes"), list):
+            d["closes"] = []
+        if not isinstance(d.get("dead_mints"), dict):
+            d["dead_mints"] = {}
+        if not isinstance(d.get("watchlist"), dict):
+            d["watchlist"] = {}
+        if not isinstance(d.get("entries_day"), dict):
+            d["entries_day"] = {"date": "", "count": 0}
+        return d
     return _blank()
 
 
 def _write(d):
-    """Bare ledger write (atomic tmp+rename). Hold _ledger_lock."""
+    """Bare ledger write (atomic tmp+rename, fsync'd). Hold _ledger_lock.
+
+    The fsyncs matter: this VM hard-resets, and an un-fsync'd rename
+    can come back hollow/stale after a reset (2026-10-24 ledger
+    loss). Flush+fsync the tmp file before the rename, fsync the
+    directory after it (best-effort)."""
     try:
         tmp = LEDGER_PATH + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f)
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(tmp, 0o600)
         os.replace(tmp, LEDGER_PATH)
+        try:
+            dfd = os.open(os.path.dirname(LEDGER_PATH) or ".",
+                          os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
         return True
     except Exception:
         return False

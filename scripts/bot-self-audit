@@ -257,8 +257,31 @@ def _check_ledger_sanity():
                 pnl = float(c.get("pnl_usd") or 0)
             except (TypeError, ValueError):
                 continue
-            if abs(mult) > SANITY_MAX_MULT or \
-                    abs(pnl) > SANITY_MAX_ABS_PNL:
+            # Stake-aware (2026-10-25): lanes now stake $25, so the
+            # old $1-era absolute pnl cap false-flagged every big
+            # legit close (grad_select +$195.19 at 8.8x is exactly
+            # $25 x 8.8 - $25). Flag only (a) phantom-scale
+            # multiples, (b) an absurd implied notional, or (c)
+            # pnl inconsistent with the close's own realized/mult
+            # math. The mult cap still catches phantom prints.
+            _flag = abs(mult) > SANITY_MAX_MULT
+            try:
+                _realized = float(c.get("realized_usd") or 0)
+            except (TypeError, ValueError):
+                _realized = 0.0
+            if not _flag and mult > 0 and _realized:
+                _impl = _realized / mult
+                if _impl > 100.0:
+                    _flag = True
+                # Pnl-consistency only where realized_mult has
+                # enough precision to reconstruct from: below 0.1x
+                # the 4-decimal rounding of realized_mult swamps
+                # the math (a true 0.00017x rounds to 0.0002x and
+                # fakes a $3+ gap on a legit $25 rug death).
+                elif mult >= 0.1 and \
+                        abs(pnl - _realized * (mult - 1.0) / mult) > 1.0:
+                    _flag = True
+            if _flag:
                 cid = "%s|%s|%s" % (
                     name, str(c.get("mint") or ""),
                     str(c.get("close_ts") or ""))
@@ -309,9 +332,40 @@ def _check_ledger_sanity():
                 total_pnl += float(_v or 0)
             except (TypeError, ValueError):
                 continue
+        _closes_list = d.get("closes") or d.get("closed") or []
         new_stamp[name] = {"equity": round(equity, 4),
-                           "total_pnl": round(total_pnl, 4)}
+                           "total_pnl": round(total_pnl, 4),
+                           "closes_count": len(_closes_list),
+                           "created_ts": d.get("created_ts")}
         prev = stamp.get(name)
+        if isinstance(prev, dict):
+            # Ledger-reset signature (2026-10-24): a ledger whose
+            # created_ts moved FORWARD or whose closes_count SHRANK
+            # vs the previous stamp was silently re-seeded blank
+            # (the grad_select loss: file unreadable after a VM
+            # reset, next boot re-created it at $100). A legitimate
+            # recovery restores the ORIGINAL created_ts (backward)
+            # and a HIGHER closes_count, so it never trips this.
+            # Stamps lacking the fields (pre-2026-10-24) record
+            # silently this run and compare from the next.
+            _p_ct, _c_ct = prev.get("created_ts"), d.get("created_ts")
+            _p_cc, _c_cc = prev.get("closes_count"), len(_closes_list)
+            _reset_why = None
+            if isinstance(_p_ct, (int, float)) and \
+                    isinstance(_c_ct, (int, float)) and \
+                    _c_ct > _p_ct:
+                _reset_why = ("created_ts advanced %s -> %s"
+                              % (_p_ct, _c_ct))
+            elif isinstance(_p_cc, int) and _c_cc < _p_cc:
+                _reset_why = ("closes_count shrank %d -> %d"
+                              % (_p_cc, _c_cc))
+            if _reset_why and len(problems) < SANITY_MAX_PROBLEMS:
+                problems.append(
+                    "ledger anomaly: %s RESET SIGNATURE — %s since "
+                    "last audit; the ledger was likely re-seeded "
+                    "blank (human review — recover from verdict "
+                    "chain / backups; never auto-edited)"
+                    % (name, _reset_why))
         # Legacy stamps stored raw cash floats — skip the jump check
         # once and re-stamp in the new format.
         if isinstance(prev, dict):
