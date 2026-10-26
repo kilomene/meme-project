@@ -69,5 +69,22 @@ st = ks.status()
 check("status all lanes",
       set(st.keys()) == set(ks.CFG.keys()))
 
+# 9. Corrupt state fails closed (2026-10-25: a torn state.json was
+# silently re-seeded blank, evaporating every halt). The corrupt
+# file must be left untouched, is_halted must read True on EVERY
+# call (not just the first), check_lane must refuse to decide,
+# and no blank state may ever be persisted over it.
+_state_path = ks.STATE_FILE
+with open(_state_path, "w") as _f:
+    _f.write("{not json,,,")
+check("corrupt state -> is_halted True (fail-closed)",
+      ks.is_halted("main") is True)
+check("corrupt state -> is_halted STAYS True on repeat call",
+      ks.is_halted("main") is True)
+check("corrupt state -> check_lane state_error",
+      ks.check_lane("main")["action"] == "state_error")
+check("corrupt file left untouched, never overwritten",
+      open(_state_path).read() == "{not json,,,")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

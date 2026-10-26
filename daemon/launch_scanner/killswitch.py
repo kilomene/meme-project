@@ -9,6 +9,7 @@ Lanes: main, degen, challenge, nadir
 """
 import json
 import os
+import sys
 import time
 from typing import Dict, List, Optional
 
@@ -86,16 +87,57 @@ CFG = {
     "grad_select":  {"window": 100, "min_trades": 100, "halt": True},
 }
 
+class _StateError(RuntimeError):
+    """Killswitch state unreadable. Callers must fail closed, never
+    silently treat unknown safety state as unhalted (2026-10-25: a
+    torn state.json after a VM reset was silently re-seeded blank,
+    evaporating every halt incl. the standing CEO halt and the
+    degen_v2 structural kill)."""
+
+
+_WARNED_CORRUPT = False
+
+
 def _load() -> Dict:
+    global _WARNED_CORRUPT
     try:
         return json.load(open(STATE_FILE))
-    except Exception:
+    except FileNotFoundError:
+        # Genuine first boot: nothing to lose.
         return {"lanes": {}, "events": []}
+    except Exception as e:
+        # Corrupt/torn file: NEVER invent a blank state over real
+        # halt history, and never overwrite the evidence. Leave
+        # the file in place, scream once per process, and refuse
+        # every load until a human restores it from backup — so
+        # is_halted stays True (fail-closed) on every call, not
+        # just the first. A rename-on-first-load design would let
+        # the very next call see "no file" and silently resume
+        # trading on a blank state.
+        if not _WARNED_CORRUPT:
+            _WARNED_CORRUPT = True
+            print("KILLSWITCH STATE CORRUPT — %s left in place, "
+                  "refusing to load until a human restores it "
+                  "from backup: %s" % (STATE_FILE, e),
+                  file=sys.stderr, flush=True)
+        raise _StateError("killswitch state unreadable: %s" % (e,))
+
 
 def _save(s: Dict):
     tmp = STATE_FILE + ".tmp"
-    json.dump(s, open(tmp, "w"), indent=1)
+    with open(tmp, "w") as f:
+        json.dump(s, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, STATE_FILE)
+    try:
+        dfd = os.open(STATE_DIR, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except Exception:
+        pass
 
 def _lane_state(s: Dict, lane: str) -> Dict:
     return s["lanes"].setdefault(lane, {
@@ -108,7 +150,14 @@ def _lane_state(s: Dict, lane: str) -> Dict:
 
 def record_trade(lane: str, pnl: float, ts: float = None):
     """Record a closed trade's P&L for a lane."""
-    s = _load()
+    try:
+        s = _load()
+    except _StateError as e:
+        # Never lose the ledger close over killswitch state trouble;
+        # the ks record can be re-synced later. Loud, not silent.
+        print("KILLSWITCH record_trade skipped: %s" % (e,),
+              file=sys.stderr, flush=True)
+        return
     ls = _lane_state(s, lane)
     ls["trades"].append({"ts": ts or time.time(), "pnl": pnl})
     # Keep only the window
@@ -139,14 +188,23 @@ def rolling_expectancy(lane: str) -> Dict:
     }
 
 def is_halted(lane: str) -> bool:
-    """Check if a lane is halted. The single choke point."""
-    s = _load()
+    """Check if a lane is halted. The single choke point.
+    Fail-closed: unreadable state counts as halted."""
+    try:
+        s = _load()
+    except _StateError:
+        return True
     return _lane_state(s, lane).get("halted", False)
 
 def check_lane(lane: str) -> Dict:
     """Evaluate a lane. Halt it if rolling expectancy is negative
     with enough data. Returns decision dict."""
-    s = _load()
+    try:
+        s = _load()
+    except _StateError:
+        # Refuse to decide or persist anything on unreadable state.
+        return {"lane": lane, "action": "state_error",
+                "n": 0, "expectancy": 0.0, "status": "state_error"}
     ls = _lane_state(s, lane)
     ls["checks"] += 1
     m = rolling_expectancy(lane)

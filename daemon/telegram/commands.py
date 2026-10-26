@@ -130,6 +130,7 @@ HELP_TEXT = (
     "/smartlist — tracked wallets & hit rates\n"
     "/smartgrade — smart-wallet PnL grades (trailing 30d)\n"
     "/vet <mint> — tip-line: cross-check a rumor against the chain\n"
+    "/check <CA> — is this coin in our paper book (all lanes)\n"
     "/deployers — top deployers by 2x hit rate\n"
     "/skipped — runners the gates blocked + why\n"
     "/shadow — how the blocked coins would have performed\n"
@@ -930,6 +931,21 @@ def _cmd_smartgrade(ctx, chat_id, user_id, update_id, args):
     """
     from daemon.telegram import commands_smart
     ctx.send(chat_id, commands_smart.cmd_smartgrade(ctx, args), None)
+
+
+def _cmd_check(ctx, chat_id, user_id, update_id, args):
+    """``/check <CA>`` — lane-visibility lookup.
+
+    Read-only: reports whether any paper lane entered the given
+    mint, and what happened (open, or closed with P/L). Defined in
+    daemon/telegram/commands_check.py; registered here with a thin
+    wrapper. Lazily imported like the other adapters so a bug here
+    can never break daemon startup — it would only fail this one
+    command, and the dispatcher catches handler errors.
+    """
+    from daemon.telegram import commands_check
+    commands_check.cmd_check_handler(
+        ctx, chat_id, user_id, update_id, args)
 
 
 def _cmd_vet(ctx, chat_id, user_id, update_id, args):
@@ -1791,6 +1807,7 @@ _COMMANDS: Dict[str, Callable] = {
     "smartlist": _cmd_smartlist,
     "smartgrade": _cmd_smartgrade,
     "vet": _cmd_vet,
+    "check": _cmd_check,
     "deployers": _cmd_deployers,
     "skipped": _cmd_skipped,
     "shadow": _cmd_shadow,
