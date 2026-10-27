@@ -96,8 +96,17 @@ except Exception:  # pragma: no cover
 
 try:
     import deployers as _deployers
-except Exception:  # pragma: no cover
-    _deployers = None
+except Exception:
+    # Flat import fails in the trader: deployers.py uses a relative
+    # import (from . import helius_ratelimit) that only resolves
+    # under the daemon.launch_scanner package. Without this fallback
+    # _deployers is None and the curve-oldest-tx creator fallback
+    # silently never runs, so every missing-birth candidate lands in
+    # unknown_serial. Package import proven to resolve in-trader.
+    try:
+        from daemon.launch_scanner import deployers as _deployers
+    except Exception:  # pragma: no cover
+        _deployers = None
 
 try:
     import saturation as _saturation
@@ -480,7 +489,10 @@ def _creator_from_oldest_tx(oldest_sig):
             return None
         tx = _reserves.rpc("getTransaction", [oldest_sig, {
             "encoding": "jsonParsed",
-            "maxSupportedTransactionVersion": 0}])
+            # v1 cap, not 0: modern pump.fun create txs are version
+            # 1, and a 0 cap makes the node refuse them (-32015),
+            # so the fallback silently yields no creator.
+            "maxSupportedTransactionVersion": 1}])
         if not tx:
             return None
         return _deployers._first_signer(tx)

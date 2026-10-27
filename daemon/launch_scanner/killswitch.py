@@ -85,6 +85,11 @@ CFG = {
     # halts permanently; grad.py's engine enforces the boundary
     # in-ledger via halt_lane() at close #100.
     "grad_select":  {"window": 100, "min_trades": 100, "halt": True},
+    # Moon-bag lane (2026-10-26, user-ordered): grad_raw's spray
+    # with ONLY the final-leg exit changed (50% trailing stop, no
+    # 24h time stop), $1 stakes. Same pre-registered verdict shape:
+    # 100 closes, expectancy <= 0 halts permanently.
+    "moon":         {"window": 100, "min_trades": 100, "halt": True},
 }
 
 class _StateError(RuntimeError):

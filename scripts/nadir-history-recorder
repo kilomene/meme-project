@@ -29,11 +29,11 @@ except Exception:
 # Fallback: hardcode the 13 if file missing
 if not WATCHLIST:
     WATCHLIST = {
-        "9tPeuW6hAw6YuKGypfuMwBrSrN2ktpdhqXQqxR9z5PCq": "BONK",
+        "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": "BONK",
         "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr": "POPCAT",
         "MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5": "MEW",
         "ukHH6c7mMyiWCf1b9pnW5Hw8276zXH4sRoTE1KcDpump": "BOME",
-        "B74iBCXmXXARTkfjeZ8SPQhJSawEB6EFfKzy6XfkfxXQ": "JUP",
+        "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN": "JUP",
         "FJkTpy5rTZYCAUn3FXDzz9hgJYHYwBsxGm5ee75rAZNC": "RAY",
         "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo": "ORCA",
         "StepAscQoEioFxxWGnh2sLBDFp9d8rvKz2Yp39iDpyT": "STEP",

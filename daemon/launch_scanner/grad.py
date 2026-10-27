@@ -1150,7 +1150,17 @@ def _finalize(d, mint, pos, closed_reason):
     trade, evaluate the pre-registered verdict. Must be called with
     _ledger_lock held; writes via _write."""
     realized = round(float(pos["realized_usd"]), 6)
-    pnl = round(realized - NOTIONAL_USD, 4)
+    # CLOSE DENOMINATION (2026-10-27 fix): a close is denominated
+    # at the stake the position actually opened with, never at the
+    # lane's CURRENT notional. When a lane's stake changes while
+    # positions are still open, the old code recorded those closes
+    # against the new notional (a $1 entry closed after a switch to
+    # $25 booked a $24 phantom loss on a position that only ever
+    # risked $1). The position's stored entry notional is
+    # authoritative; fall back to the current notional only for
+    # legacy positions that predate the field.
+    entry_notional = float(pos.get("notional_usd") or NOTIONAL_USD)
+    pnl = round(realized - entry_notional, 4)
     d["bankroll"] = round(float(d["bankroll"]) + realized, 6)
     if d["bankroll"] < NOTIONAL_USD:
         d["state"] = "bankroll_exhausted"
@@ -1164,7 +1174,8 @@ def _finalize(d, mint, pos, closed_reason):
         "decided_ts": pos.get("decided_ts"),
         "entry_price": pos["entry_price"],
         "realized_usd": realized,
-        "realized_mult": round(realized / NOTIONAL_USD, 4),
+        "realized_mult": round(realized / entry_notional, 4),
+        "entry_notional_usd": entry_notional,
         "pnl_usd": pnl,
         "closed_reason": closed_reason,
         "legs": {k: {"done": v["done"],

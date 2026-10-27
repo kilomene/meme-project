@@ -29,10 +29,10 @@ for want in ("launch_scanner", "smart-watcher", "degen-feed",
              "ceo-trader", "mirror-exits", "realtime-sync",
              "locked-liq-scan", "challenge-trader", "momentum-trader",
              "watcher-trader", "grad-select-trader",
-             "watcher-v2-trader",
+             "watcher-v2-trader", "moon-trader",
              "degen-peak-tracker"):
     check("sup: roster has %s" % want, want in names)
-check("sup: roster size 24", len(S.ROSTER) == 24)
+check("sup: roster size 25", len(S.ROSTER) == 25)
 
 # backoff ladder: 1,2,5,15,60,60...
 p = S.RestartPolicy()
