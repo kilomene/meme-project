@@ -421,6 +421,22 @@ def _trader_launches_24h(trader, now):
 
 # ---- bonding-curve stats (filter 2 + creator fallback) -----------------
 
+def _rpc_err_text(res):
+    """Short, safe text for a non-list RPC reply: error code + message
+    when present, otherwise the reply itself, truncated. Never raises,
+    never carries credentials (public RPC error bodies only)."""
+    try:
+        if isinstance(res, dict):
+            err = res.get("error")
+            if isinstance(err, dict):
+                return (str(err.get("code")) + ": "
+                        + str(err.get("message"))[:160])
+            return str(res)[:200]
+        return str(res)[:200]
+    except Exception:
+        return "unprintable"
+
+
 def _curve_stats(curve_addr):
     """Paginate the bonding curve's signatures (newest first).
 
@@ -431,10 +447,17 @@ def _curve_stats(curve_addr):
     a lower bound > max — all the filter needs). oldest_sig is
     the curve's CREATE transaction ONLY when exhausted=True —
     callers must not treat it as the creation tx otherwise. Any
-    RPC failure returns trades=None (unknown). Never raises."""
+    RPC failure returns trades=None (unknown) with a diagnostic
+    "reason" string (empty_curve_addr, no_reserves,
+    non_list_result, not_exhausted, exception). Never raises."""
     out = {"trades": None, "created_ts": None, "oldest_sig": None,
-           "capped": False, "exhausted": False}
-    if not curve_addr or _reserves is None:
+           "capped": False, "exhausted": False, "reason": None,
+           "rpc_error": None}
+    if not curve_addr:
+        out["reason"] = "empty_curve_addr"
+        return out
+    if _reserves is None:
+        out["reason"] = "no_reserves"
         return out
     try:
         count = 0
@@ -449,6 +472,8 @@ def _curve_stats(curve_addr):
             res = _reserves.rpc("getSignaturesForAddress",
                                 [curve_addr, opts])
             if not isinstance(res, list):
+                out["reason"] = "non_list_result"
+                out["rpc_error"] = _rpc_err_text(res)
                 return out
             if not res:
                 exhausted = True
@@ -473,12 +498,14 @@ def _curve_stats(curve_addr):
         out.update({"trades": count if exhausted else None,
                     "created_ts": oldest_ts,
                     "oldest_sig": oldest_sig,
-                    "exhausted": exhausted})
+                    "exhausted": exhausted,
+                    "reason": None if exhausted else "not_exhausted"})
         return out
     except Exception:
         return {"trades": None, "created_ts": None,
                 "oldest_sig": None, "capped": False,
-                "exhausted": False}
+                "exhausted": False, "reason": "exception",
+                "rpc_error": None}
 
 
 def _creator_from_oldest_tx(oldest_sig):
@@ -593,6 +620,9 @@ def _evaluate(engine, cand, now, values):
         coin_created = float(stats["created_ts"])
     values["coin_created_ts"] = coin_created
     if stats.get("trades") is None:
+        values["curve_stats_reason"] = stats.get("reason") or "unknown"
+        if stats.get("rpc_error"):
+            values["curve_stats_error"] = stats["rpc_error"]
         return _reject("unknown_curve", values)
     if stats["trades"] > CURVE_TRADES_MAX:
         return _reject("many_trades_curve", values)

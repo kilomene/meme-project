@@ -90,6 +90,13 @@ CFG = {
     # 24h time stop), $1 stakes. Same pre-registered verdict shape:
     # 100 closes, expectancy <= 0 halts permanently.
     "moon":         {"window": 100, "min_trades": 100, "halt": True},
+    # Smart-SELECT lane (2026-10-27, measurement-only test):
+    # smart-watcher bus fires are the trigger, but entry requires
+    # ALL FOUR grad_select evidence filters (fail-closed). Same
+    # pre-registered verdict shape: 100 closes, expectancy <= 0
+    # halts permanently; head-to-head vs grad_select decides
+    # whether smart money adds value on top of the filters.
+    "smart_select": {"window": 100, "min_trades": 100, "halt": True},
 }
 
 class _StateError(RuntimeError):

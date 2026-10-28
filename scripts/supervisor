@@ -100,6 +100,7 @@ ROSTER = [
     _script("watcher-trader"),
     _script("watcher-v2-trader"),
     _script("moon-trader"),
+    _script("smart-select-trader"),
     _script("realtime-sync"),
     _script("position-tracker"), _script("challenge-trader"),
 ]
