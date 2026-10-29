@@ -170,6 +170,10 @@ def main():
             res = _raw.scan_once(engine, feed=feed, gt_rows=gt_rows,
                                  on_items=_observe)
             closes = engine.poll_exits(_armed_price_fn)
+            try:
+                _raw.maybe_confirmation_cards(engine)
+            except Exception:
+                logger.exception("grad-raw confirmation cards failed")
             watcher.set_positions(
                 _aw.armed_positions(engine.open_positions()))
             if res.get("opened") or closes:

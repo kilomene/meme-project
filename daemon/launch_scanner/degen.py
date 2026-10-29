@@ -289,6 +289,15 @@ def evaluate_launch(mint: str,
     if block:
         return False, 0.0, [block], risk_labels(safety_report, "unknown")
 
+    # INSTANT GATE (standing rule; 2026-10-29 SR fix): an unknown safety
+    # report never sends an instant card — unvetted coins belong to the
+    # hourly digest only. Known reports (even score 0) still pass here;
+    # hard blocks above still apply. SR (79TgAXjmp) fired instant with
+    # no report at all; this gate alone stops that shape.
+    if not isinstance(safety_report, dict) or safety_report.get("unknown"):
+        return False, 0.0, ["unvetted: no safety report"], \
+            risk_labels(safety_report, "unknown")
+
     mcap = _f(market.get("mcap_usd"), 0.0)
     launched_ts = _f(market.get("launched_ts"), 0.0)
     age_min = (now - launched_ts) / 60.0 if launched_ts > 0 else 0.0
@@ -308,6 +317,19 @@ def evaluate_launch(mint: str,
     labels = risk_labels(safety_report, "unknown")
     # Score is informational; this path qualifies on filters, not points.
     return True, 35.0, reasons, labels
+
+
+def enriched_runner_ok(live_mcap_usd, live_liq_usd):
+    """Post-enrichment runner gate for the launch path (2026-10-29 SR
+    fix): a card sends ONLY on proven mcap >= $50k and liq >= $25k
+    (the 2026-10-18 runner rule). Unknown/missing values count as 0
+    and fail closed. This replaces the old NOMCAP 'fire anyway'
+    branch, which sent cards on unproven data."""
+    try:
+        return float(live_mcap_usd or 0) >= 50_000.0 and \
+            float(live_liq_usd or 0) >= 25_000.0
+    except Exception:
+        return False
 
 
 def position_size_note(entry_sol: float, mcap_usd: float) -> str:

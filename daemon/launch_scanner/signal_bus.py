@@ -46,6 +46,9 @@ TRACK_SOURCE_CODES = {
     "hl-listing": "hl",
     "hl-breakout": "hb",
     "locked-liq": "ll",
+    "grad-select-confirm": "gs",
+    "grad-select-entry": "ge",
+    "grad-raw-confirm": "gr",
 }
 
 

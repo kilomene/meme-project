@@ -20,7 +20,8 @@ Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "grad_select", human-only
 re-enable); reported raw + ex-top-1 + head-to-head vs grad_raw.
 
-Paper only. NO Telegram cards — journal/ledger only. Nothing here
+Paper only. Telegram confirmation cards at 2x (user-ordered
+2026-10-28); everything else journal/ledger only. Nothing here
 touches real money, keys, or the user's lanes. Free-only:
 PumpPortal stream + GeckoTerminal + DexScreener + Helius RPC.
 """
@@ -188,6 +189,14 @@ def main():
             res = _sel.scan_once(engine, feed=feed, gt_rows=gt_rows,
                                  on_items=_observe)
             closes = engine.poll_exits(_armed_price_fn)
+            try:
+                _sel.maybe_confirmation_cards(engine)
+            except Exception:
+                logger.exception("grad-select confirmation cards failed")
+            try:
+                _sel.maybe_entry_cards(engine)
+            except Exception:
+                logger.exception("grad-select entry cards failed")
             watcher.set_positions(
                 _aw.armed_positions(engine.open_positions()))
             _sel.maybe_verdict_report(engine)

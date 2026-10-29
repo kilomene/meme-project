@@ -51,10 +51,13 @@ Paper only. Nothing here touches real money, keys, or wallets.
 Free-only: PumpPortal public stream + GeckoTerminal/DexScreener.
 """
 import importlib.util
+import json
 import logging
 import os
 import threading
 import time
+import urllib.parse
+import urllib.request
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.grad_raw")
 
@@ -801,3 +804,338 @@ def account_state(engine):
         return engine.account_state()
     except Exception:
         return {}
+
+
+# 2x CONFIRMATION CARDS (user-ordered 2026-10-29, "Do the Needful")
+#
+# One Telegram card per grad_raw position the moment its paper ladder
+# banks leg A (50% at 2x). NOTIFICATION ONLY: this section never touches
+# entries, exits, stakes, or killswitch state, and every failure here
+# logs and returns — the trading loop never breaks on a card.
+#
+# Same trigger as grad_select, three lane differences:
+#   * CAP: max 10 grad_raw cards per WAT day. The spray lane banks far
+#     more 2x legs than the filtered lane; the first 10 send, the rest
+#     are journaled as capped-dropped and never retried stale.
+#   * LABEL: every card says grad_raw, so it is never mistaken for a
+#     filtered grad_select winner.
+#   * HONESTY: grad_raw has NO filters — the card says so. A 2x here
+#     means less than a 2x on the filtered lane.
+# Dedup: CONFIRM_CARDS_JOURNAL maps mint -> sent record. The first run
+# backfills every truly banked leg A as pre-existing (no flood of
+# stale cards). A failed send leaves the mint unjournaled (retry).
+# Leg A carries no completion timestamp, so the checker also scans
+# recently finalized closes (close_ts >= last_check_ts) to catch a
+# position that blew through the whole ladder between checks.
+# A close counts as banked ONLY on legs.a.exit_reason == 'leg_a_2x':
+# close records mark every leg done at finalization, so done alone
+# would card every -50% stop and time-stop as a false 2x
+# (2026-10-29: exactly that fired one false grad_select card).
+# ---------------------------------------------------------------------------
+CONFIRM_CARDS_JOURNAL = os.path.join(HOME, "grad_raw_confirm_cards.json")
+CONFIRM_CARD_CHAT_ID = "6883056760"
+_CONFIRM_CHECK_EVERY_S = 30.0
+CONFIRM_CARDS_PER_DAY = 10
+# PERMANENT KILL (user order 2026-10-29 ~01:09 WAT: "don't want that
+# card... never again", after two true 2x cards fired 01:01:56 WAT).
+# The checker returns immediately while this is False: no sends, no
+# journal writes. Trading (entries, exits, killswitch) is untouched.
+# Revival only on the user's explicit order, with the record stated.
+_CARDS_ENABLED = False
+_confirm_last_run = 0.0
+
+
+def _compact_usd(value):
+    """32966.64 -> '$33.0K'; None/unparseable -> '?' (never guessed)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return "?"
+    if v <= 0:
+        return "?"
+    for bound, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if v >= bound:
+            return "$%.1f%s" % (v / bound, suffix)
+    return "$%.0f" % v
+
+
+def _wat_ts(ts):
+    """Epoch -> 'HH:MM WAT' (Africa/Lagos); '?' when unknown."""
+    try:
+        from datetime import datetime, timezone
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo("Africa/Lagos")
+        except Exception:
+            tz = timezone.utc
+        return datetime.fromtimestamp(float(ts), tz=tz).strftime("%H:%M WAT")
+    except Exception:
+        return "?"
+
+
+def _wat_day(now):
+    """Epoch -> 'YYYY-MM-DD' in Africa/Lagos (UTC+1, no DST)."""
+    try:
+        return time.strftime("%Y-%m-%d", time.gmtime(now + 3600))
+    except Exception:
+        return "?"
+
+
+def _ds_token_info(mint):
+    """Fresh DexScreener context for a mint. Fail-soft: {} on any error."""
+    try:
+        req = urllib.request.Request(
+            "https://api.dexscreener.com/latest/dex/tokens/%s" % mint,
+            headers={"User-Agent": "grad-raw-confirm-cards"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            data = json.loads(r.read().decode())
+        pairs = [p for p in (data.get("pairs") or []) if isinstance(p, dict)]
+        if not pairs:
+            return {}
+        p = max(pairs, key=lambda q: float(
+            ((q.get("liquidity") or {}).get("usd") or 0) or 0))
+        return {
+            "symbol": (p.get("baseToken") or {}).get("symbol"),
+            "mcap": p.get("fdv") or p.get("marketCap"),
+            "liq": (p.get("liquidity") or {}).get("usd"),
+        }
+    except Exception:
+        return {}
+
+
+def _leg_a_mult(pos):
+    """Leg-A banked multiple (exit/entry); 2.0 fallback, never invented."""
+    try:
+        entry = float(pos.get("entry_price") or 0)
+        exit_px = float(((pos.get("legs") or {}).get("a") or {})
+                         .get("exit_price") or 0)
+        if entry > 0 and exit_px > 0:
+            return exit_px / entry
+    except Exception:
+        pass
+    return 2.0
+
+
+def _leg_a_banked(rec):
+    """True ONLY when leg A genuinely banked at 2x (see header note:
+    close records mark every leg done at finalization, so the proof
+    is legs.a.exit_reason == 'leg_a_2x', never done alone)."""
+    try:
+        leg = (rec.get("legs") or {}).get("a") or {}
+        return bool(leg.get("done")) and \
+            leg.get("exit_reason") == "leg_a_2x"
+    except Exception:
+        return False
+
+
+def render_confirmation_card(pos, fresh=None):
+    """Card text for a grad_raw 2x confirmation. Never guesses data:
+    unknown ticker -> mint prefix; unknown stats -> '?'. Labeled
+    grad_raw and honest about the lane having no filters."""
+    fresh = fresh or {}
+    mint = pos.get("mint") or "?"
+    symbol = pos.get("symbol") or fresh.get("symbol")
+    if not symbol or symbol == "?":
+        symbol = mint[:8] + "…"
+    snap = pos.get("entry_snapshot") or {}
+    mcap = fresh.get("mcap") or snap.get("mcap")
+    liq = fresh.get("liq") or snap.get("liquidity")
+    mult = _leg_a_mult(pos)
+    entry_px = float(pos.get("entry_price") or 0)
+    lines = [
+        "✅ 2x CONFIRMED — grad_raw",
+        "%s" % symbol,
+        "`%s`" % mint,
+        "💰 Paper leg banked: 50%% at %.2fx" % mult,
+    ]
+    if entry_px > 0:
+        lines.append("   entry $%s" % ("%.8g" % entry_px))
+    lines += [
+        "📊 Mcap %s ⋅ Liq %s" % (_compact_usd(mcap), _compact_usd(liq)),
+        "🕐 Entered %s · carded %s" % (
+            _wat_ts(pos.get("entry_ts")), _wat_ts(time.time())),
+        "🌊 No filters on this lane — buys every graduation, "
+        "no selection.",
+        "⚠️ No safety audit on this lane — no filters, no safety pass.",
+        "This is a confirmation, not an entry: paper entered at "
+        "graduation; a manual buy now starts near 2x.",
+    ]
+    return "\n".join(lines)
+
+
+def send_confirmation_card(text, mint):
+    """Direct Telegram API send, mirroring degen-feed's send_card:
+    native Copy CA button + 'I bought this' tap (source code 'gr',
+    resolved by the daemon's tap parser to 'grad-raw-confirm').
+    Returns True on Telegram ok. Never raises."""
+    try:
+        with open(os.path.join(HOME, "telegram", "bot_token")) as f:
+            token = f.read().strip()
+        cb = None
+        try:
+            from signal_bus import track_callback
+            cb = track_callback("solana", "grad-raw-confirm", mint)
+        except Exception:
+            try:
+                from daemon.launch_scanner.signal_bus import track_callback
+                cb = track_callback("solana", "grad-raw-confirm", mint)
+            except Exception:
+                cb = None
+        if not cb:
+            cb = "track:solana:gr:%s" % mint
+        keyboard = json.dumps({"inline_keyboard": [[
+            {"text": "📋 Copy CA", "copy_text": {"text": mint}},
+            {"text": "📍 I bought this", "callback_data": cb},
+        ]]})
+        payload = {"chat_id": CONFIRM_CARD_CHAT_ID, "text": text,
+                   "reply_markup": keyboard}
+        data = urllib.parse.urlencode(payload).encode()
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot%s/sendMessage" % token, data=data)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return bool(json.loads(r.read().decode()).get("ok", False))
+    except Exception as e:
+        logger.warning("grad-raw confirm card send failed: %s", e)
+        return False
+
+
+def _journal_load():
+    """Returns (journal, missing). A corrupt journal returns
+    (None, False): fail-closed, the run sends nothing rather than
+    re-carding history."""
+    try:
+        with open(CONFIRM_CARDS_JOURNAL) as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            raise ValueError("journal not a dict")
+        d.setdefault("sent", {})
+        d.setdefault("sent_by_day", {})
+        return d, False
+    except FileNotFoundError:
+        return None, True
+    except Exception as e:
+        logger.warning("grad-raw confirm journal unreadable: %s", e)
+        return None, False
+
+
+def _journal_save(journal):
+    tmp = CONFIRM_CARDS_JOURNAL + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(journal, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, CONFIRM_CARDS_JOURNAL)
+
+
+def _scan_leg_a_done(ledger):
+    """{mint: pos-like record} for every open position and close whose
+    leg A truly banked. Never raises."""
+    out = {}
+    try:
+        for mint, pos in (ledger.get("positions") or {}).items():
+            if _leg_a_banked(pos):
+                out[mint] = pos
+    except Exception:
+        pass
+    try:
+        for c in (ledger.get("closes") or []):
+            if not isinstance(c, dict) or not c.get("mint"):
+                continue
+            if _leg_a_banked(c):
+                out.setdefault(c["mint"], c)
+    except Exception:
+        pass
+    return out
+
+
+def maybe_confirmation_cards(engine, now=None):
+    """Send one 2x confirmation card per newly banked grad_raw leg A,
+    capped at CONFIRM_CARDS_PER_DAY per WAT day. Returns [mints
+    carded]. Never raises; never touches trading state."""
+    global _confirm_last_run
+    if not _CARDS_ENABLED:
+        return []  # permanently killed on the user's order, see above
+    try:
+        now = now if now is not None else time.time()
+        journal, missing = _journal_load()
+        if journal is None and not missing:
+            return []  # corrupt journal: fail-closed, send nothing
+        if missing:
+            # First run: seed every truly banked leg A as pre-existing.
+            try:
+                ledger = engine._load()
+            except Exception:
+                return []
+            done = _scan_leg_a_done(ledger)
+            journal = {"sent": {m: {"preexisting": True, "seen_ts": now}
+                                for m in done},
+                       "sent_by_day": {}, "last_check_ts": now}
+            try:
+                _journal_save(journal)
+            except Exception as e:
+                logger.warning(
+                    "grad-raw confirm journal seed failed: %s", e)
+            return []
+        if now - _confirm_last_run < _CONFIRM_CHECK_EVERY_S:
+            return []
+        _confirm_last_run = now
+        try:
+            ledger = engine._load()
+        except Exception as e:
+            logger.warning(
+                "grad-raw confirm cards ledger read failed: %s", e)
+            return []
+        sent = journal.get("sent") or {}
+        sent_by_day = journal.get("sent_by_day") or {}
+        day = _wat_day(now)
+        sent_today = int(sent_by_day.get(day) or 0)
+        last_check = float(journal.get("last_check_ts") or 0)
+        fresh_done = {}
+        for mint, pos in (ledger.get("positions") or {}).items():
+            if _leg_a_banked(pos) and mint not in sent:
+                fresh_done[mint] = pos
+        for c in (ledger.get("closes") or []):
+            if not isinstance(c, dict) or not c.get("mint"):
+                continue
+            if c["mint"] in sent or c["mint"] in fresh_done:
+                continue
+            if not _leg_a_banked(c):
+                continue
+            if float(c.get("close_ts") or 0) < last_check:
+                continue
+            fresh_done[c["mint"]] = c
+        carded = []
+        for mint, pos in fresh_done.items():
+            if sent_today >= CONFIRM_CARDS_PER_DAY:
+                # Cap reached: drop, journaled as capped so it is
+                # never retried stale on a later day.
+                sent[mint] = {"capped": True, "seen_ts": now}
+                logger.warning(
+                    "grad-raw confirm card capped (10/day): %s", mint)
+                continue
+            try:
+                text = render_confirmation_card(pos, _ds_token_info(mint))
+                if send_confirmation_card(text, mint):
+                    sent[mint] = {"sent_ts": now, "mult": _leg_a_mult(pos),
+                                  "symbol": pos.get("symbol")}
+                    sent_today += 1
+                    carded.append(mint)
+                else:
+                    logger.warning(
+                        "grad-raw confirm card unsent (retry next "
+                        "run): %s", mint)
+            except Exception as e:
+                logger.warning(
+                    "grad-raw confirm card failed for %s: %s", mint, e)
+        journal["sent"] = sent
+        journal["sent_by_day"] = dict(sent_by_day, **{day: sent_today})
+        journal["last_check_ts"] = now
+        try:
+            _journal_save(journal)
+        except Exception as e:
+            logger.warning(
+                "grad-raw confirm journal save failed: %s", e)
+        return carded
+    except Exception as e:
+        logger.warning("grad-raw maybe_confirmation_cards failed: %s", e)
+        return []

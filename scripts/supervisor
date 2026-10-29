@@ -85,7 +85,9 @@ ROSTER = [
     _module("market_monitor"), _module("signal_monitor"),
     _module("position_monitor"), _module("health_monitor"),
     _module("telegram"), _module("launch_scanner"),
-    _script("degen-feed"), _script("smart-watcher"),
+    _script("degen-feed"),
+    # smart-watcher REMOVED 2026-10-29 (full smart-money shutdown, user
+    # order; do not re-add without his explicit word).
     # degen-peak-tracker REVIVED 2026-10-23: it was retired from the
     # watchdog on 2026-10-14 as "Degen v1" collateral while the nightly
     # degen-learner still labels winners from its peaks — with no

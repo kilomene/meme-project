@@ -148,6 +148,47 @@ class EvaluateLaunchTests(unittest.TestCase):
             None, now=1_000_000.0 + 3 * 3600)
         self.assertFalse(ok)
 
+    def test_unvetted_never_instant(self):
+        # 2026-10-29 SR fix: an unknown safety report never sends an
+        # instant card — unvetted coins belong to the digest only.
+        for report in (None, {"unknown": True}):
+            ok, *_ = degen.evaluate_launch(
+                "mint", "solana",
+                {"mcap_usd": 60_000.0, "launched_ts": 1_000_000.0},
+                report, now=1_000_060.0)
+            self.assertFalse(ok)
+
+    def test_sr_shape_blocked(self):
+        # The exact SR shape: detection mcap 0, no safety report.
+        # Before the fix the 0-mcap hole let this through to enrichment
+        # and the NOMCAP branch fired it anyway.
+        ok, *_ = degen.evaluate_launch(
+            "mint", "solana",
+            {"mcap_usd": 0.0, "launched_ts": 1_000_000.0},
+            None, now=1_000_060.0)
+        self.assertFalse(ok)
+
+    def test_known_score_zero_still_qualifies(self):
+        # Call-site-2 purpose preserved: a KNOWN score-0 report (no hard
+        # block) still qualifies at detection stage; the enriched
+        # runner gate decides at send time.
+        ok, *_ = degen.evaluate_launch(
+            "mint", "solana",
+            {"mcap_usd": 60_000.0, "launched_ts": 1_000_000.0},
+            {"passed": False, "score": 0, "fails": []},
+            now=1_000_060.0)
+        self.assertTrue(ok)
+
+    def test_enriched_runner_gate(self):
+        # SR enriched values ($2.9k mcap, no liq) must fail; only proven
+        # runners pass.
+        self.assertFalse(degen.enriched_runner_ok(2_900.0, 0.0))
+        self.assertFalse(degen.enriched_runner_ok(0.0, 0.0))
+        self.assertFalse(degen.enriched_runner_ok(60_000.0, 100.0))
+        self.assertFalse(degen.enriched_runner_ok(20_000.0, 30_000.0))
+        self.assertTrue(degen.enriched_runner_ok(60_000.0, 30_000.0))
+        self.assertFalse(degen.enriched_runner_ok(None, None))
+
 
 class PositionSizeNoteTests(unittest.TestCase):
     def test_downside_math(self):

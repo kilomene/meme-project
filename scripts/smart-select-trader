@@ -94,10 +94,17 @@ def main():
                                "select_rejected %d)",
                                res["opened"], res["fires"],
                                res["select_rejected"])
-            elif res.get("select_rejected"):
+            if res.get("select_rejected"):
                 logger.warning("smart_select select_rejected %d %s",
                                res["select_rejected"],
                                res["select_reasons"])
+            if res.get("parked"):
+                logger.warning("smart_select parked %d (awaiting "
+                               "graduation)", res["parked"])
+            if res.get("expired"):
+                logger.warning("smart_select parked expired %d "
+                               "(no migration record in window)",
+                               res["expired"])
             now = time.time()
             if now - last_exit >= EXIT_SECS:
                 last_exit = now

@@ -30,13 +30,19 @@ The design, stated exactly so the verdict means something:
 - One honest subtlety, documented not hidden: the canonical check
   for a smart fire runs against the recorder's migration record
   for that mint (pool match). A mint with NO observed migration
-  record fails unknown_canonical — the filter's real work here is
-  "graduated via an observed migration, yes/no". The candidate's
-  pool is taken from that same migration record, so the match is
-  tautological by construction; the fail-closed case (no record
-  at all) is where the filter bites. A smart fire on a
-  pre-graduation curve token therefore rejects, correctly: this
-  lane tests smart fires on graduations, not curve sniping.
+  record fails unknown_canonical — but that is a statement about
+  TIMING, not about the coin: smart wallets buy BEFORE graduation,
+  so at fire time the migration record does not exist yet. A
+  pre-graduation fire is therefore PARKED in the watchlist
+  (deferred evaluation, 2026-10-28 fix), NOT rejected: once the
+  migration record appears, all four filters are re-run at that
+  evaluation, and only then does the coin enter or reject. A mint
+  whose migration never appears within 1800s of the fire is
+  dropped with a journaled window-expiry reason. Entry is stamped
+  at evaluation time (graduation), which keeps the head-to-head
+  vs grad_select apples-to-apples: grad_select also enters at
+  graduation. The fail-closed rule is unchanged: unknown on ANY
+  filter at evaluation time means reject, never enter.
 - DETECTION WINDOW: same as grad_select — the migration must be
   within 30 minutes (MAX_GRAD_AGE_S 1800) when considered. This
   keeps the head-to-head vs grad_select clean: same age window,
@@ -432,12 +438,100 @@ def scan_once(engine, signals=None, now=None):
     internally) is always called unlocked."""
     out = {"fires": 0, "opened": 0, "blocked": 0, "skipped": 0,
            "pending": 0, "watching": 0, "select_rejected": 0,
-           "select_reasons": {}}
+           "select_reasons": {}, "parked": 0, "expired": 0}
     try:
         return _scan_once(engine, signals, out, now)
     except Exception as e:
         logger.warning("smart_select scan_once failed: %s", e)
         return out
+
+
+def _resolve_parked(engine, row, now, out):
+    """Re-evaluate one parked (pre-graduation) watchlist row.
+
+    Returns the converted passed-row dict when the mint has
+    graduated AND passes all four filters at this evaluation;
+    otherwise None (the row was dropped on window expiry,
+    rejected on a real filter verdict, or stays parked because
+    no migration record exists yet). Every terminal decision is
+    journaled with its reason. Fail-closed throughout: unknown
+    on any filter at evaluation time rejects, never enters.
+    Caller holds NO lock (this locks internally, like
+    _journal_rejection). Never raises."""
+    try:
+        mint = str(row.get("mint") or "")
+        symbol = str(row.get("symbol") or "?")
+        # The window runs from the fire; fall back to the park
+        # time (first_seen_ts) when the fire timestamp is absent,
+        # so a malformed row is never expired instantly.
+        fire_ts = float(row.get("fire_ts") or
+                        row.get("first_seen_ts") or now)
+        fresh = build_candidate({"mint": mint, "symbol": symbol,
+                                 "ts": fire_ts}, now)
+        if not fresh.get("created_ts"):
+            # Still pre-graduation: no migration record yet.
+            if now - fire_ts > MAX_GRAD_AGE_S:
+                with engine._ledger_lock():
+                    d = engine._read()
+                    if mint in d["watchlist"]:
+                        d["watchlist"].pop(mint, None)
+                    d["dead_mints"][mint] = {
+                        "ts": now,
+                        "reason": "graduation window expired "
+                                  "(no migration record)"}
+                    _audit(d, {"mint": mint, "symbol": symbol,
+                               "ts": fire_ts},
+                           "dropped",
+                           "graduation window expired (no migration "
+                           "record)", now)
+                    engine._write(d)
+                out["expired"] += 1
+            return None
+        # Migration appeared: re-run ALL FOUR filters now. The
+        # filter code is byte-identical to the fire-stage path
+        # (same evaluate_candidate, same fail-closed semantics);
+        # only the TIMING moved, from fire time to graduation.
+        verdict = _sel.evaluate_candidate(engine, fresh, now)
+        if verdict.get("verdict") != "pass":
+            reason = str(verdict.get("reason") or "unknown")
+            _sel._journal_rejection(engine, fresh, verdict, now)
+            with engine._ledger_lock():
+                d = engine._read()
+                if mint in d["watchlist"]:
+                    d["watchlist"].pop(mint, None)
+                d["dead_mints"][mint] = {
+                    "ts": now, "reason": "smart_select: %s" % reason}
+                _audit(d, {"mint": mint, "symbol": symbol,
+                           "ts": fire_ts},
+                       "blocked", "deferred reject: %s" % reason, now)
+                engine._write(d)
+            out["select_rejected"] += 1
+            out["select_reasons"][reason] = \
+                out["select_reasons"].get(reason, 0) + 1
+            out["blocked"] += 1
+            return None
+        # Pass: convert the parked row to a passed row in place.
+        # Entry itself is stamped at evaluation (graduation)
+        # time by the normal entry stage below; the original
+        # fire timestamp rides along for journaling only.
+        with engine._ledger_lock():
+            d = engine._read()
+            cur = d["watchlist"].get(mint)
+            if cur is None:
+                return None  # decided elsewhere meanwhile
+            fresh["select"] = verdict
+            fresh["first_seen_ts"] = cur.get("first_seen_ts") or now
+            if isinstance(cur.get("fire_evidence"), dict):
+                fresh["fire_evidence"] = cur["fire_evidence"]
+            d["watchlist"][mint] = fresh
+            _audit(d, {"mint": mint, "symbol": symbol, "ts": fire_ts},
+                   "pending", "deferred filter pass, awaiting entry",
+                   now)
+            engine._write(d)
+        return fresh
+    except Exception as e:
+        logger.warning("smart_select parked resolution failed: %s", e)
+        return None
 
 
 def _scan_once(engine, signals, out, now):
@@ -517,6 +611,40 @@ def _scan_once(engine, signals, out, now):
         verdict = _sel.evaluate_candidate(engine, cand, now)
         if verdict.get("verdict") != "pass":
             reason = str(verdict.get("reason") or "unknown")
+            if reason == "unknown_canonical":
+                # DEFERRED EVALUATION (2026-10-28 fix): no
+                # migration record exists YET — the coin has not
+                # graduated, so the canonical filter cannot be
+                # evaluated. This is not a rejection of the coin;
+                # park the mint and re-evaluate once its
+                # migration record appears (see _resolve_parked).
+                # Fail-closed is preserved: the park carries no
+                # entry, and evaluation-time unknown still
+                # rejects. A park is NOT journaled as a
+                # rejection — only a real evaluation verdict is.
+                row = dict(cand)
+                row["parked"] = True
+                row.setdefault("first_seen_ts", now)
+                if isinstance(sig.get("evidence"), dict):
+                    row["fire_evidence"] = sig["evidence"]
+                with engine._ledger_lock():
+                    d = engine._read()
+                    if mint not in d["positions"] and \
+                            mint not in d["dead_mints"] and \
+                            not any(c.get("mint") == mint
+                                    for c in d["closes"]):
+                        d["watchlist"][mint] = row
+                        _audit(d, sig, "parked",
+                               "awaiting graduation "
+                               "(unknown_canonical at fire time)", now)
+                        engine._write(d)
+                        out["parked"] += 1
+                    else:
+                        _audit(d, sig, "skipped",
+                               "decided while filtering", now)
+                        engine._write(d)
+                        out["skipped"] += 1
+                continue
             _sel._journal_rejection(engine, cand, verdict, now)
             with engine._ledger_lock():
                 d = engine._read()
@@ -555,13 +683,20 @@ def _scan_once(engine, signals, out, now):
                 engine._write(d)
                 out["skipped"] += 1
 
-    # ---- entry stage: retry watchlist rows while in the age window
+    # ---- entry stage: first resolve parked rows (deferred
+    # evaluation at graduation), then retry passed rows while in
+    # the age window
     with engine._ledger_lock():
         d = engine._read()
         watch = list(d["watchlist"].values())
     out["watching"] = len(watch)
     for cand in watch:
         mint = str(cand.get("mint") or "")
+        if cand.get("parked"):
+            cand = _resolve_parked(engine, cand, now, out)
+            if cand is None:
+                continue  # dropped, rejected, or still parked
+            mint = str(cand.get("mint") or "")
         if engine.is_graduation_candidate(cand, now) is None:
             with engine._ledger_lock():
                 d = engine._read()

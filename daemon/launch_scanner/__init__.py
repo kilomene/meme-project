@@ -1619,6 +1619,7 @@ class LaunchScanner(Daemon):
         live_mcap = 0.0
         live_price = 0.0
         live_vol = 0.0
+        live_liq = 0.0
         try:
             import urllib.request as _urlreq  # noqa: PLC0415
             import json as _json  # noqa: PLC0415
@@ -1635,16 +1636,20 @@ class LaunchScanner(Daemon):
                 live_price = float((_p0.get("priceUsd")) or 0)
                 _v = _p0.get("volume") or {}
                 live_vol = float(_v.get("h24") or 0)
+                _lq = _p0.get("liquidity") or {}
+                live_liq = float(_lq.get("usd") or 0)
         except Exception:
             logger.debug("degen dex enrich failed for %s", mint)
-        if live_mcap <= 0:
-            # No market data yet — still fire the card with risk labels.
-            # A CA with "mcap unknown" is better than no CA. The card
-            # shows the risk clearly.
-            logger.warning("DEGEN NOMCAP %s %s (firing anyway)",
-                           c.get("symbol"), mint)
-        else:
-            market["mcap_usd"] = live_mcap
+        # ENRICHED RUNNER GATE (2026-10-29 SR fix): the detection-stage
+        # screen ran on possibly-empty data, so no card sends until live
+        # data proves a real runner. Unknown mcap/liq fail closed.
+        # This replaces the old NOMCAP 'fire anyway' branch.
+        if not degen_mod.enriched_runner_ok(live_mcap, live_liq):
+            logger.warning(
+                "DEGEN SKIP (enriched runner gate) %s %s mcap=%s liq=%s",
+                c.get("symbol"), mint, live_mcap, live_liq)
+            return False
+        market["mcap_usd"] = live_mcap
 
         entry_sol = float(getattr(degen_cfg, "degen_entry_sol", 0.01) or 0.01)
         evt = {

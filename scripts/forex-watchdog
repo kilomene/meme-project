@@ -59,14 +59,18 @@ if ! pgrep -f "scripts/degen-peak-tracker" > /dev/null 2>&1; then
     after="$after + degen-peak-tracker"
 fi
 
-# Smart watcher: real-time smart-wallet -> degen bridge. Check and restart.
-if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/smart-watcher \
-        > "$HOME_DIR/log/smart-watcher.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead smart-watcher" >> "$WLOG"
-    after="$after + smart-watcher"
-fi
+# Smart watcher: PERMANENTLY SHUT DOWN 2026-10-29 — full smart-money
+# shutdown (user order): watcher + smart_select trial gone; smart money
+# adds no proven value (watcher v1/v2 KILLED, copy cards killed
+# 2026-10-29). Removed from the supervisor roster. Do NOT restart.
+# (Bus/journal history kept on disk as evidence.)
+# if ! pgrep -f "scripts/smart-watcher" > /dev/null 2>&1; then
+#     cd "$AGENT_ROOT" || exit 2
+#     FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/smart-watcher \
+#         > "$HOME_DIR/log/smart-watcher.log" 2>&1 &
+#     echo "$(ts) watchdog: restarted dead smart-watcher" >> "$WLOG"
+#     after="$after + smart-watcher"
+# fi
 
 # Stacker feed: RETIRED 2026-10-23 — lane KILLED on the 2026-10-22
 # verdict (7 closes, -$11.79, 0 wins); removed from the supervisor

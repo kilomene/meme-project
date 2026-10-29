@@ -77,6 +77,15 @@ PAGEBACK_MAX = 3  # extra pages per cycle; caps burst cost at 4 RPC calls
 # in 15 min (user: "spam of degen ca"). Mirrors degen-feed's standing
 # 3/hour (user 2026-10-14: fewer cards, higher bar — quality over quantity).
 MAX_CARDS_PER_HOUR = 3
+# PERMANENT KILL 2026-10-29 (user order: shut down not-useful cards
+# forever): smart-watcher copy cards are OFF. The wallets these cards
+# pitch lost on both paper trials (watcher v1/v2 KILLED) and smart money
+# is watchlist-only since 2026-10-20, so pitching their buys as a reason
+# to buy contradicts a standing user decision. The watcher itself keeps
+# running: its bus fires still feed the smart_select trial, convergences
+# still resolve, the mirror/outcomes bookkeeping still runs — only the
+# Telegram card is suppressed, and each suppression is logged.
+_CARDS_ENABLED = False
 _cards_this_hour = 0
 _cards_hour_start = 0
 
@@ -646,8 +655,18 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names,
             "🛡️ safety: %s" % safety_reason,
             "💸 If this rugs, you lose 0.010 SOL.",
         ])
-    if send_card(card_text, mint=mint, chain="solana",
-                 source="smart-watcher"):
+    if _CARDS_ENABLED:
+        _card_sent = send_card(card_text, mint=mint, chain="solana",
+                               source="smart-watcher")
+    else:
+        # Cards killed (see _CARDS_ENABLED): suppress the Telegram card
+        # but resolve the convergence and publish the bus signal exactly
+        # as a sent card would, so the smart_select trial keeps feeding
+        # and the mint is never retried.
+        logger.warning("SMART-WATCHER card suppressed (permanently "
+                       "killed): %s", mint[:12])
+        _card_sent = True
+    if _card_sent:
         # Phase 0: publish the fired signal to the normalized bus.
         try:
             from signal_bus import make_signal, publish

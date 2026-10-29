@@ -371,7 +371,11 @@ try:
 finally:
     restore()
 
-# filter-fail scan: consider must NEVER be called, for ANY reason
+# filter-fail scan: consider must NEVER be called, for ANY reason.
+# NOTE (2026-10-28 deferred-evaluation fix): unknown_canonical is
+# NO LONGER a rejection — a pre-graduation fire parks (see the
+# dedicated block below). The five genuine filter failures below
+# still go straight to dead_mints.
 orig_eval = SEL.evaluate_candidate
 orig_consider = eng.consider_candidate
 calls = {"n": 0}
@@ -386,7 +390,7 @@ eng.consider_candidate = _counting_consider
 try:
     for i, reason in enumerate(["serial_deployer", "slow_curve",
                                 "copycat_ticker", "unknown_serial",
-                                "unknown_curve", "unknown_canonical"]):
+                                "unknown_curve"]):
         mint = "SelMintFail%d1111111111111111111111111pump" % i
         SEL.evaluate_candidate = lambda e, c, n, r=reason: {
             "verdict": "reject", "reason": r, "values": {}}
@@ -401,9 +405,280 @@ try:
               and d["dead_mints"][mint]["reason"]
               == "smart_select: %s" % reason
               and d["select_journal"]["counts"].get(reason) == 1)
+    # unknown_canonical -> PARKED, not rejected (deferred
+    # evaluation): the coin has not graduated yet, so the filter
+    # cannot be evaluated. No entry, consider never called, NO
+    # dead_mint, NOT journaled as a rejection.
+    mint = "SelMintFail51111111111111111111111111pump"
+    SEL.evaluate_candidate = lambda e, c, n: {
+        "verdict": "reject", "reason": "unknown_canonical",
+        "values": {}}
+    before = calls["n"]
+    res = SS.scan_once(eng, signals=[_fire(mint, "FL", NOW + 15)],
+                       now=NOW + 15)
+    d = eng._read()
+    check("scan: unknown_canonical -> PARKED (not rejected), no "
+          "entry, consider never called, no dead_mint, no "
+          "rejection journal",
+          res["opened"] == 0 and calls["n"] == before
+          and res["parked"] == 1
+          and mint in d["watchlist"]
+          and d["watchlist"][mint].get("parked") is True
+          and mint not in d["dead_mints"]
+          and d["select_journal"]["counts"].get(
+              "unknown_canonical") is None
+          and any(a["mint"] == mint and a["outcome"] == "parked"
+                  for a in d["fire_audit"]))
 finally:
     SEL.evaluate_candidate = orig_eval
     eng.consider_candidate = orig_consider
+
+# ---------------- deferred evaluation (2026-10-28 fix) ----------------
+# A pre-graduation fire PARKS; the coin is evaluated at graduation.
+# Fresh engine (isolated ledger) so journal counts are exact.
+engD = SS.make_engine()
+try:
+    engD._ks.STATE_DIR = _ks_tmp
+    engD._ks.STATE_FILE = os.path.join(_ks_tmp, "state.json")
+except Exception:
+    pass
+_tmpD = tempfile.mkdtemp(prefix="smart-select-deferred-")
+engD.LEDGER_PATH = os.path.join(_tmpD, "smart_select_ledger.json")
+engD.ensure_ledger()
+with engD._ledger_lock():
+    d = engD._read()
+    d["created_ts"] = NOW - 3600
+    engD._write(d)
+engD.quote_price = lambda chain, mint, spot_index=None: 0.001
+engD._fresh_tape = lambda mint: {"usd_liquidity": 5000.0,
+                                 "usd_market_cap": 60000.0,
+                                 "tape_source": "test"}
+engD._safety = _ExplodingSafety()
+
+
+def _mig_index(mint, mig_ts, trader="TraderD", birth_ago=1800,
+               launches=None):
+    return {"by_mig": {mint: {"pool": "PoolD", "ts": mig_ts}},
+            "by_mint": {mint: {"trader": trader,
+                               "ts": mig_ts - birth_ago,
+                               "bonding_curve": "CurveD"}},
+            "by_trader": {trader: (launches if launches is not None
+                                   else [mig_ts - birth_ago])},
+            "coverage_start": NOW - 86400 * 3,
+            "available": True}
+
+
+_EMPTY_INDEX = {"by_mig": {}, "by_mint": {}, "by_trader": {},
+                "coverage_start": NOW - 86400 * 3, "available": True}
+
+
+def _mig_curve(mig_ts, birth_ago=1800):
+    return {"trades": 100, "created_ts": mig_ts - birth_ago,
+            "oldest_sig": None, "capped": False, "exhausted": True,
+            "reason": None}
+
+
+# (a) fire pre-graduation -> PARKED, not entered (real filter,
+# empty migration index -> unknown_canonical -> park).
+_MINT_DEF = "SelMintDef1111111111111111111111111111pump"
+_T0 = NOW - 1000
+restore = _install_filter_fixture(_EMPTY_INDEX, _mig_curve(_T0),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_DEF, "DEF", _T0)],
+                       now=_T0)
+    d = engD._read()
+    check("deferred (a): pre-graduation fire -> parked, NOT entered",
+          res["parked"] == 1 and res["opened"] == 0
+          and _MINT_DEF in d["watchlist"]
+          and d["watchlist"][_MINT_DEF].get("parked") is True
+          and _MINT_DEF not in d["positions"]
+          and _MINT_DEF not in d["dead_mints"])
+finally:
+    restore()
+
+# (b) graduation + all four filters pass -> ENTERS, stamped at
+# evaluation (graduation) time, not fire time.
+_T1 = _T0 + 60
+restore = _install_filter_fixture(_mig_index(_MINT_DEF, _T1),
+                                  _mig_curve(_T1),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[], now=_T1)
+    d = engD._read()
+    pos = d["positions"].get(_MINT_DEF)
+    check("deferred (b): graduation + all filters pass -> enters",
+          res["opened"] == 1 and pos is not None
+          and pos["source"] == "smart-watcher-select"
+          and pos["entry_features"].get("detection") == "smart-watcher"
+          and pos["entry_features"].get("gate") == "smart_select")
+    check("deferred (b): entry stamped at evaluation time "
+          "(migration ts), fire ts preserved for journaling",
+          pos is not None
+          and pos.get("born_ts") == _T1
+          and pos["entry_features"].get("fire_ts") == _T0
+          and pos["entry_features"].get("select", {}).get("ttg_s")
+          == 1800.0)
+    check("deferred (b): audit trail shows park then open",
+          [a["outcome"] for a in d["fire_audit"]
+           if a["mint"] == _MINT_DEF] == ["parked", "pending",
+                                          "opened"])
+finally:
+    restore()
+
+# (f, entered case) dedupe-ever: a fresh fire for an entered mint
+# never opens a second position.
+restore = _install_filter_fixture(_mig_index(_MINT_DEF, _T1),
+                                  _mig_curve(_T1),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_DEF, "DEF", _T1)],
+                       now=_T1)
+    check("deferred (f): fresh fire for an entered mint -> no "
+          "second entry",
+          res["opened"] == 0
+          and engD.account_state()["n_open"] == 1)
+finally:
+    restore()
+
+# (c) graduation + a filter fails -> does NOT enter (serial).
+_MINT_SER = "SelMintDefSer111111111111111111111111pump"
+_T2 = NOW - 800
+restore = _install_filter_fixture(_EMPTY_INDEX, _mig_curve(_T2),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_SER, "SER", _T2)],
+                       now=_T2)
+    check("deferred (c) setup: serial candidate parks pre-graduation",
+          res["parked"] == 1)
+finally:
+    restore()
+_T3 = _T2 + 60
+restore = _install_filter_fixture(
+    _mig_index(_MINT_SER, _T3, trader="SerialD",
+               launches=[_T3 - 100, _T3 - 200, _T3 - 300]),
+    _mig_curve(_T3), _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[], now=_T3)
+    d = engD._read()
+    check("deferred (c): graduation + serial_deployer -> NO entry, "
+          "dead_mint, rejection journaled",
+          res["opened"] == 0
+          and _MINT_SER not in d["positions"]
+          and _MINT_SER in d["dead_mints"]
+          and d["dead_mints"][_MINT_SER]["reason"]
+          == "smart_select: serial_deployer"
+          and d["select_journal"]["counts"].get(
+              "serial_deployer") == 1
+          and any(a["mint"] == _MINT_SER
+                  and a["outcome"] == "blocked"
+                  and "deferred reject" in a["reason"]
+                  for a in d["fire_audit"]))
+finally:
+    restore()
+
+# (d) unknown at evaluation -> does NOT enter (fail-closed).
+_MINT_UNK = "SelMintDefUnk111111111111111111111111pump"
+_T4 = NOW - 600
+restore = _install_filter_fixture(_EMPTY_INDEX, _mig_curve(_T4),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_UNK, "UNK", _T4)],
+                       now=_T4)
+    check("deferred (d) setup: unknown-curve candidate parks",
+          res["parked"] == 1)
+finally:
+    restore()
+_T5 = _T4 + 60
+_idx_unk = _mig_index(_MINT_UNK, _T5)
+_idx_unk["by_mint"][_MINT_UNK]["bonding_curve"] = ""
+restore = _install_filter_fixture(
+    _idx_unk,
+    {"trades": None, "created_ts": None, "oldest_sig": None,
+     "capped": False, "exhausted": False, "reason": "no curve"},
+    _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[], now=_T5)
+    d = engD._read()
+    check("deferred (d): graduation + unknown_curve at evaluation "
+          "-> NO entry, fail-closed reject",
+          res["opened"] == 0
+          and _MINT_UNK not in d["positions"]
+          and _MINT_UNK in d["dead_mints"]
+          and d["dead_mints"][_MINT_UNK]["reason"]
+          == "smart_select: unknown_curve"
+          and d["select_journal"]["counts"].get("unknown_curve") == 1)
+finally:
+    restore()
+
+# (e) window expiry -> dropped with reason; (f, dropped case)
+# dedupe-ever: a later fire never re-enters.
+_MINT_EXP = "SelMintDefExp111111111111111111111111pump"
+_T6 = NOW - 400
+restore = _install_filter_fixture(_EMPTY_INDEX, _mig_curve(_T6),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_EXP, "EXP", _T6)],
+                       now=_T6)
+    check("deferred (e) setup: expiry candidate parks",
+          res["parked"] == 1)
+finally:
+    restore()
+restore = _install_filter_fixture(_EMPTY_INDEX, _mig_curve(_T6),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[], now=_T6 + 1801)
+    d = engD._read()
+    check("deferred (e): no migration within 1800s of fire -> "
+          "dropped with window-expiry reason",
+          res["expired"] == 1
+          and _MINT_EXP not in d["watchlist"]
+          and _MINT_EXP in d["dead_mints"]
+          and "graduation window expired"
+          in d["dead_mints"][_MINT_EXP]["reason"]
+          and any(a["mint"] == _MINT_EXP
+                  and a["outcome"] == "dropped"
+                  for a in d["fire_audit"]))
+finally:
+    restore()
+_T7 = _T6 + 1900
+restore = _install_filter_fixture(_mig_index(_MINT_EXP, _T7),
+                                  _mig_curve(_T7),
+                                  _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_EXP, "EXP", _T7)],
+                       now=_T7)
+    d = engD._read()
+    check("deferred (f): fresh fire for an expired mint -> "
+          "skipped, never re-enters",
+          res["opened"] == 0
+          and _MINT_EXP not in d["positions"]
+          and _MINT_EXP in d["dead_mints"])
+finally:
+    restore()
+
+# (g) already-graduated fire still evaluates IMMEDIATELY (no park):
+# a graduated fire failing a filter goes straight to dead_mints.
+_MINT_IMM = "SelMintDefImm111111111111111111111111pump"
+_T8 = NOW - 200
+restore = _install_filter_fixture(
+    _mig_index(_MINT_IMM, _T8, trader="SerialD",
+               launches=[_T8 - 100, _T8 - 200, _T8 - 300]),
+    _mig_curve(_T8), _FakeSaturation({}))
+try:
+    res = SS.scan_once(engD, signals=[_fire(_MINT_IMM, "IMM", _T8)],
+                       now=_T8)
+    d = engD._read()
+    check("deferred (g): graduated fire + serial fail -> immediate "
+          "dead_mint, never parked",
+          res["parked"] == 0 and res["opened"] == 0
+          and _MINT_IMM in d["dead_mints"]
+          and _MINT_IMM not in d["watchlist"]
+          and not any(a["mint"] == _MINT_IMM
+                      and a["outcome"] == "parked"
+                      for a in d["fire_audit"]))
+finally:
+    restore()
 
 # ---------------- standard ladder exits ----------------
 # Drive MINT_P to 4x: legs A (2x) and B (3x) fire, leg C peaks 4x.
