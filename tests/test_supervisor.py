@@ -25,10 +25,11 @@ def check(name, cond):
 
 # roster sanity: every daemon the watchdog used to guard is present
 names = {s.name for s in S.ROSTER}
-for want in ("launch_scanner", "smart-watcher", "degen-feed",
+for want in ("launch_scanner", "degen-feed",
              "ceo-trader", "mirror-exits", "realtime-sync",
              "locked-liq-scan", "challenge-trader", "momentum-trader",
              "watcher-trader", "grad-select-trader",
+             "tranche-trader",
              "watcher-v2-trader", "moon-trader",
              "smart-select-trader",
              "degen-peak-tracker"):

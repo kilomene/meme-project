@@ -97,6 +97,13 @@ CFG = {
     # halts permanently; head-to-head vs grad_select decides
     # whether smart money adds value on top of the filters.
     "smart_select": {"window": 100, "min_trades": 100, "halt": True},
+    # Tranche lane (2026-10-30, user-ordered): grad_select's
+    # entries + 5FG8SAT5-style exits (25%@1.5x / 25%@3x / 50%
+    # trail 30% + one dip buyback). Same pre-registered verdict
+    # shape: 100 closes OR 7 days, expectancy <= 0 halts
+    # permanently; head-to-head vs grad_select decides whether
+    # the tranche exits add value on the same entries.
+    "tranche":      {"window": 100, "min_trades": 100, "halt": True},
 }
 
 class _StateError(RuntimeError):

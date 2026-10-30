@@ -99,6 +99,7 @@ ROSTER = [
     _script("ceo-trader"), _script("grad-trader"),
     _script("grad-raw-trader"), _script("momentum-trader"),
     _script("grad-select-trader"),
+    _script("tranche-trader"),
     _script("watcher-trader"),
     _script("watcher-v2-trader"),
     _script("moon-trader"),

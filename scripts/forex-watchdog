@@ -199,6 +199,21 @@ if ! pgrep -f "scripts/grad-select-trader" > /dev/null 2>&1; then
     after="$after + grad-select-trader"
 fi
 
+# Tranche trader: grad_select entries + tranche exits (2026-10-30,
+# user-ordered). $25 paper shots, tranche ladder + one dip
+# buyback, killswitch lane "tranche", pre-registered 100-close
+# or 7-day verdict. Paper only; NO cards in v1.
+# Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/tranche-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/tranche-trader \
+        >> "$HOME_DIR/log/tranche-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead tranche-trader" >> "$WLOG"
+    after="$after + tranche-trader"
+fi
+
 # Watcher trader: the smart-watcher convergence TRADING ARM
 # (2026-10-23, user-ordered). Consumes convergence fires off the
 # signal bus event-driven (~1s watch), $1 paper shots, user's

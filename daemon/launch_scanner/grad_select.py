@@ -688,7 +688,18 @@ def _evaluate(engine, cand, now, values):
 def _journal_rejection(engine, cand, verdict, now):
     """Append one filter rejection to the lane ledger's
     select_journal (counters by reason + bounded recent list).
-    Never raises."""
+    Never raises.
+
+    Also maintains counts_by_day: {WAT-date: {reason: n}}.
+    Added 2026-10-29 to resolve a reporting gap: the cumulative
+    counters alone cannot answer "how many rejections yesterday",
+    and the recent list is capped at 200 (it held only Oct 29
+    rejections by mid-morning). Day buckets make any day-window
+    exactly countable going forward. WAT date via gmtime(now+3600)
+    so day boundaries match the user's WAT days regardless of the
+    daemon's TZ. Day buckets are small counters (a handful of
+    reasons per day); no pruning.
+    """
     try:
         with engine._ledger_lock():
             d = engine._read()
@@ -698,6 +709,10 @@ def _journal_rejection(engine, cand, verdict, now):
             counts = j.setdefault("counts", {})
             reason = str(verdict.get("reason") or "unknown")
             counts[reason] = int(counts.get(reason) or 0) + 1
+            by_day = j.setdefault("counts_by_day", {})
+            day = time.strftime("%Y-%m-%d", time.gmtime(now + 3600))
+            day_counts = by_day.setdefault(day, {})
+            day_counts[reason] = int(day_counts.get(reason) or 0) + 1
             recent = j.setdefault("recent", [])
             recent.append({
                 "ts": now, "mint": str(cand.get("mint") or ""),
