@@ -85,7 +85,9 @@ ROSTER = [
     _module("market_monitor"), _module("signal_monitor"),
     _module("position_monitor"), _module("health_monitor"),
     _module("telegram"), _module("launch_scanner"),
-    _script("degen-feed"),
+    # degen-feed REMOVED 2026-10-30 (degen lane permanent kill, user
+    # order: lane not useful, remove forever; do not re-add without his
+    # explicit word).
     # smart-watcher REMOVED 2026-10-29 (full smart-money shutdown, user
     # order; do not re-add without his explicit word).
     # degen-peak-tracker REVIVED 2026-10-23: it was retired from the
@@ -100,10 +102,25 @@ ROSTER = [
     _script("grad-raw-trader"), _script("momentum-trader"),
     _script("grad-select-trader"),
     _script("tranche-trader"),
+    _script("tranche-protect-trader"),
+    _script("raw-tight-trader"),
+    # devnet-demo-trader ADDED 2026-10-30 (user order: devnet demo
+    # lane; mirrors grad_select paper entries to real devnet
+    # self-transfers, execution proof only, NO P&L by design).
+    # Runs under the venv python, NOT system python3: signing needs
+    # the 'solders' package, which only the venv has (verified
+    # 2026-10-30: system python3 crashed this daemon on start).
+    Spec("devnet-demo-trader",
+         ["/home/hatch/workspace/Forex-agent/.venv/bin/python",
+          "scripts/devnet-demo-trader"],
+         "scripts/devnet-demo-trader"),
     _script("watcher-trader"),
     _script("watcher-v2-trader"),
     _script("moon-trader"),
-    _script("smart-select-trader"),
+    # smart-select-trader REMOVED 2026-10-31 (permanent smart-money
+    # shutdown, user order 2026-10-29; trial never traded, 0 closes.
+    # Do not re-add without his explicit word; the watchdog has no
+    # stanza for it either, so nothing restarts it.)
     _script("realtime-sync"),
     _script("position-tracker"), _script("challenge-trader"),
 ]
@@ -145,26 +162,41 @@ class RestartPolicy:
 
 # ---- process table --------------------------------------------------------
 
-def _cmdline(pid):
+def _cmdline(pid, proc_dir="/proc"):
     try:
-        with open("/proc/%d/cmdline" % pid, "rb") as f:
-            return f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+        with open(os.path.join(proc_dir, "%d/cmdline" % pid),
+                  "rb") as f:
+            return f.read().replace(b"\0", b" ").decode("utf-8",
+                                                        "replace")
     except Exception:
         return ""
 
 
-def find_running(token):
-    """Pids whose cmdline contains the token AND python3 — token match
-    alone would adopt shells that merely mention the daemon."""
+def _is_python_cmd(cmd):
+    """True for a real interpreter command line: system python3 or a
+    venv bin/python. False for shells that merely mention a daemon."""
+    return "python3" in cmd or "/bin/python" in cmd
+
+
+def find_running(token, proc_dir="/proc"):
+    """Pids whose cmdline contains the token AND a python interpreter.
+
+    Token match alone would adopt shells that merely mention the
+    daemon. The interpreter check must accept the venv binary
+    (…/.venv/bin/python) as well as system python3: devnet-demo-trader
+    runs under the venv, and the old python3-only check meant the
+    supervisor could never adopt it — every supervisor restart
+    spawned a duplicate while the orphan kept running (orphans 1945,
+    1845, 1857, all 2026-10-30)."""
     out = []
-    for pid_s in os.listdir("/proc"):
+    for pid_s in os.listdir(proc_dir):
         if not pid_s.isdigit():
             continue
         pid = int(pid_s)
         if pid == os.getpid():
             continue
-        cmd = _cmdline(pid)
-        if token in cmd and "python3" in cmd:
+        cmd = _cmdline(pid, proc_dir)
+        if token in cmd and _is_python_cmd(cmd):
             out.append(pid)
     return sorted(out)
 
@@ -271,7 +303,19 @@ class Daemon:
         if self.state in ("backoff", "storm-hold", "init"):
             if self.policy.allowed(now) and now >= self.restart_at:
                 self.storm_alerted = False
-                self.spawn(now)
+                # Adopt-before-spawn (2026-10-31): a matching process
+                # may have appeared since death (watchdog/manual start,
+                # or a pre-existing duplicate). Adopt it instead of
+                # spawning a second instance that would fight over the
+                # same state; without this, a spawn against a live
+                # lock-holder would exit at once and loop into storm
+                # hold. Adoption is already this supervisor's core
+                # mechanism; this applies it at respawn time too.
+                pids = find_running(self.spec.token)
+                if pids:
+                    self.adopt(pids[0], now)
+                else:
+                    self.spawn(now)
 
 
 # ---- supervisor -------------------------------------------------------------

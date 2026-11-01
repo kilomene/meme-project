@@ -1332,7 +1332,7 @@ degen:
   shadow_max_hold_hours: 24.0       # shadow timeout: close whatever remains after 24h
   shadow_pending_timeout_minutes: 60.0  # shadow pending: drop first-sight holds that never get a price after 60m (no-data, not a loss)
   warn_enabled: false             # early-warning lane: UNCONFIRMED alerts for held-but-moving coins (main 1/100 stream untouched)
-  degen_lane_enabled: true        # degen lane: separate high-risk alert stream for manual trading (alerts-only, never paper entries)
+  degen_lane_enabled: false       # PERMANENT KILL 2026-10-30 (user order: lane not useful, remove forever) — degen lane cards off; revival only on his explicit word
   warn_min_score: 1.0             # warning floor: known score >= 1 (unknown/unscored stay silent)
   warn_max_per_hour: 4            # global rate limit for the warning lane
   warn_cooldown_hours: 0.5       # per-coin warning cooldown (0.5h = 30 minutes)

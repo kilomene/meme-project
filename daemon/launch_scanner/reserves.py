@@ -38,6 +38,7 @@ import logging
 import os
 import struct
 import time
+import urllib.parse
 import urllib.request
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.reserves")
@@ -101,10 +102,21 @@ def rpc_urls():
 
 
 def rpc(method, params, timeout=12):
-    """One JSON-RPC call with endpoint failover. None on failure."""
+    """One JSON-RPC call with endpoint failover. None on failure.
+
+    Failures are LOGGED per endpoint (host + exception type + HTTP
+    code when present) instead of swallowed silently: the old bare
+    `except: continue` turned every failure class into an identical
+    bare None, which made the 2026-10-30 unknown_curve burst
+    undiagnosable (every journal entry read curve_stats_error
+    "None"). Return contract unchanged: result or None. Only the
+    hostname is ever logged, never the URL: the Helius URL carries
+    an api-key query parameter.
+    """
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                        "params": params}).encode()
     for url in rpc_urls():
+        host = urllib.parse.urlparse(url).hostname or "unknown"
         try:
             req = urllib.request.Request(
                 url, data=body,
@@ -113,7 +125,15 @@ def rpc(method, params, timeout=12):
                 d = json.loads(r.read())
             if isinstance(d, dict) and d.get("result") is not None:
                 return d["result"]
-        except Exception:
+            if isinstance(d, dict) and d.get("error") is not None:
+                logger.warning("reserves rpc %s: %s returned JSON-RPC "
+                               "error %s", method, host,
+                               str(d["error"])[:160])
+        except Exception as e:
+            code = getattr(e, "code", None)
+            logger.warning("reserves rpc %s: %s failed (%s%s)",
+                           method, host, type(e).__name__,
+                           (" HTTP %s" % code) if code else "")
             continue
     return None
 

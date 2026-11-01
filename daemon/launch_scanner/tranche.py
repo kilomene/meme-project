@@ -195,6 +195,26 @@ def make_engine():
     eng.MAX_OPEN = MAX_OPEN
     eng.DAILY_ENTRY_CAP = DAILY_ENTRY_CAP
     eng.MAX_GRAD_AGE_S = MAX_GRAD_AGE_S
+    # Chase guard (2026-10-31, tightened same night from 600s to
+    # 120s): never buy a candidate that waited more than 2 minutes
+    # since first sighting. Today's ledger: prompt entries (<60s)
+    # won, delayed entries lost across every wait kind — slot waits
+    # (lane full, 1284 max-open skips), quote waits (40 no-quote +
+    # 39 no-pool-address skips on the 60-300s bucket alone) and
+    # evaluation waits. Prompt entries decide in ~13s, so 120s keeps
+    # a wide margin for legitimate slowness while dropping the
+    # waits the ledger says lose. Live tranche only; test lanes
+    # keep their own entry behavior.
+    eng.MAX_SLOT_WAIT_S = 120.0
+    # Exit fix (2026-10-31 night, user order): port the
+    # tranche_protect breakeven stop. Once leg A banks, the
+    # remaining legs' hard stop moves to breakeven, so a banked
+    # position can no longer retrace to -50% (the sized leak:
+    # 31 positions -$295.72 in-sample, 18 positions -$177.16 on
+    # Oct 31 alone). Same helper protect already proves live
+    # (14 protect-be closes Oct 31, +$94). Protect lane keeps
+    # running as the control record.
+    eng.PROTECT_AFTER_A = True
     eng.VERDICT_SAMPLE_CLOSES = VERDICT_SAMPLE_CLOSES
     eng.LEG_A_FRAC, eng.LEG_A_TARGET = LEG_A_FRAC, LEG_A_TARGET
     eng.LEG_B_FRAC, eng.LEG_B_TARGET = LEG_B_FRAC, LEG_B_TARGET
@@ -707,6 +727,11 @@ def maybe_buyback(engine, now=None):
         positions = engine.open_positions()
     except Exception:
         return []
+    if isinstance(positions, dict):
+        # Real grad engine returns {mint: position}; the test fake
+        # returns a list. Iterating the dict yields mint strings,
+        # which broke every live buyback check (pos.get on a str).
+        positions = list(positions.values())
     for pos in positions or []:
         try:
             mint = pos.get("mint") or ""
@@ -754,7 +779,11 @@ def maybe_buyback(engine, now=None):
                 "(cost $%.2f, funded from banked proceeds)",
                 pos.get("symbol"), tokens, filled, cost)
         except Exception as e:
-            logger.warning("tranche buyback %s failed: %s",
-                           pos.get("mint", "?")[:12], e)
+            # Never call pos.get() here: if pos is a mint string
+            # (dict-shaped positions), that raises again and escapes
+            # maybe_buyback entirely.
+            _mint = pos.get("mint", "?")[:12] if isinstance(
+                pos, dict) else str(pos)[:12]
+            logger.warning("tranche buyback %s failed: %s", _mint, e)
             continue
     return done

@@ -204,6 +204,38 @@ LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0   # sell half at 2x
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # half the remainder at 3x
 LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30   # final quarter on 30% trailing stop
 HARD_STOP_MULT = 0.50                  # hard exit at -50%
+# Test-lane stop variants (default: off — every existing lane keeps
+# the exact -50% behavior and "hard_stop_-50pct" reason). A lane
+# module sets these on its own isolated engine instance only:
+# PROTECT_AFTER_A moves the stop to breakeven once leg A has banked
+# (tranche_protect); a HARD_STOP_MULT override tightens it flat
+# (raw_tight). Never set on the shared base module.
+PROTECT_AFTER_A = False
+# MAX_SLOT_WAIT_S caps how long a candidate may wait since first
+# sighting before it is entered (chase guard, 2026-10-31): a coin that
+# sat on the watchlist while the lane was full and then gets a slot
+# minutes later must not be bought at whatever price it has run to
+# (6a81Pfhejw: seen 17:13, entered 17:30 at 38x graduation, -$11.56,
+# while prompt lanes banked +$310/+$174 on the same coin). None =
+# off. A lane module sets it on its own isolated engine instance
+# only. Candidates dropped by it are final (no retry): the lane's
+# 30-minute graduation window still governs re-sighting.
+MAX_SLOT_WAIT_S = None
+
+
+def _effective_stop(pos):
+    """(threshold multiple, close reason) for this position.
+
+    Pure: no I/O, safe to unit-test. The default path returns the
+    exact legacy values, so existing lanes and tests are untouched.
+    """
+    if PROTECT_AFTER_A and (pos.get("legs") or {}).get("a", {}).get("done"):
+        return 1.0, "hard_stop_protect_be"
+    if HARD_STOP_MULT != 0.50:
+        return HARD_STOP_MULT, "hard_stop_-%dpct" % int(round((1.0 - HARD_STOP_MULT) * 100))
+    return HARD_STOP_MULT, "hard_stop_-50pct"
+
+
 TIME_STOP_H = 24                       # hygiene backstop
 
 # Pre-registered verdict sample (see module docstring + ledger header).
@@ -772,6 +804,21 @@ def _consider_candidate(cand, now):
     if not ok:
         _mark_dead(mint, "veto: " + why)
         return _skip(mint, "veto at entry: %s" % why, True)
+
+    # Chase guard (2026-10-31): do not buy a stale candidate. A
+    # prompt entry decides seconds after sighting; a candidate that
+    # waited for a slot (or a quote) and only gets its decision
+    # minutes later is being bought at a moved price. Fail-open when
+    # no sighting timestamp exists; final when it fires, so the coin
+    # is not retried again at an even later price.
+    if MAX_SLOT_WAIT_S is not None:
+        seen = float(cand.get("first_seen_ts") or
+                     cand.get("created_ts") or 0)
+        if seen > 0 and now - seen > MAX_SLOT_WAIT_S:
+            return _skip(
+                mint,
+                "stale candidate: %.0fs since first seen "
+                "(chase guard)" % (now - seen), True)
 
     gas_in = _costs.tx_cost_usd(CHAIN, NOTIONAL_USD, venue=VENUE)
     eff_notional = NOTIONAL_USD - gas_in
@@ -1422,11 +1469,15 @@ def _poll_exits(price_fn):
                     pos["peak_price"] = px
                     pos["peak_ts"] = now  # F3: peak timing persists
 
-                # Hard stop first: -50% closes everything immediately.
-                if mult <= HARD_STOP_MULT:
-                    _close_remaining(pos, px, "hard_stop_-50pct")
+                # Hard stop first: closes everything immediately. The
+                # effective threshold is per-engine (see
+                # _effective_stop): default -50%; PROTECT_AFTER_A
+                # moves it to breakeven once leg A has banked.
+                stop_mult, stop_reason = _effective_stop(pos)
+                if mult <= stop_mult:
+                    _close_remaining(pos, px, stop_reason)
                     closes.append(_finalize(d, mint, pos,
-                                            "hard_stop_-50pct"))
+                                            stop_reason))
                     continue
                 # Time stop: 24h hygiene backstop.
                 if now - pos["entry_ts"] > TIME_STOP_H * 3600:

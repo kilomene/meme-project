@@ -50,6 +50,14 @@ SCHEMA_VERSION = 1
 # The hourly backup holds a shared lock for tens of seconds on large DBs.
 BUSY_TIMEOUT_S = 30.0
 
+# Retry budget for journal_add when the DB is locked (2026-10-31): the
+# 30s busy timeout alone was not always enough — 27 daemon-state
+# persist failures were logged on 2026-10-30 alone, all fail-soft but
+# lossy. A failed INSERT/COMMIT leaves nothing written (the _txn guard
+# rolls back), so a retry is a clean re-attempt, never a duplicate.
+_JOURNAL_ADD_RETRIES = 3
+_JOURNAL_ADD_RETRY_DELAYS_S = (0.5, 1.0)
+
 # Retry budget for the one-time schema apply when the DB is locked.
 _SCHEMA_APPLY_RETRIES = 10
 _SCHEMA_APPLY_BASE_DELAY_S = 0.5
@@ -265,26 +273,43 @@ class Store:
     def journal_add(self, entry: dict) -> int:
         """Add a journal entry. Top-level `kind` is required; `symbol`,
         `direction`, `outcome` are indexed when present. The whole dict is
-        kept as the JSON payload. Returns the row id."""
+        kept as the JSON payload. Returns the row id.
+
+        Retries a bounded number of times on 'database is locked'
+        only; non-lock errors raise immediately. A failed attempt
+        leaves nothing written (the _txn guard rolls back), so a
+        retry can never duplicate the row.
+        """
         if not isinstance(entry, dict):
             raise TypeError("journal entry must be a dict")
         if not entry.get("kind"):
             raise ValueError("journal entry requires a 'kind'")
-        with self._lock, self._txn():
-            cur = self._conn.execute(
-                "INSERT INTO journal(ts, kind, symbol, direction, outcome, payload) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    _utcnow(),
-                    entry.get("kind"),
-                    entry.get("symbol"),
-                    entry.get("direction"),
-                    entry.get("outcome"),
-                    json.dumps(entry),
-                ),
-            )
-            self._conn.commit()
-            return cur.lastrowid
+        last_exc = None
+        for attempt in range(_JOURNAL_ADD_RETRIES):
+            try:
+                with self._lock, self._txn():
+                    cur = self._conn.execute(
+                        "INSERT INTO journal(ts, kind, symbol, direction, outcome, payload) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            _utcnow(),
+                            entry.get("kind"),
+                            entry.get("symbol"),
+                            entry.get("direction"),
+                            entry.get("outcome"),
+                            json.dumps(entry),
+                        ),
+                    )
+                    self._conn.commit()
+                    return cur.lastrowid
+            except sqlite3.OperationalError as exc:
+                if not _is_locked_error(exc):
+                    raise
+                last_exc = exc
+                if attempt + 1 < _JOURNAL_ADD_RETRIES:
+                    time.sleep(_JOURNAL_ADD_RETRY_DELAYS_S[
+                        min(attempt, len(_JOURNAL_ADD_RETRY_DELAYS_S) - 1)])
+        raise last_exc
 
     def journal_query(self, limit: int = 100, **filters) -> list:
         """Query journal entries, newest first.

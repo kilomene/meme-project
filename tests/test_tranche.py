@@ -204,6 +204,26 @@ T._LAST_BUYBACK_CHECK = 0.0
 buys2 = T.maybe_buyback(fake, NOW)
 check("tranche: buyback never repeats", buys2 == [])
 
+# Regression (2026-10-30): the real grad engine's open_positions()
+# returns {mint: position}, not a list. Iterating the dict fed mint
+# strings into pos.get(), so every live buyback check failed and no
+# buyback ever fired. Dict-shaped positions must work identically.
+class DictFakeEngine(FakeEngine):
+    def open_positions(self):
+        return self.d["positions"]
+
+T._LAST_BUYBACK_CHECK = 0.0
+pos3 = base_pos()
+pos3["chain"] = "solana"
+pos3["entry_snapshot"] = {"liquidity": 30000.0}
+pos3["last_liquidity"] = 30000.0
+fake3 = DictFakeEngine({"positions": {"TESTMINT": pos3}, "closes": [],
+                        "created_ts": NOW - 3600})
+buys3 = T.maybe_buyback(fake3, NOW)
+check("tranche: buyback works with dict-shaped positions",
+      len(buys3) == 1 and fake3.d["positions"]["TESTMINT"].get(
+          "buyback_used") is True)
+
 # ---- deadline verdict (fake engine) ---------------------------------------
 # Profitable sample at the deadline -> SURVIVED, no halt.
 d = {"positions": {}, "closes": [

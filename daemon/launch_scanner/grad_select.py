@@ -425,9 +425,13 @@ def _trader_launches_24h(trader, now):
 
 def _rpc_err_text(res):
     """Short, safe text for a non-list RPC reply: error code + message
-    when present, otherwise the reply itself, truncated. Never raises,
+    when present, a distinct marker when the RPC returned nothing
+    (bare None must never again render as the string "None"),
+    otherwise the reply itself, truncated. Never raises,
     never carries credentials (public RPC error bodies only)."""
     try:
+        if res is None:
+            return "rpc_returned_none"
         if isinstance(res, dict):
             err = res.get("error")
             if isinstance(err, dict):
@@ -503,11 +507,11 @@ def _curve_stats(curve_addr):
                     "exhausted": exhausted,
                     "reason": None if exhausted else "not_exhausted"})
         return out
-    except Exception:
+    except Exception as e:
         return {"trades": None, "created_ts": None,
                 "oldest_sig": None, "capped": False,
                 "exhausted": False, "reason": "exception",
-                "rpc_error": None}
+                "rpc_error": type(e).__name__}
 
 
 def _creator_from_oldest_tx(oldest_sig):

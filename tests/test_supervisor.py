@@ -25,16 +25,19 @@ def check(name, cond):
 
 # roster sanity: every daemon the watchdog used to guard is present
 names = {s.name for s in S.ROSTER}
-for want in ("launch_scanner", "degen-feed",
+for want in ("launch_scanner",
              "ceo-trader", "mirror-exits", "realtime-sync",
              "locked-liq-scan", "challenge-trader", "momentum-trader",
              "watcher-trader", "grad-select-trader",
-             "tranche-trader",
+             "tranche-trader", "devnet-demo-trader",
              "watcher-v2-trader", "moon-trader",
-             "smart-select-trader",
+             "tranche-protect-trader", "raw-tight-trader",
              "degen-peak-tracker"):
     check("sup: roster has %s" % want, want in names)
-check("sup: roster size 26", len(S.ROSTER) == 26)
+check("sup: roster has no smart-select-trader",
+      "smart-select-trader" not in names)
+# 25 + tranche-protect-trader + raw-tight-trader (2026-10-31 test lanes).
+check("sup: roster size 27", len(S.ROSTER) == 27)
 
 # backoff ladder: 1,2,5,15,60,60...
 p = S.RestartPolicy()
@@ -88,6 +91,91 @@ sup = S.Supervisor(roster=[spec])
 sd = sup.state_dict(1000.0)
 check("sup: state has ts + daemons",
       sd["ts"] == 1000.0 and "dummy" in sd["daemons"])
+
+# find_running: venv python must match (devnet-demo-trader runs under
+# …/.venv/bin/python, and the old python3-only check meant the
+# supervisor could never adopt it, spawning a duplicate each restart)
+import tempfile
+_fake_proc = tempfile.mkdtemp(prefix="fakeproc_")
+
+
+def _fake_pid(pid, argv):
+    d = os.path.join(_fake_proc, str(pid))
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "cmdline"), "wb") as f:
+        f.write("\0".join(argv).encode() + b"\0")
+
+
+_fake_pid(1111, ["/home/hatch/workspace/Forex-agent/.venv/bin/python",
+                 "scripts/devnet-demo-trader"])
+_fake_pid(2222, ["python3", "scripts/grad-select-trader"])
+_fake_pid(3333, ["/bin/bash", "--norc", "-c",
+                 "ps aux | grep scripts/devnet-demo-trader"])
+_fake_pid(4444, ["python3", "scripts/other-daemon"])
+check("sup: find_running adopts venv trader",
+      S.find_running("scripts/devnet-demo-trader",
+                     proc_dir=_fake_proc) == [1111])
+check("sup: find_running adopts system python3 trader",
+      S.find_running("scripts/grad-select-trader",
+                     proc_dir=_fake_proc) == [2222])
+check("sup: find_running ignores shell mentioning token",
+      3333 not in S.find_running("scripts/devnet-demo-trader",
+                                 proc_dir=_fake_proc))
+check("sup: find_running ignores other tokens",
+      S.find_running("scripts/nope", proc_dir=_fake_proc) == [])
+
+# adopt-before-spawn (2026-10-31): a daemon in backoff/storm-hold/init
+# must adopt a matching process that appeared since death instead of
+# spawning a second instance. spawn is stubbed; find_running is stubbed
+# so no real process is touched.
+_real_find_running = S.find_running
+
+
+def _stub_find(pids):
+    def _f(token, proc_dir="/proc"):
+        return list(pids)
+    return _f
+
+
+def _stub_spawn(recorder):
+    def _spawn(now):
+        recorder.append(now)
+    return _spawn
+
+
+_now = 1000000.0
+_d = S.Daemon(S._script("test-adopt"))
+_d.state = "backoff"
+_d.restart_at = 0
+_spawned = []
+_d.spawn = _stub_spawn(_spawned)
+S.find_running = _stub_find([4242])
+_d.tick(_now)
+check("sup: tick adopts live match instead of spawning",
+      _d.state == "adopted" and _d.pid == 4242 and _spawned == [])
+S.find_running = _real_find_running
+
+_d2 = S.Daemon(S._script("test-spawn"))
+_d2.state = "backoff"
+_d2.restart_at = 0
+_spawned2 = []
+_d2.spawn = _stub_spawn(_spawned2)
+S.find_running = _stub_find([])
+_d2.tick(_now)
+check("sup: tick spawns when no match exists", _spawned2 == [_now])
+S.find_running = _real_find_running
+
+_d3 = S.Daemon(S._script("test-hold"))
+_d3.state = "storm-hold"
+_d3.restart_at = 0
+_d3.policy.hold_until = _now + 600.0
+_spawned3 = []
+_d3.spawn = _stub_spawn(_spawned3)
+S.find_running = _stub_find([4242])
+_d3.tick(_now)
+check("sup: storm-hold still gates adopt/spawn",
+      _d3.state == "storm-hold" and _spawned3 == [])
+S.find_running = _real_find_running
 
 print()
 if FAILS:

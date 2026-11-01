@@ -20,9 +20,9 @@ WHAT IT DOES NOT DO:
   - Never prints the secret key.
 
 REQUIREMENTS:
-  - Network egress to api.devnet.solana.com (blocked from the Hatch
-    sandbox VM as of 2026-09-22; run this from a machine with direct
-    egress, e.g. the user's own machine or the future VPS).
+  - Network egress to api.devnet.solana.com (noted blocked from the
+    Hatch sandbox VM as of 2026-09-22; re-verified reachable from
+    this VM on 2026-10-30 via getHealth + getBalance).
   - The devnet keypair funded with a little devnet SOL
     (https://faucet.solana.com).
 
@@ -60,7 +60,7 @@ def main() -> int:
         return 1
 
     print(f"connected: {pubkey}")
-    balance = ex.balance_sol()
+    balance = ex.get_balance_sol()
     print(f"devnet balance: {balance:.9f} SOL")
     if balance < 0.001:
         print("balance too low for smoke test — fund via "

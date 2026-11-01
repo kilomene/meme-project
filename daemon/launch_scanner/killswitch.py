@@ -104,6 +104,20 @@ CFG = {
     # permanently; head-to-head vs grad_select decides whether
     # the tranche exits add value on the same entries.
     "tranche":      {"window": 100, "min_trades": 100, "halt": True},
+    # Tranche-PROTECT test lane (2026-10-31, CEO diagnosis):
+    # tranche's entries + exits, except the remaining legs' hard
+    # stop moves to breakeven once leg A banks (31/31 leaked
+    # tranche closes banked A then stopped at -50%, -$295.72).
+    # Same verdict shape: 100 closes, expectancy <= 0 halts
+    # permanently; head-to-head vs live tranche same-window.
+    "tranche_protect": {"window": 100, "min_trades": 100, "halt": True},
+    # Raw-TIGHT test lane (2026-10-31, CEO diagnosis): grad_raw's
+    # spray with ONLY the hard stop tightened to -25% (halt window
+    # was 89% stop-outs). Same verdict shape: 100 closes,
+    # expectancy <= 0 halts permanently; head-to-head vs the
+    # halted raw lane's drain window is NOT a fair comparison —
+    # judge on its own expectancy + ex-top-1.
+    "raw_tight":    {"window": 100, "min_trades": 100, "halt": True},
 }
 
 class _StateError(RuntimeError):

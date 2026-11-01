@@ -32,18 +32,19 @@ after="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 # Degen feed v1: RETIRED 2026-10-14 — 1 win in 101 cards, replaced by Degen v2.
 # (Removed from watchdog; do not restart.)
 
-# Degen feed v3: Solana early-launch -> degen lane cards.
-# NOTE 2026-10-17: found dead since 2026-10-14 (crashed 7 min after start,
-# no supervisor covered it, degen-health has no cron). Added to watchdog
-# supervision — this is one of the two Solana card feeds the user gambles
-# on; it must not silently die. Standalone, not in forex-daemons.
-if ! pgrep -f "scripts/degen-feed$" > /dev/null 2>&1; then
-    cd "$AGENT_ROOT" || exit 2
-    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-feed \
-        > "$HOME_DIR/log/degen-feed.log" 2>&1 &
-    echo "$(ts) watchdog: restarted dead degen-feed" >> "$WLOG"
-    after="$after + degen-feed"
-fi
+# degen-feed stanza DISABLED 2026-10-30 (degen lane permanent kill, user order: lane not useful, remove forever; do not re-enable without his explicit word).
+# # Degen feed v3: Solana early-launch -> degen lane cards.
+# # NOTE 2026-10-17: found dead since 2026-10-14 (crashed 7 min after start,
+# # no supervisor covered it, degen-health has no cron). Added to watchdog
+# # supervision — this is one of the two Solana card feeds the user gambles
+# # on; it must not silently die. Standalone, not in forex-daemons.
+# if ! pgrep -f "scripts/degen-feed$" > /dev/null 2>&1; then
+#     cd "$AGENT_ROOT" || exit 2
+#     FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/degen-feed \
+#         > "$HOME_DIR/log/degen-feed.log" 2>&1 &
+#     echo "$(ts) watchdog: restarted dead degen-feed" >> "$WLOG"
+#     after="$after + degen-feed"
+# fi
 
 # Degen peak tracker: intraday peak multiples for the nightly learner.
 # REVIVED 2026-10-23 — it was wrongly retired 2026-10-14 "with Degen v1"
@@ -212,6 +213,38 @@ if ! pgrep -f "scripts/tranche-trader" > /dev/null 2>&1; then
         >> "$HOME_DIR/log/tranche-trader.log" 2>&1 &  # append: keep crash evidence
     echo "$(ts) watchdog: restarted dead tranche-trader" >> "$WLOG"
     after="$after + tranche-trader"
+fi
+
+# Tranche-protect + raw-tight test lanes (2026-10-31, CEO diagnosis).
+# Same fallback pattern as tranche-trader; supervisor roster is primary.
+if ! pgrep -f "scripts/tranche-protect-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/tranche-protect-trader \
+        >> "$HOME_DIR/log/tranche-protect-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead tranche-protect-trader" >> "$WLOG"
+    after="$after + tranche-protect-trader"
+fi
+if ! pgrep -f "scripts/raw-tight-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/raw-tight-trader \
+        >> "$HOME_DIR/log/raw-tight-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead raw-tight-trader" >> "$WLOG"
+    after="$after + raw-tight-trader"
+fi
+
+# Devnet demo trader: mirrors grad_select paper entries to real
+# devnet self-transfers (2026-10-30, user-ordered). Execution proof
+# only; NO P&L by design; devnet-only keypair, mainnet refused.
+# Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/devnet-demo-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    # venv python: signing needs 'solders', which system python3 lacks.
+    FOREX_AGENT_HOME="$HOME_DIR" nohup /home/hatch/workspace/Forex-agent/.venv/bin/python scripts/devnet-demo-trader \
+        >> "$HOME_DIR/log/devnet-demo-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead devnet-demo-trader" >> "$WLOG"
+    after="$after + devnet-demo-trader"
 fi
 
 # Watcher trader: the smart-watcher convergence TRADING ARM

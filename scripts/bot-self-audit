@@ -74,7 +74,7 @@ DECOMMISSIONED_NAME = "decommissioned.json"
 
 BACKUP_MAX_AGE_S = 2.5 * 3600
 DISK_MIN_FREE = 1 * 1024 ** 3
-BUS_STALE_S = 6 * 3600
+BUS_STALE_S = 24 * 3600  # decommission-aware 2026-10-31: the bus's bulk producers (smart-watcher, degen-feed) were killed by user order, so surviving producers are sparse by design and 8h+ gaps are normal; daemon liveness (check 1) remains the dead-feed backstop
 SPARK_STALE_S = 30 * 60
 LOCK_STALE_S = 3600
 ROTATE_BYTES = 50 * 1024 * 1024
