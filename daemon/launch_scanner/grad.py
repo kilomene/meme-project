@@ -211,6 +211,16 @@ HARD_STOP_MULT = 0.50                  # hard exit at -50%
 # (tranche_protect); a HARD_STOP_MULT override tightens it flat
 # (raw_tight). Never set on the shared base module.
 PROTECT_AFTER_A = False
+# TWAP EXIT (mimic_edge, 2026-11-01): when TWAP_SLICES is set,
+# poll_exits sells one equal slice per poll instead of the ladder
+# (the traced outside bot's sequenced-sell exit, paper-adapted:
+# the real recipients sold in 46-128 slices over 87s-7min; 64
+# slices at ~5s polls is ~5min). Default None = ladder behavior,
+# unchanged, for every existing lane. TWAP_MAX_HOLD_S is the TWAP
+# backstop (own reason strings, never the 24h label). A lane
+# module sets these on its own isolated engine instance only.
+TWAP_SLICES = None
+TWAP_MAX_HOLD_S = None
 # MAX_SLOT_WAIT_S caps how long a candidate may wait since first
 # sighting before it is entered (chase guard, 2026-10-31): a coin that
 # sat on the watchlist while the lane was full and then gets a slot
@@ -1102,9 +1112,69 @@ def _close_leg(pos, leg_key, exit_price, reason):
     return net
 
 
+def _close_twap_slice(pos, exit_price):
+    """Sell one equal TWAP slice (1/TWAP_SLICES of the original
+    tokens) at an honest exit. Mirrors _close_leg's fill + cost
+    treatment (one tx cost per slice, like the real recipients'
+    per-sell transactions). Returns realized USD for the slice."""
+    try:
+        n = int(TWAP_SLICES)
+    except Exception:
+        n = 0
+    if n <= 0:
+        return 0.0
+    tw = pos.setdefault("twap", {"slices": n, "done": 0,
+                                 "sold_tokens": 0.0, "sold_usd": 0.0})
+    if tw["done"] >= n:
+        return 0.0
+    slice_tokens = pos["tokens"] / n
+    try:
+        slice_usd = slice_tokens * exit_price
+        filled_exit = _fills.honest_exit(
+            exit_price, slice_usd,
+            pos.get("last_liquidity")
+            or pos["entry_snapshot"].get("liquidity") or None)
+    except Exception:
+        filled_exit = exit_price
+    gross = slice_tokens * filled_exit
+    gas_out = _costs.tx_cost_usd(pos["chain"], gross, venue=VENUE)
+    net = gross - gas_out
+    tw["done"] += 1
+    tw["sold_tokens"] = round(tw["sold_tokens"] + slice_tokens, 6)
+    tw["sold_usd"] = round(tw["sold_usd"] + net, 6)
+    tw["last_exit_price"] = filled_exit
+    pos["realized_usd"] = round(pos["realized_usd"] + net, 6)
+    return net
+
+
 def _close_remaining(pos, exit_price, reason):
     """Close all remaining legs as ONE combined exit (one tx cost) —
     same rule as ceo.py/mirror.py."""
+    if pos.get("twap") is not None:
+        # TWAP positions never touch the ladder legs: close ONLY
+        # the tokens the slices have not sold yet, as one exit.
+        # (Using the legs here would re-sell already-sold tokens.)
+        tw = pos["twap"]
+        remaining = pos["tokens"] - float(tw.get("sold_tokens") or 0)
+        if remaining <= 0:
+            return 0.0
+        try:
+            rem_usd = remaining * exit_price
+            filled_exit = _fills.honest_exit(
+                exit_price, rem_usd,
+                pos.get("last_liquidity")
+                or pos["entry_snapshot"].get("liquidity") or None)
+        except Exception:
+            filled_exit = exit_price
+        gross = remaining * filled_exit
+        gas_out = _costs.tx_cost_usd(pos["chain"], gross, venue=VENUE)
+        net = gross - gas_out
+        tw["remainder"] = {"tokens": round(remaining, 6),
+                           "exit_price": filled_exit,
+                           "realized_usd": round(net, 6),
+                           "exit_reason": reason}
+        pos["realized_usd"] = round(pos["realized_usd"] + net, 6)
+        return net
     open_legs = [k for k in ("a", "b", "c") if not pos["legs"][k]["done"]]
     if not open_legs:
         return 0.0
@@ -1239,6 +1309,12 @@ def _finalize(d, mint, pos, closed_reason):
         "exit_liquidity": pos.get("last_liquidity"),
         "transitions": list(pos.get("transitions") or []),
     }
+    if pos.get("twap") is not None:
+        # TWAP positions never used the ladder legs: the close
+        # record carries the slice journal instead of empty legs
+        # (so no leg-A bank is ever claimed for a TWAP close).
+        rec["legs"] = {}
+        rec["twap"] = dict(pos["twap"])
     rec.update(_peak_fields(pos))
     # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
     # branch, immediately before _close_remaining/_finalize — its
@@ -1349,6 +1425,17 @@ def _poll_exits(price_fn):
             try:
                 q = quotes.get(mint) or {}
                 px = float(q.get("px") or 0)
+                # TWAP positions must carry their slice journal
+                # BEFORE any exit path runs: the hard stop, the
+                # F2 dark-quote exit, and the unquotable backstop
+                # all call _close_remaining, which routes on the
+                # twap key — a first-poll stop on a position with
+                # no slices yet would otherwise take the ladder
+                # branch and mark ladder legs for a TWAP close.
+                if TWAP_SLICES is not None:
+                    pos.setdefault("twap", {
+                        "slices": TWAP_SLICES, "done": 0,
+                        "sold_tokens": 0.0, "sold_usd": 0.0})
                 # F5: refresh exit-time liquidity from the quote
                 # that priced this eval.
                 if float(q.get("liq") or 0) > 0:
@@ -1400,13 +1487,19 @@ def _poll_exits(price_fn):
                             d, mint, pos, _f2.F2_REASON))
                         continue
                     # Unknown price: skip this cycle — but past the
-                    # 24h backstop an unquotable token is dead, so
-                    # finalize at 0 (same rule as ceo/mirror).
-                    if now - pos["entry_ts"] > TIME_STOP_H * 3600:
-                        _close_remaining(pos, 0.0,
-                                         "time_stop_24h_unquotable")
+                    # backstop an unquotable token is dead, so
+                    # finalize at 0 (same rule as ceo/mirror; TWAP
+                    # instances use their own 60min backstop here
+                    # too, with its own reason, never the 24h label).
+                    _hold_s = TWAP_MAX_HOLD_S \
+                        if TWAP_SLICES is not None else TIME_STOP_H * 3600
+                    _uq_reason = "twap_time_stop_60min_unquotable" \
+                        if TWAP_SLICES is not None else \
+                        "time_stop_24h_unquotable"
+                    if now - pos["entry_ts"] > _hold_s:
+                        _close_remaining(pos, 0.0, _uq_reason)
                         closes.append(_finalize(
-                            d, mint, pos, "time_stop_24h_unquotable"))
+                            d, mint, pos, _uq_reason))
                     continue
                 entry = pos["entry_price"]
                 mult = px / entry if entry > 0 else 0
@@ -1478,6 +1571,35 @@ def _poll_exits(price_fn):
                     _close_remaining(pos, px, stop_reason)
                     closes.append(_finalize(d, mint, pos,
                                             stop_reason))
+                    continue
+                # TWAP EXIT (mimic_edge): the ladder below is
+                # replaced by fixed-fraction time slices — one per
+                # poll until the position is empty. The hard stop
+                # above still guards the unsold remainder, and the
+                # TWAP max-hold below replaces the 24h backstop
+                # for these positions (a dead coin must not sit
+                # 24h when the real exit finishes in minutes).
+                if TWAP_SLICES is not None:
+                    if TWAP_MAX_HOLD_S is not None and \
+                            now - pos["entry_ts"] > TWAP_MAX_HOLD_S:
+                        _close_remaining(pos, px,
+                                         "twap_time_stop_60min")
+                        closes.append(_finalize(
+                            d, mint, pos, "twap_time_stop_60min"))
+                        continue
+                    tw = pos.setdefault("twap", {
+                        "slices": TWAP_SLICES, "done": 0,
+                        "sold_tokens": 0.0, "sold_usd": 0.0})
+                    if tw["done"] >= TWAP_SLICES:
+                        closes.append(_finalize(
+                            d, mint, pos, "twap_complete"))
+                        continue
+                    _close_twap_slice(pos, px)
+                    if pos["twap"]["done"] >= TWAP_SLICES:
+                        closes.append(_finalize(
+                            d, mint, pos, "twap_complete"))
+                    else:
+                        _write(d)
                     continue
                 # Time stop: 24h hygiene backstop.
                 if now - pos["entry_ts"] > TIME_STOP_H * 3600:

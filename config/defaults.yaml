@@ -468,6 +468,7 @@ memecoin:
     SAYLOR: "76w6yEXHp9MRFr8MNpSXY3PmLNeYktpiMy8HbUSkpump"
     BABYKIMCHI: "KaEE36UcWo3hCgks3PVU8vYZ8ykkp8jyf8pBtVupump"
     DGENB3GSIY: "B3gsiynnGCcAdGPwigWyCnjy6t1hf8vR62ZDBwngpump"
+    NUT: "ERXoTjSZ58XdAdeinR4Mp9b3aQr375FvHdE9W5L2pump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -919,6 +920,7 @@ symbols:
   - SAYLOR
   - BABYKIMCHI
   - DGENB3GSIY
+  - NUT
 
 timeframes:
   - H1

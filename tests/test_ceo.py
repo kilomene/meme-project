@@ -423,9 +423,15 @@ exec(compile(open(AUDIT_SRC).read().split('if __name__ == "__main__":')[0],
 
 entries = _ns["supervised_daemons"]()
 names = {e["name"] for e in entries}
+# degen-feed removed 2026-10-30 (user-ordered permanent degen kill:
+# watchdog stanza commented out, so the audit correctly derives it
+# as NOT supervised — the old expectation here was stale, same class
+# as the 2026-10-29 supervisor-count fix after the smart-watcher kill).
 check("audit: supervised list derived incl. ceo-trader + core",
-      {"ceo-trader", "mirror-exits", "degen-feed", "launch_scanner",
+      {"ceo-trader", "mirror-exits", "launch_scanner",
        "telegram", "challenge-trader"} <= names)
+check("audit: degen-feed NOT supervised (permanent kill 2026-10-30)",
+      "degen-feed" not in names)
 # eagle-eye trio retired 2026-10-23 (user-ordered fix batch: output
 # had no consumer) — the roster must NOT resurrect them.
 check("audit: eagle-eye trio NOT supervised (retired 2026-10-23)",

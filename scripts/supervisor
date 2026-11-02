@@ -104,6 +104,11 @@ ROSTER = [
     _script("tranche-trader"),
     _script("tranche-protect-trader"),
     _script("raw-tight-trader"),
+    _script("mimic-trader"),
+    # mimic-edge-trader ADDED 2026-11-01 (user order: copy the
+    # edge — TWAP exit, -25% stop, 60min hold, launch filter).
+    # Supersedes mimic v1 (v1 entries killswitch-halted, draining).
+    _script("mimic-edge-trader"),
     # devnet-demo-trader ADDED 2026-10-30 (user order: devnet demo
     # lane; mirrors grad_select paper entries to real devnet
     # self-transfers, execution proof only, NO P&L by design).

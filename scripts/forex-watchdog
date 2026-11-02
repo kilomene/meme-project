@@ -232,6 +232,36 @@ if ! pgrep -f "scripts/raw-tight-trader" > /dev/null 2>&1; then
     after="$after + raw-tight-trader"
 fi
 
+# Mimic trader: the traced outside bot's launch game on paper
+# (2026-11-01, user-ordered). Unfiltered launch spray from the
+# PumpPortal new-token stream, live-quote entries, $25 paper shots,
+# killswitch lane "mimic", pre-registered 100-close verdict.
+# NO cards. Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/mimic-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/mimic-trader \
+        >> "$HOME_DIR/log/mimic-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead mimic-trader" >> "$WLOG"
+    after="$after + mimic-trader"
+fi
+
+# Mimic-edge trader: the redesigned mimic lane (2026-11-01,
+# user-ordered) — TWAP sequenced-sell exit, -25% stop, 60min max
+# hold, copycat/serial launch filter; killswitch lane
+# "mimic_edge", pre-registered 100-close verdict. NO cards.
+# Standalone daemon, not in forex-daemons. Check and restart.
+# (Primary keeper is the resident supervisor roster; this stanza
+# is the fallback, same pattern as the other standalone daemons.)
+if ! pgrep -f "scripts/mimic-edge-trader" > /dev/null 2>&1; then
+    cd "$AGENT_ROOT" || exit 2
+    FOREX_AGENT_HOME="$HOME_DIR" nohup python3 scripts/mimic-edge-trader \
+        >> "$HOME_DIR/log/mimic-edge-trader.log" 2>&1 &  # append: keep crash evidence
+    echo "$(ts) watchdog: restarted dead mimic-edge-trader" >> "$WLOG"
+    after="$after + mimic-edge-trader"
+fi
+
 # Devnet demo trader: mirrors grad_select paper entries to real
 # devnet self-transfers (2026-10-30, user-ordered). Execution proof
 # only; NO P&L by design; devnet-only keypair, mainnet refused.

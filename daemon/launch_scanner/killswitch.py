@@ -118,6 +118,22 @@ CFG = {
     # halted raw lane's drain window is NOT a fair comparison —
     # judge on its own expectancy + ex-top-1.
     "raw_tight":    {"window": 100, "min_trades": 100, "halt": True},
+    # Mimic lane (2026-11-01, user-ordered): the traced outside
+    # bot's launch game on paper — unfiltered launch spray from the
+    # PumpPortal new-token stream, live-quote entries, 120s launch
+    # window + chase guard. Same verdict shape: 100 closes,
+    # expectancy <= 0 halts permanently; exits are the provisional
+    # standard ladder until the whales' real sells are read.
+    "mimic":        {"window": 100, "min_trades": 100, "halt": True},
+    # Mimic-EDGE lane (2026-11-01, user-ordered redesign): the
+    # full copied edge — TWAP sequenced-sell exit (64 slices,
+    # ~5min), -25% stop on the unsold remainder, 60min max hold,
+    # and launch filtering (copycat ticker / serial deployer,
+    # >=3 in 24h rejected — grad_select's evidence filters
+    # adapted to launches; the outside bot's own launch filter
+    # is still unknown). Same verdict shape: 100 closes,
+    # expectancy <= 0 halts permanently. Supersedes mimic v1.
+    "mimic_edge":   {"window": 100, "min_trades": 100, "halt": True},
 }
 
 class _StateError(RuntimeError):

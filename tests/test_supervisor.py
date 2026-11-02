@@ -32,12 +32,14 @@ for want in ("launch_scanner",
              "tranche-trader", "devnet-demo-trader",
              "watcher-v2-trader", "moon-trader",
              "tranche-protect-trader", "raw-tight-trader",
-             "degen-peak-tracker"):
+             "mimic-trader", "mimic-edge-trader", "degen-peak-tracker"):
     check("sup: roster has %s" % want, want in names)
 check("sup: roster has no smart-select-trader",
       "smart-select-trader" not in names)
-# 25 + tranche-protect-trader + raw-tight-trader (2026-10-31 test lanes).
-check("sup: roster size 27", len(S.ROSTER) == 27)
+# 25 + tranche-protect-trader + raw-tight-trader (2026-10-31 test lanes)
+# + mimic-trader (2026-11-01 mimic lane)
+# + mimic-edge-trader (2026-11-01 mimic-edge redesign).
+check("sup: roster size 29", len(S.ROSTER) == 29)
 
 # backoff ladder: 1,2,5,15,60,60...
 p = S.RestartPolicy()
