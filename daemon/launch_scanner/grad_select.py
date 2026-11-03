@@ -659,14 +659,24 @@ def _evaluate(engine, cand, now, values):
             return _reject("unknown_copycat", values)
         days = state.get("days") or {}
         sym = _saturation._norm(symbol)
-        tally = int((days.get(_saturation._day_key(
-            int(now * 1000)), {}) or {}).get(sym) or 0)
-        tally += int((days.get(_saturation._day_key(
-            int((now - 86400) * 1000)), {}) or {}).get(sym) or 0)
-        wm_ms = float(state.get("wm_ts") or 0)
-        counted_self = bool(coin_created
-                            and wm_ms >= coin_created * 1000.0)
-        others = tally - (1 if counted_self else 0)
+        if sym == "?":
+            # Unknown-symbol placeholder, not a real ticker: never
+            # consult the tally for it. Literal '?' coins in the
+            # census would otherwise "farm" every symbol-less
+            # candidate once their two-day bucket sum passes the bar.
+            # (Fail-open for unknown tickers only; real tickers are
+            # checked exactly as before.)
+            tally = 0
+            others = 0
+        else:
+            tally = int((days.get(_saturation._day_key(
+                int(now * 1000)), {}) or {}).get(sym) or 0)
+            tally += int((days.get(_saturation._day_key(
+                int((now - 86400) * 1000)), {}) or {}).get(sym) or 0)
+            wm_ms = float(state.get("wm_ts") or 0)
+            counted_self = bool(coin_created
+                                and wm_ms >= coin_created * 1000.0)
+            others = tally - (1 if counted_self else 0)
         values["ticker_tally_24h"] = tally
         values["ticker_others_24h"] = others
         if others >= COPYCAT_MAX_OTHERS_24H:

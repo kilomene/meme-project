@@ -237,6 +237,14 @@ check("filter: copycat ticker (>=3 others/24h) REJECTED",
       and v["values"].get("ticker_others_24h") == 3)
 _SAT.counts = {}
 
+_SAT.counts = {"?": 6}   # literal '?' census bucket above the bar
+v = _eval(MINT_COPY, "?")
+check("filter: unknown-symbol '?' placeholder SKIPS copycat lookup",
+      v.get("reason") != "copycat_ticker"
+      and v["values"].get("ticker_tally_24h") == 0
+      and v["values"].get("ticker_others_24h") == 0)
+_SAT.counts = {}
+
 v = _eval(MINT_SLOW, "SLOWONE")
 check("filter: slow curve (TTG 2h) REJECTED",
       v["verdict"] == "reject" and v["reason"] == "slow_curve")

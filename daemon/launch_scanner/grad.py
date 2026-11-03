@@ -221,6 +221,15 @@ PROTECT_AFTER_A = False
 # module sets these on its own isolated engine instance only.
 TWAP_SLICES = None
 TWAP_MAX_HOLD_S = None
+# TWAP exit rate (edge2, 2026-11-02): slices sold per exit poll.
+# Default 1 = the edge behavior (64 polls, ~5min). A lane module
+# sets these on its own isolated engine instance only.
+# TWAP_ACCEL_BELOW_MULT: when the position's multiple falls below
+# it, the fall is accelerating, so dump faster still (the stop
+# below still guards the remainder). None = no acceleration.
+TWAP_SLICES_PER_POLL = 1
+TWAP_ACCEL_BELOW_MULT = None
+TWAP_ACCEL_SLICES_PER_POLL = None
 # MAX_SLOT_WAIT_S caps how long a candidate may wait since first
 # sighting before it is entered (chase guard, 2026-10-31): a coin that
 # sat on the watchlist while the lane was full and then gets a slot
@@ -1594,7 +1603,23 @@ def _poll_exits(price_fn):
                         closes.append(_finalize(
                             d, mint, pos, "twap_complete"))
                         continue
-                    _close_twap_slice(pos, px)
+                    # Exit rate: several slices per poll instead
+                    # of one — a decaying newborn loses less when
+                    # the position empties in ~80s than in ~5min
+                    # (edge's TWAP completes averaged ~0.93x: the
+                    # decay during the window ate the position).
+                    # Below the acceleration multiple the fall is
+                    # accelerating, so dump faster still; the -25%
+                    # stop below still guards any remainder.
+                    _per = TWAP_SLICES_PER_POLL or 1
+                    if TWAP_ACCEL_BELOW_MULT is not None and \
+                            TWAP_ACCEL_SLICES_PER_POLL and \
+                            mult < TWAP_ACCEL_BELOW_MULT:
+                        _per = TWAP_ACCEL_SLICES_PER_POLL
+                    for _ in range(int(_per)):
+                        if pos["twap"]["done"] >= TWAP_SLICES:
+                            break
+                        _close_twap_slice(pos, px)
                     if pos["twap"]["done"] >= TWAP_SLICES:
                         closes.append(_finalize(
                             d, mint, pos, "twap_complete"))

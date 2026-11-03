@@ -111,6 +111,19 @@ CFG = {
     # Same verdict shape: 100 closes, expectancy <= 0 halts
     # permanently; head-to-head vs live tranche same-window.
     "tranche_protect": {"window": 100, "min_trades": 100, "halt": True},
+    # Paper-LIVE lane (2026-11-02, user-ordered): a $10 PAPER
+    # account simulating live trading — tranche_protect's package
+    # (grad_select entries + staged/protect exits + buyback) at
+    # $1 stakes, MAX_OPEN 10. Same verdict shape: 100 closes OR
+    # 7 days, expectancy <= 0 halts permanently. PAPER ONLY —
+    # no real money, no real SOL, no real profit.
+    "paper_live":   {"window": 100, "min_trades": 100, "halt": True},
+    # Live10 demo mirror (2026-11-02, user-ordered): the $10 demo
+    # account split $2.50 x 4 live lanes (select, tranche,
+    # tranche_protect, raw), mirrored at $1 stakes. Verdict at
+    # 100 FUNDED mirrored closes, expectancy <= 0 halts the
+    # mirror permanently. PAPER ONLY.
+    "live10":       {"window": 100, "min_trades": 100, "halt": True},
     # Raw-TIGHT test lane (2026-10-31, CEO diagnosis): grad_raw's
     # spray with ONLY the hard stop tightened to -25% (halt window
     # was 89% stop-outs). Same verdict shape: 100 closes,
@@ -133,7 +146,15 @@ CFG = {
     # adapted to launches; the outside bot's own launch filter
     # is still unknown). Same verdict shape: 100 closes,
     # expectancy <= 0 halts permanently. Supersedes mimic v1.
+    # HALTED on verdict 2026-11-02 (100 closes, -$4.09/close).
     "mimic_edge":   {"window": 100, "min_trades": 100, "halt": True},
+    # Mimic-EDGE2 lane (2026-11-02, user-ordered thorough fix of
+    # edge's three limits): edge's design with ONLY the exit rate
+    # changed — TWAP 64 slices at 4/poll (~80s) + 8/poll below
+    # 0.90x (edge's ~5min window decayed completes to ~0.93x and
+    # stops gapped to 0.16x). Same verdict shape: 100 closes,
+    # expectancy <= 0 halts permanently. Supersedes mimic_edge.
+    "mimic_edge2":  {"window": 100, "min_trades": 100, "halt": True},
 }
 
 class _StateError(RuntimeError):

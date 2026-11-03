@@ -31,15 +31,17 @@ for want in ("launch_scanner",
              "watcher-trader", "grad-select-trader",
              "tranche-trader", "devnet-demo-trader",
              "watcher-v2-trader", "moon-trader",
-             "tranche-protect-trader", "raw-tight-trader",
-             "mimic-trader", "mimic-edge-trader", "degen-peak-tracker"):
+             "tranche-protect-trader", "live10-demo-mirror",
+             "raw-tight-trader", "degen-peak-tracker"):
     check("sup: roster has %s" % want, want in names)
 check("sup: roster has no smart-select-trader",
       "smart-select-trader" not in names)
 # 25 + tranche-protect-trader + raw-tight-trader (2026-10-31 test lanes)
-# + mimic-trader (2026-11-01 mimic lane)
-# + mimic-edge-trader (2026-11-01 mimic-edge redesign).
-check("sup: roster size 29", len(S.ROSTER) == 29)
+# = 27. Mimic family (mimic, mimic-edge, mimic-edge2) REMOVED
+# 2026-11-02 on the user's permanent-kill order (unprofitable).
+# + live10-demo-mirror (2026-11-02 $10 split across live lanes;
+# paper-live-trader superseded same day, 0 trades — roster stays 28).
+check("sup: roster size 28", len(S.ROSTER) == 28)
 
 # backoff ladder: 1,2,5,15,60,60...
 p = S.RestartPolicy()
