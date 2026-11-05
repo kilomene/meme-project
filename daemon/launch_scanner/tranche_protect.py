@@ -198,6 +198,10 @@ def make_engine():
     eng.MAX_OPEN = MAX_OPEN
     eng.DAILY_ENTRY_CAP = DAILY_ENTRY_CAP
     eng.MAX_GRAD_AGE_S = MAX_GRAD_AGE_S
+    eng.MAX_SLOT_WAIT_S = 120.0  # Ported from tranche 2026-11-05:
+    # tranche caps the entry chase at 120s; protect had no cap
+    # (grad.py default None) — the only rule difference between
+    # the two lanes, and the ledger says the capped lane wins.
     eng.VERDICT_SAMPLE_CLOSES = VERDICT_SAMPLE_CLOSES
     eng.LEG_A_FRAC, eng.LEG_A_TARGET = LEG_A_FRAC, LEG_A_TARGET
     eng.LEG_B_FRAC, eng.LEG_B_TARGET = LEG_B_FRAC, LEG_B_TARGET

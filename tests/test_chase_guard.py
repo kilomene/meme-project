@@ -5,8 +5,9 @@ Plain script: run with the repo venv python (never pytest). Uses a temp
 FOREX_AGENT_HOME so no live ledger, killswitch state, or verdict chain
 is ever touched. Covers: grad.py MAX_SLOT_WAIT_S default (off), the
 guard branch in _consider_candidate (stale -> final skip, missing
-timestamp -> fail-open), tranche's engine setting (600s), and that no
-other lane module sets it (protect/raw_tight stay pure tests,
+timestamp -> fail-open), tranche's and tranche_protect's engine
+settings (120s; protect ported from tranche 2026-11-05), and that no
+other lane module sets it (raw_tight stays a pure test,
 grad_select/grad_raw untouched).
 """
 
@@ -65,6 +66,10 @@ for mod_file, label in (
         check("eng.MAX_SLOT_WAIT_S = 120.0" in src,
               "tranche make_engine sets 120s chase guard "
               "(tightened from 600s, 2026-10-31 night)")
+    elif label == "tranche_protect":
+        check("eng.MAX_SLOT_WAIT_S = 120.0" in src,
+              "tranche_protect make_engine sets 120s chase guard "
+              "(ported from tranche, 2026-11-05)")
     else:
         check(not sets, "%s does not set MAX_SLOT_WAIT_S" % label)
 

@@ -6,12 +6,13 @@ One $10 total: $2.50 each to grad_select, tranche, tranche_protect
 and grad_raw (the four live entry lanes; momentum is tiny and
 negative all-time, hl_mirror is a mirror book, not an entry lane,
 so neither gets a share). Each lane's paper closes are mirrored
-at $1 stakes: every paper close contributes paper_pnl * (1/25),
+at $2 stakes (raised from $1 on the user's 2026-11-05 order):
+every paper close contributes paper_pnl * (2/25),
 because all four lanes stake $25 paper per trade.
 
 Funding rule (what makes it behave like a real $10 account): a
-lane mirrors a close only while its balance holds at least $1.00
-(the next $1 stake). Below $1.00 the lane is unfunded: its closes
+lane mirrors a close only while its balance holds at least $2.00
+(the next $2 stake). Below $2.00 the lane is unfunded: its closes
 are still recorded, but they contribute $0 — a broke lane cannot
 open new trades. Balances therefore cannot silently trade on
 money the account does not have.
@@ -65,10 +66,10 @@ LANES = {
 }
 SHARE_START = 2.50
 TOTAL_START = 10.00
-STAKE = 1.00
+STAKE = 2.00
 PAPER_STAKE = 25.00
-SCALE = STAKE / PAPER_STAKE  # 0.04: $25 paper trade -> $1 live10 trade
-MIN_BALANCE = 1.00
+SCALE = STAKE / PAPER_STAKE  # 0.08: $25 paper trade -> $2 live10 trade
+MIN_BALANCE = 2.00
 VERDICT_SAMPLE_CLOSES = 100
 POLL_SECS = 30
 SOL_FALLBACK_USD = 94.08
@@ -148,8 +149,24 @@ def _atomic_write(path, data):
 
 
 def load_ledger():
-    """Read the live10 ledger, creating it on first run. Never
-    raises (returns a fresh ledger on any read failure)."""
+    """Read the live10 ledger, creating it on first run ONLY.
+
+    Fail-closed: if a ledger file exists but cannot be read or
+    lacks the lane table, raise instead of overwriting it. The old
+    fail-open form silently re-seeded a fresh $10 ledger over the
+    account's real history on a restart (2026-11-04 11:14 WAT:
+    36 funded closes, 5 wins, net +$22.46 wiped to a fresh split).
+    A corrupt ledger must surface loudly in the log, never silently
+    reset. The poll loop catches the raise, logs it, and retries
+    without touching the file.
+    """
+    if not os.path.exists(LEDGER_PATH):
+        d = new_ledger()
+        try:
+            _atomic_write(LEDGER_PATH, d)
+        except Exception:
+            pass
+        return d
     try:
         with open(LEDGER_PATH) as f:
             d = json.load(f)
@@ -157,12 +174,23 @@ def load_ledger():
             return d
     except Exception:
         pass
-    d = new_ledger()
+    # Live file present but unreadable (2026-11-04 15:08 WAT: a
+    # runtime restart left it 0 bytes). Fall back to the shadow
+    # copy the mirror rewrites after every successful poll; the
+    # caller rewrites the live file from it on the next poll. Never
+    # silently re-seed: with no usable shadow copy, raise loudly.
+    bak = LEDGER_PATH + ".bak"
     try:
-        _atomic_write(LEDGER_PATH, d)
+        with open(bak) as f:
+            d = json.load(f)
+        if isinstance(d, dict) and "lanes" in d:
+            logger.warning("live10 ledger unreadable, recovered "
+                           "from shadow copy %s", bak)
+            return d
     except Exception:
         pass
-    return d
+    raise ValueError("live10 ledger unreadable and no usable shadow "
+                     "copy: %s" % LEDGER_PATH)
 
 
 def apply_close(led, lane, close):
@@ -303,12 +331,20 @@ def poll_once():
         _atomic_write(LEDGER_PATH, led)
     except Exception as e:
         logger.warning("live10 ledger write failed: %s", e)
+        return new
+    # Shadow copy for restart-truncation recovery: rewritten after
+    # every successful live write, best-effort. load_ledger falls
+    # back to it when the live file is unreadable.
+    try:
+        _atomic_write(LEDGER_PATH + ".bak", led)
+    except Exception as e:
+        logger.warning("live10 shadow write failed: %s", e)
     return new
 
 
 def main():
     logger.warning("live10-demo-mirror started (paper only, $10 split "
-                   "$2.50 x 4 live lanes, $1 stakes, verdict sample "
+                   "$2.50 x 4 live lanes, $2 stakes, verdict sample "
                    "%d funded closes)", VERDICT_SAMPLE_CLOSES)
     while True:
         try:
