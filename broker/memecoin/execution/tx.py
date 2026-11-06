@@ -91,3 +91,150 @@ def signature_str(tx) -> str:
         raise BrokerError(BROKER_UNAVAILABLE,
                           "transaction is not signed yet")
     return str(tx.signatures[0])
+
+
+# ---------------------------------------------------------------------
+# Versioned (v0) transactions — Jupiter's swap API returns base64
+# versioned transactions. Legacy builders above cannot represent
+# them (address lookup tables, v0 message). These helpers mirror
+# the legacy ones: deserialize -> sign -> serialize.
+# ---------------------------------------------------------------------
+
+# Program ids a Jupiter swap transaction is allowed to touch. Any
+# other program id in a swap tx is refused before signing (the swap
+# tx the API returns is trusted as built — this is the check that
+# it only touches the expected programs).
+JUPITER_AGGREGATOR_PROGRAM_ID = \
+    "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+_TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+_ASSOCIATED_TOKEN_PROGRAM_ID = \
+    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+_SYSTEM_PROGRAM_ID = "11111111111111111111111111111111"
+_COMPUTE_BUDGET_PROGRAM_ID = \
+    "ComputeBudget111111111111111111111111111111"
+_ADDRESS_LOOKUP_TABLE_PROGRAM_ID = \
+    "AddressLookupTab1e1111111111111111111111111111111"
+
+_ALLOWED_SWAP_PROGRAM_IDS = frozenset([
+    JUPITER_AGGREGATOR_PROGRAM_ID,
+    _TOKEN_PROGRAM_ID,
+    _TOKEN_2022_PROGRAM_ID,
+    _ASSOCIATED_TOKEN_PROGRAM_ID,
+    _SYSTEM_PROGRAM_ID,
+    _COMPUTE_BUDGET_PROGRAM_ID,
+    _ADDRESS_LOOKUP_TABLE_PROGRAM_ID,
+])
+
+
+def deserialize_versioned_tx(b64_tx: str):
+    """Decode a base64 versioned (v0) transaction. Raises
+    BROKER_UNAVAILABLE on garbage."""
+    _require_solders()
+    from solders.transaction import VersionedTransaction
+    try:
+        raw = base64.b64decode((b64_tx or "").strip(), validate=True)
+    except Exception as exc:
+        raise BrokerError(BROKER_UNAVAILABLE,
+                          "swap transaction is not valid base64"
+                          ) from exc
+    try:
+        return VersionedTransaction.from_bytes(raw)
+    except Exception as exc:
+        raise BrokerError(BROKER_UNAVAILABLE,
+                          "swap transaction is not a valid versioned "
+                          "transaction") from exc
+
+
+def sign_versioned_tx(vtx, keypair):
+    """Sign a versioned transaction with one keypair.
+
+    solders 0.20 has no in-place sign on VersionedTransaction —
+    signing happens at construction — so this rebuilds the
+    transaction from its message with the keypair (deterministic
+    Ed25519: the rebuilt signature equals a constructor-signed one
+    byte for byte). Returns (signed_vtx, signature_bytes)."""
+    _require_solders()
+    from solders.transaction import VersionedTransaction
+    try:
+        signed = VersionedTransaction(vtx.message, [keypair])
+    except Exception as exc:
+        raise BrokerError(BROKER_UNAVAILABLE,
+                          "failed to sign versioned transaction"
+                          ) from exc
+    sigs = signed.signatures
+    if not sigs:
+        raise BrokerError(BROKER_UNAVAILABLE,
+                          "versioned transaction has no signature "
+                          "after signing")
+    return signed, bytes(sigs[0])
+
+
+def versioned_tx_to_base64(vtx) -> str:
+    """Serialize a SIGNED versioned transaction for sendTransaction."""
+    _require_solders()
+    return base64.b64encode(bytes(vtx)).decode("ascii")
+
+
+def versioned_signature_str(vtx) -> str:
+    """Base58 signature of a signed versioned transaction."""
+    _require_solders()
+    sigs = vtx.signatures
+    if not sigs or not sigs[0]:
+        raise BrokerError(BROKER_UNAVAILABLE,
+                          "versioned transaction is not signed yet")
+    return str(sigs[0])
+
+
+def versioned_tx_program_ids(vtx):
+    """Program ids (base58) used by a versioned transaction's
+    instructions."""
+    _require_solders()
+    out = []
+    for ix in vtx.message.instructions:
+        try:
+            pid = ix.program_id()
+        except Exception:
+            pid = vtx.message.account_keys[ix.program_id_index]
+        out.append(str(pid))
+    return out
+
+
+def versioned_tx_account_keys(vtx):
+    """All account keys (base58) in a versioned transaction's
+    message, in order. The first is the fee payer."""
+    _require_solders()
+    return [str(k) for k in vtx.message.account_keys]
+
+
+def check_swap_tx(vtx, payer: str, input_mint: str,
+                  output_mint: str) -> None:
+    """Sanity-check a Jupiter swap transaction BEFORE signing.
+
+    Refuses (raises BROKER_UNAVAILABLE) when:
+      * the fee payer is not our wallet,
+      * any instruction uses a program outside the allowlist,
+      * the expected input/output mints do not appear among the
+        transaction's accounts.
+    Multi-hop routes may touch intermediate mints — those are not
+    rejected, only the program allowlist is strict. Never raises on
+    a clean tx."""
+    _require_solders()
+    keys = versioned_tx_account_keys(vtx)
+    if not keys or keys[0] != payer:
+        raise BrokerError(
+            BROKER_UNAVAILABLE,
+            "swap transaction fee payer is not our wallet — "
+            "refusing to sign")
+    for pid in versioned_tx_program_ids(vtx):
+        if pid not in _ALLOWED_SWAP_PROGRAM_IDS:
+            raise BrokerError(
+                BROKER_UNAVAILABLE,
+                "swap transaction uses unexpected program %s — "
+                "refusing to sign" % pid)
+    for mint in (input_mint, output_mint):
+        if mint and mint not in keys:
+            raise BrokerError(
+                BROKER_UNAVAILABLE,
+                "swap transaction does not touch expected mint %s — "
+                "refusing to sign" % mint[:16])

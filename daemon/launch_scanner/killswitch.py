@@ -85,6 +85,13 @@ CFG = {
     # halts permanently; grad.py's engine enforces the boundary
     # in-ledger via halt_lane() at close #100.
     "grad_select":  {"window": 100, "min_trades": 100, "halt": True},
+    # Graduation SELECT LIVE lane (2026-11-06, mainnet build): the
+    # paper grad_select lane with real $1 fills. SEPARATE lane from
+    # grad_select so live halts never touch the paper lane's state.
+    # Same pre-registered verdict: 100 closes, expectancy <= 0
+    # halts permanently; live_select.py enforces the boundary
+    # in-ledger via halt_lane() at close #100.
+    "grad_select_live": {"window": 100, "min_trades": 100, "halt": True},
     # Moon-bag lane (2026-10-26, user-ordered): grad_raw's spray
     # with ONLY the final-leg exit changed (50% trailing stop, no
     # 24h time stop), $1 stakes. Same pre-registered verdict shape:

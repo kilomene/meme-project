@@ -37,6 +37,19 @@ def _get_json(url: str, params: Dict[str, str],
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        # Surface the status + a short body excerpt so callers can
+        # tell "no route" (400) from "rate-limited / down" (429/5xx).
+        # The body is an API error message, never a secret.
+        try:
+            body = exc.read().decode("utf-8", "replace")[:200]
+        except Exception:
+            body = ""
+        raise BrokerError(BROKER_UNAVAILABLE,
+                          f"jupiter quote failed (HTTP {exc.code})",
+                          detail={"reason": "jupiter_http_error",
+                                  "http_status": exc.code,
+                                  "body": body}) from exc
     except (urllib.error.URLError, OSError, TimeoutError,
             ValueError) as exc:
         raise BrokerError(BROKER_UNAVAILABLE,
@@ -85,11 +98,15 @@ class JupiterClient:
             self._timeout)
 
     def get_swap_transaction(self, quote: Dict[str, Any],
-                             user_pubkey: str) -> Dict[str, Any]:
+                             user_pubkey: str,
+                             prioritization_fee_lamports: int = None
+                             ) -> Dict[str, Any]:
         """Build the swap transaction for a quote. Returns the /v6/swap
         response (contains base64 'swapTransaction')."""
+        payload = {"quoteResponse": quote, "userPublicKey": user_pubkey,
+                   "wrapAndUnwrapSol": True}
+        if prioritization_fee_lamports is not None:
+            payload["prioritizationFeeLamports"] = int(
+                prioritization_fee_lamports)
         return _post_json(
-            f"{self._base}/v6/swap",
-            {"quoteResponse": quote, "userPublicKey": user_pubkey,
-             "wrapAndUnwrapSol": True},
-            self._timeout)
+            f"{self._base}/v6/swap", payload, self._timeout)
