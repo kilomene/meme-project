@@ -68,12 +68,14 @@ def main():
     recorded = 0
     for mint, sym in WATCHLIST.items():
         path = os.path.join(HISTDIR, f"{sym}.jsonl")
-        # Skip if we already have this hour
+        # Skip if we already have this hour; remember last close for sanity check
+        last_price = None
         try:
             with open(path) as f:
                 for line in f:
                     pass
                 last = json.loads(line)
+                last_price = last.get("c") or None
                 if last.get("ts", 0) >= hour_ts:
                     continue
         except (FileNotFoundError, ValueError, StopIteration):
@@ -82,6 +84,13 @@ def main():
             info = get_price(mint)
             if not info or not info["price"]:
                 print(f"{sym}: no price")
+                continue
+            # Sanity guard: DexScreener occasionally returns a bogus pair
+            # (2026-11-06: PYTH $322.17 vs $0.065 prior — ~4950x jump).
+            # Hourly moves >10x are not real for these established tokens;
+            # skip the hour rather than poison the 30d history.
+            if last_price and not (last_price / 10 <= info["price"] <= last_price * 10):
+                print(f"{sym}: implausible ${info['price']:.6f} vs last ${last_price:.6f} — skipped")
                 continue
             candle = {"ts": hour_ts, "o": info["price"], "h": info["price"],
                       "l": info["price"], "c": info["price"], "v": info["vol24h"],
