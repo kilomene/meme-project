@@ -471,6 +471,10 @@ memecoin:
     NUT: "ERXoTjSZ58XdAdeinR4Mp9b3aQr375FvHdE9W5L2pump"
     DGENCHJGAU: "CHjgAurRkfkcoJpiFCVhpU7uxbm1jKkDcNcnG64xpump"
     DGENF49NCW: "F49ncWoGVf2EYpg4iqbkhuMvyLRgJYSrTMT3jCUSpump"
+    HAKUTAKU: "21azpu32qfuNZR6TkKdUZKVnDtmvTUSBrXxhRFE5pump"
+    MEME2: "CuDaiesYbXQgAJsMowt61k6EhhS2sjbao3g9i3GMpump"
+    NOTION: "4C6LMX3q8iwShzW6j6A71NAUCgZ9G72T93hh4bKDpump"
+    LAURA: "6dRcA4MBdxHFwRbARnwwAu3Y8eek6GzfyWEHgy3pump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -925,6 +929,10 @@ symbols:
   - NUT
   - DGENCHJGAU
   - DGENF49NCW
+  - HAKUTAKU
+  - MEME2
+  - NOTION
+  - LAURA
 
 timeframes:
   - H1
