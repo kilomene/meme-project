@@ -40,6 +40,7 @@ from broker.memecoin.execution.mainnet_executor import (
 from daemon.launch_scanner import grad_raw as _raw
 from daemon.launch_scanner import grad_select as _sel
 from daemon.launch_scanner import live_select
+from daemon.launch_scanner import saturation as _sat
 
 _PASSED = 0
 
@@ -152,24 +153,23 @@ def _paper_engine(tmp):
 
 
 class _FakeSaturation:
-    """Ticker-saturation tally stub: fixed day buckets."""
+    """Ticker-saturation tally stub: per-ticker launch timestamps."""
 
-    def __init__(self, days, updated, wm_ts):
-        self._days = days
+    def __init__(self, launches, updated, wm_ts):
+        self._launches = launches
         self._updated = updated
         self._wm_ts = wm_ts
 
     def _refresh_if_stale(self):
-        return {"updated": self._updated, "days": self._days,
+        return {"updated": self._updated, "launches": self._launches,
                 "wm_ts": self._wm_ts}
-
-    @staticmethod
-    def _day_key(ms):
-        return time.strftime("%Y-%m-%d", time.gmtime(ms / 1000.0))
 
     @staticmethod
     def _norm(symbol):
         return str(symbol or "?").strip().upper() or "?"
+
+    def rolling_count(self, state, symbol, window_s=86400, now_s=None):
+        return _sat.rolling_count(state, symbol, window_s, now_s)
 
 
 def main():
@@ -184,7 +184,7 @@ def main():
     curves = {}   # mint -> {"trades", "created_ts", ...}
     births = {}   # mint -> {"trader", "ts"}
     migs = {}     # mint -> {"pool": pool_addr}
-    tally_days = {}
+    tally_launches = {}
 
     _sel._index_refresh = lambda n: None
     _sel._INDEX = {"by_mint": births, "by_mig": migs,
@@ -195,7 +195,7 @@ def main():
         addr, {"trades": None, "reason": "no curve"})
     _sel._creator_from_oldest_tx = lambda sig: ""
     _sel._saturation = _FakeSaturation(
-        tally_days, updated=now, wm_ts=now * 1000.0)
+        tally_launches, updated=now, wm_ts=now * 1000.0)
 
     def cand(mint, symbol="TEST", source="pumpportal-migration",
              created_offset=600, pool="pool1"):
@@ -241,12 +241,12 @@ def main():
     births[m] = {"trader": "creator_ok", "ts": now - 7800}
     curve_for(m, created_offset=7800)
     cases.append((cand(m), "reject", "slow_curve"))
-    # 5. copycat ticker (5 others in the last 24h)
+    # 5. copycat ticker (5 launches in the last 24h -> 4 others)
     m = _mint("copy1")
     births[m] = {"trader": "creator_ok", "ts": now - 2400}
     curve_for(m)
-    day = time.strftime("%Y-%m-%d", time.gmtime(now))
-    tally_days[day] = {"COPY": 5}
+    tally_launches["COPY"] = [int(now * 1000) - i * 3600 * 1000
+                              for i in (1, 2, 3, 4, 5)]
     cases.append((cand(m, symbol="COPY"), "reject", "copycat_ticker"))
     # (The COPY tally stays set: it only affects the COPY symbol,
     # and every other case uses a different symbol.)

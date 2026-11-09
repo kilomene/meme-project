@@ -27,6 +27,7 @@ from daemon.launch_scanner import grad as GATED
 from daemon.launch_scanner import grad_raw as GR
 from daemon.launch_scanner import grad_select as GS
 from daemon.launch_scanner import killswitch as KS
+from daemon.launch_scanner import saturation as S
 
 fails = []
 
@@ -180,22 +181,22 @@ GS._creator_from_oldest_tx = lambda sig: {"sig-fb": TRADER_OK}.get(sig)
 
 
 class _FakeSat:
-    """Saturation stand-in with the real _norm/_day_key shapes."""
+    """Saturation stand-in: per-ticker launch timestamps (ms), with
+    the rolling-count helper delegated to the real saturation.py."""
 
-    def __init__(self, counts):
-        self.counts = counts      # norm symbol -> count today
+    def __init__(self, launches):
+        self.launches = launches  # norm symbol -> [created_ts_ms, ...]
         self.updated = NOW
 
     def _refresh_if_stale(self):
-        days = {self._day_key(int(NOW * 1000)): dict(self.counts)}
         return {"updated": self.updated, "wm_ts": NOW * 1000,
-                "days": days}
+                "launches": dict(self.launches)}
 
     def _norm(self, s):
         return str(s or "").strip().upper().lstrip("$").strip()
 
-    def _day_key(self, ts_ms):
-        return time.strftime("%Y-%m-%d", time.gmtime(ts_ms / 1000.0))
+    def rolling_count(self, state, symbol, window_s=86400, now_s=None):
+        return S.rolling_count(state, symbol, window_s, now_s)
 
 
 _SAT = _FakeSat({})
@@ -230,20 +231,64 @@ check("filter: serial deployer (>=3 launches/24h) REJECTED",
       v["verdict"] == "reject" and v["reason"] == "serial_deployer"
       and v["values"].get("deployer_launches_24h") >= 3)
 
-_SAT.counts = {"COPYCAT": 4}   # tally incl. self (wm passed creation)
+# tally incl. self (4 launches inside 24h -> 3 others)
+_SAT.launches = {"COPYCAT": [int(NOW * 1000) - 100000,
+                             int(NOW * 1000) - 200000,
+                             int(NOW * 1000) - 300000,
+                             int(NOW * 1000) - 400000]}
 v = _eval(MINT_COPY, "CopyCat")
 check("filter: copycat ticker (>=3 others/24h) REJECTED",
       v["verdict"] == "reject" and v["reason"] == "copycat_ticker"
       and v["values"].get("ticker_others_24h") == 3)
-_SAT.counts = {}
+_SAT.launches = {}
 
-_SAT.counts = {"?": 6}   # literal '?' census bucket above the bar
+_SAT.launches = {"?": [int(NOW * 1000) - i * 100000
+                       for i in range(1, 7)]}  # literal '?' census
 v = _eval(MINT_COPY, "?")
 check("filter: unknown-symbol '?' placeholder SKIPS copycat lookup",
       v.get("reason") != "copycat_ticker"
       and v["values"].get("ticker_tally_24h") == 0
       and v["values"].get("ticker_others_24h") == 0)
-_SAT.counts = {}
+_SAT.launches = {}
+
+# -- regression: rolling 24h window (2026-11-08 window bug) --------
+# Mates 25-47h old must NOT count (the DOPA/SHANE case: the old
+# two-bucket sum rejected them on 98/65 "others" when the true
+# rolling-24h count was 0/1).
+_SAT.launches = {"STALE": sorted([
+    int(NOW * 1000) - 900000,            # self (MINT_COPY, NOW-900)
+    int(NOW * 1000) - 25 * 3600 * 1000,
+    int(NOW * 1000) - 30 * 3600 * 1000,
+    int(NOW * 1000) - 47 * 3600 * 1000])}
+v = _eval(MINT_COPY, "Stale")
+check("filter: copycat mates 25-47h old PASS (rolling 24h window)",
+      v["verdict"] == "pass"
+      and v["values"].get("ticker_others_24h") == 0)
+_SAT.launches = {}
+
+# >=3 mates inside 24h must still REJECT.
+_SAT.launches = {"BUSY": sorted([
+    int(NOW * 1000) - 900000,            # self
+    int(NOW * 1000) - 3600 * 1000,
+    int(NOW * 1000) - 2 * 3600 * 1000,
+    int(NOW * 1000) - 3 * 3600 * 1000])}
+v = _eval(MINT_COPY, "Busy")
+check("filter: copycat >=3 mates inside 24h REJECTED",
+      v["verdict"] == "reject" and v["reason"] == "copycat_ticker"
+      and v["values"].get("ticker_others_24h") == 3)
+_SAT.launches = {}
+
+# Boundary: a mate at exactly now-24h is OUTSIDE the window
+# (window is (now-24h, now]); a mate 1s inside counts.
+_SAT.launches = {"EDGE": sorted([
+    int(NOW * 1000) - 900000,            # self
+    int(NOW * 1000) - 86400 * 1000,      # exactly 24h: excluded
+    int(NOW * 1000) - 86399 * 1000])}    # 1s inside: counted
+v = _eval(MINT_COPY, "Edge")
+check("filter: copycat mate at exactly 24h does NOT count",
+      v["verdict"] == "pass"
+      and v["values"].get("ticker_others_24h") == 1)
+_SAT.launches = {}
 
 v = _eval(MINT_SLOW, "SLOWONE")
 check("filter: slow curve (TTG 2h) REJECTED",

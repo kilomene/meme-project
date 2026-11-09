@@ -44,10 +44,10 @@ inventions, and none of them has ever been measured on our paper:
    record for that mint. Unknown -> reject.
 4. COPYCAT TICKERS — skip when the same ticker has already
    launched >= 3 times in the trailing 24h, counted from the
-   ticker-saturation tally (UTC day buckets today+yesterday —
-   the tally's own census of the launch firehose; the candidate
-   itself is subtracted when the tally watermark has passed its
-   creation). Stale tally (> 30 min) -> reject (fail-closed).
+   ticker-saturation tally's per-ticker launch timestamps (exact
+   rolling window (now-24h, now]; the candidate's own birth is
+   always in-window at graduation evaluation, so it is subtracted
+   unconditionally). Stale tally (> 30 min) -> reject (fail-closed).
 
 Design (mirrors grad_raw exactly, so the ledgers differ ONLY in
 the filters): grad.py's engine loaded as an ISOLATED instance,
@@ -657,26 +657,29 @@ def _evaluate(engine, cand, now, values):
         updated = float((state or {}).get("updated") or 0)
         if not state or now - updated > SATURATION_STALE_S:
             return _reject("unknown_copycat", values)
-        days = state.get("days") or {}
         sym = _saturation._norm(symbol)
         if sym == "?":
             # Unknown-symbol placeholder, not a real ticker: never
             # consult the tally for it. Literal '?' coins in the
             # census would otherwise "farm" every symbol-less
-            # candidate once their two-day bucket sum passes the bar.
+            # candidate once their rolling-24h count passes the bar.
             # (Fail-open for unknown tickers only; real tickers are
             # checked exactly as before.)
             tally = 0
             others = 0
         else:
-            tally = int((days.get(_saturation._day_key(
-                int(now * 1000)), {}) or {}).get(sym) or 0)
-            tally += int((days.get(_saturation._day_key(
-                int((now - 86400) * 1000)), {}) or {}).get(sym) or 0)
-            wm_ms = float(state.get("wm_ts") or 0)
-            counted_self = bool(coin_created
-                                and wm_ms >= coin_created * 1000.0)
-            others = tally - (1 if counted_self else 0)
+            # Exact rolling 24h count over the tally's per-ticker
+            # launch timestamps: (now-24h, now]. The candidate's own
+            # birth is always in-window at graduation evaluation, so
+            # it is subtracted unconditionally (no watermark branch).
+            # Clamped at 0 for the journal: when the tally watermark
+            # has not yet passed the candidate's creation, the tally
+            # holds no self to subtract (others counts OTHER launches
+            # and is never negative). The reject decision is unchanged
+            # (the bar is >= 3).
+            tally = _saturation.rolling_count(
+                state, sym, window_s=86400, now_s=now)
+            others = max(0, tally - 1)
         values["ticker_tally_24h"] = tally
         values["ticker_others_24h"] = others
         if others >= COPYCAT_MAX_OTHERS_24H:

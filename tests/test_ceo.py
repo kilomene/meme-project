@@ -530,6 +530,91 @@ ok_msg, prob = _ns["_check_spark_freshness"]()
 check("audit: fresh spark_seen passes when check is active",
       prob is None and ok_msg is not None and "fresh" in ok_msg)
 
+# entry-drought check (2026-11-08): the 43h grad drought was
+# invisible to the audit because entry flow was never checked.
+# Thresholds calibrated on live ledgers: union of the three lanes
+# never silent >1.19h over Nov 3-6 (1,064 entries); worst healthy
+# single-lane gap grad_select 5.13h. Aggregate 6h / single 12h.
+ETMP = tempfile.mkdtemp(prefix="audit-drought-")
+_ns["HOME"] = ETMP
+os.makedirs(os.path.join(ETMP, "killswitch"))
+
+
+def _drought_setup(ages_h, halted=(), dead=()):
+    """Fake ledgers + killswitch state. ages_h: lane -> hours since
+    last entry (None = no entries recorded); halted: halted lanes."""
+    for lane, fname in (("grad_select", "grad_select_ledger.json"),
+                        ("tranche", "tranche_ledger.json"),
+                        ("tranche_protect",
+                         "tranche_protect_ledger.json")):
+        age = ages_h.get(lane)
+        closes = []
+        if age is not None:
+            closes = [{"mint": "TEST" + lane[:4],
+                       "entry_ts": time.time() - age * 3600}]
+        with open(os.path.join(ETMP, fname), "w") as f:
+            json.dump({"closes": closes, "positions": {}}, f)
+    ks = {"lanes": {lane: {"halted": lane in halted}
+                    for lane in ("grad_select", "tranche",
+                                 "tranche_protect")}}
+    with open(os.path.join(ETMP, "killswitch", "state.json"), "w") as f:
+        json.dump(ks, f)
+    return _ns["_check_entry_drought"](dead)
+
+
+ok_n, probs = _drought_setup({"grad_select": 0.5, "tranche": 1.0,
+                              "tranche_protect": 0.8})
+check("audit: fresh entries -> no drought problem",
+      probs == [] and any("flowing" in n for n in ok_n))
+ok_n, probs = _drought_setup({"grad_select": 8.0, "tranche": 9.0,
+                              "tranche_protect": 7.0})
+check("audit: all live lanes silent >6h -> tier-1 problem per lane",
+      len(probs) == 3
+      and all("entry drought" in p for p in probs)
+      and {"grad_select", "tranche", "tranche_protect"}
+      <= {p.split(":")[1].split()[0] for p in probs}
+      and all("shared-feed" in p for p in probs))
+ok_n, probs = _drought_setup({"grad_select": 13.0, "tranche": 1.0,
+                              "tranche_protect": 0.5})
+check("audit: single lane silent >12h -> tier-2 problem, that lane only",
+      len(probs) == 1 and "grad_select" in probs[0]
+      and "13.0h" in probs[0])
+ok_n, probs = _drought_setup({"grad_select": 8.0, "tranche": 1.0,
+                              "tranche_protect": 0.5})
+check("audit: single lane silent 8h (below both bars) -> no problem",
+      probs == [])
+ok_n, probs = _drought_setup({"grad_select": 8.0, "tranche": 9.0,
+                              "tranche_protect": 7.0},
+                             halted=("tranche_protect",))
+check("audit: halted lane skipped, live silent lanes still flagged",
+      len(probs) == 2
+      and all("tranche_protect" not in p for p in probs)
+      and {"grad_select", "tranche"}
+      <= {p.split(":")[1].split()[0] for p in probs})
+ok_n, probs = _drought_setup({"grad_select": 8.0, "tranche": 9.0,
+                              "tranche_protect": 7.0},
+                             dead=("grad-select-trader",))
+check("audit: dead-trader lane skipped, others still flagged",
+      len(probs) == 2
+      and all("grad_select" not in p for p in probs))
+ok_n, probs = _drought_setup({"grad_select": None, "tranche": 1.0,
+                              "tranche_protect": 0.5})
+check("audit: ledger with no entries recorded -> problem",
+      len(probs) == 1 and "grad_select" in probs[0]
+      and "NO entries" in probs[0])
+# missing ledger: remove the file AFTER setup, then call the check
+# directly (no _drought_setup, which would recreate it).
+_drought_setup({"grad_select": 1.0, "tranche": 1.0, "tranche_protect": 0.5})
+os.remove(os.path.join(ETMP, "tranche_ledger.json"))
+ok_n, probs = _ns["_check_entry_drought"]([])
+check("audit: missing ledger -> no drought problem (parseability owns it)",
+      probs == [])
+_, _p20 = _drought_setup({"grad_select": 20.0, "tranche": 1.0,
+                          "tranche_protect": 0.5})
+check("audit: stale problem carries lane + last-entry timestamp + hours",
+      len(_p20) == 1 and "grad_select" in _p20[0]
+      and "20.0h" in _p20[0] and "last entry 2026-11-" in _p20[0])
+
 
 # ---------------- peak_mult on closes (2026-10-20) ----------------
 # Peaked path: 2.6x then hard stop. Close records the tracked peak so

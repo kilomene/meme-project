@@ -26,6 +26,13 @@ Detection (read-only):
   6. Toolkit suite (memecoin-toolkit/run_all_tests.sh) passes — run
      AT MOST once per 24h, gated by ~/.forex-agent/toolkit_last_check.json;
      report-only (a failure is unfixable-by-audit, never edited here).
+  7. Grad entry flow (2026-11-08): the grad lanes (grad_select /
+     tranche / tranche_protect) have taken a new entry recently.
+     The 43h drought of 2026-11-06→08 was invisible to this audit
+     (traders alive, killswitches unhalted, problems []) because
+     entry flow was never checked. Halted lanes and lanes whose
+     trader is already dead are skipped — the halt / dead-daemon
+     problem already covers those states.
 
 Repairs allowed (each logged): run `bash scripts/forex-watchdog` ONCE
 if any daemon is dead; delete a stale (>1h) *.lock file next to the
@@ -402,6 +409,137 @@ def _mtime_age(path):
         return None
 
 
+# ---- entry-drought check (2026-11-08) ---------------------------------------
+# The 2026-11-06→08 drought (43h, zero grad entries) was invisible to
+# this audit because entry flow was never checked: traders alive,
+# killswitches unhalted, problems []. A silent feed failure is a
+# filter/feed fault, never a quiet day.
+DROUGHT_LANES = {
+    "grad_select": ("grad_select_ledger.json", "grad-select-trader"),
+    "tranche": ("tranche_ledger.json", "tranche-trader"),
+    "tranche_protect": ("tranche_protect_ledger.json",
+                        "tranche-protect-trader"),
+}
+# Calibration from live ledgers (2026-11-08): the union of the three
+# lanes never went silent >1.19h over Nov 3-6 (1,064 entries; median
+# union gap ~1 min); worst single-lane healthy gap was grad_select
+# 5.13h (tranche_protect's 24.3h gap was its Nov 4 halt, which this
+# check skips). Aggregate 6h is ~5x the worst healthy union gap and
+# catches a shared-feed failure within hours; single-lane 12h is
+# >2x the worst healthy per-lane gap and catches one wedged lane.
+DROUGHT_AGGREGATE_S = 6 * 3600
+DROUGHT_SINGLE_S = 12 * 3600
+
+
+def _lane_last_entry_ts(ledger_path):
+    """Latest entry_ts across open positions + stored closes, or None.
+
+    None covers both an unreadable file (the parseability check owns
+    that — this check stays silent) and a readable file with no
+    entries at all (the caller flags that separately)."""
+    try:
+        with open(ledger_path) as f:
+            d = json.load(f)
+    except Exception:
+        return None
+    last = 0.0
+    positions = d.get("positions") or []
+    if isinstance(positions, dict):
+        positions = list(positions.values())
+    for rec in list(positions) + list(d.get("closes") or []):
+        if not isinstance(rec, dict):
+            continue
+        try:
+            ts = float(rec.get("entry_ts") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ts > last:
+            last = ts
+    return last if last > 0 else None
+
+
+def _check_entry_drought(dead_daemons=None):
+    """Grad entry-flow check. Returns (ok_notes, problems). Never raises.
+
+    Reads live ledger state fresh on every run. A lane is skipped
+    (ok note, never a problem) when it is halted in killswitch state
+    or its trader is already dead — those states have their own
+    problem lines. Two tiers: (1) every live lane silent longer than
+    DROUGHT_AGGREGATE_S — the shared-feed failure signature, one
+    problem per silent lane; (2) a single live lane silent longer
+    than DROUGHT_SINGLE_S. Each problem names the lane, the last
+    entry time, and the hours silent."""
+    ok_notes, problems = [], []
+    dead = set(dead_daemons or [])
+    try:
+        with open(os.path.join(HOME, "killswitch", "state.json")) as f:
+            ks = json.load(f)
+    except Exception:
+        ks = {}
+    if not isinstance(ks, dict):
+        ks = {}
+    now = time.time()
+    ages = {}  # lane -> hours since last entry (live lanes only)
+    for lane, (ledger_name, trader) in DROUGHT_LANES.items():
+        try:
+            halted = bool(ks.get("lanes", {}).get(lane, {}).get("halted"))
+        except Exception:
+            halted = False  # unknown halt state fails toward alerting
+        if halted:
+            ok_notes.append("entry drought: %s halted, check skipped"
+                            % lane)
+            continue
+        if trader in dead:
+            ok_notes.append("entry drought: %s trader dead, check "
+                            "skipped (dead-daemon problem covers it)"
+                            % lane)
+            continue
+        path = os.path.join(HOME, ledger_name)
+        last = _lane_last_entry_ts(path)
+        if last is None:
+            if _json_parses(path):
+                problems.append(
+                    "entry drought: %s has NO entries recorded in its "
+                    "ledger" % lane)
+            continue  # unreadable: parseability check owns it
+        ages[lane] = (now - last) / 3600.0
+        if ages[lane] <= 0:
+            ages[lane] = 0.0
+    live = list(ages)
+    if live:
+        agg = [lane for lane in live
+               if ages[lane] > DROUGHT_AGGREGATE_S / 3600.0]
+        if len(agg) == len(live):
+            # Tier 1: every live lane silent — shared-feed failure.
+            for lane in live:
+                last = now - ages[lane] * 3600.0
+                problems.append(
+                    "entry drought: %s no entries for %.1fh (last "
+                    "entry %s) — all live grad lanes silent, "
+                    "shared-feed failure suspected"
+                    % (lane, ages[lane],
+                       time.strftime("%Y-%m-%d %H:%M UTC",
+                                     time.gmtime(last))))
+        else:
+            # Tier 2: a single wedged lane.
+            for lane in live:
+                if ages[lane] > DROUGHT_SINGLE_S / 3600.0:
+                    last = now - ages[lane] * 3600.0
+                    problems.append(
+                        "entry drought: %s no entries for %.1fh (last "
+                        "entry %s)"
+                        % (lane, ages[lane],
+                           time.strftime("%Y-%m-%d %H:%M UTC",
+                                         time.gmtime(last))))
+    if not problems:
+        flowing = ", ".join("%s %.1fh" % (lane, ages[lane])
+                            for lane in live)
+        if flowing:
+            ok_notes.append("grad entries flowing (hours since last "
+                            "entry: %s)" % flowing)
+    return ok_notes, problems
+
+
 def _json_parses(path):
     try:
         with open(path) as f:
@@ -656,6 +794,15 @@ def collect_findings():
         f["problems"].extend(_s_problems)
     except Exception as e:
         f["problems"].append("ledger sanity check failed: %s" % e)
+
+    # (6c) entry drought: grad lanes silently taking no new entries
+    # (2026-11-08: a 43h drought was invisible to this audit).
+    try:
+        _d_ok, _d_problems = _check_entry_drought(dead)
+        f["ok"].extend(_d_ok)
+        f["problems"].extend(_d_problems)
+    except Exception as e:
+        f["problems"].append("entry drought check failed: %s" % e)
 
     # (3) backup freshness
     try:

@@ -1537,7 +1537,24 @@ def _poll_exits(price_fn):
                     logger.warning("grad %s: absurd print $%s (%.1fx "
                                    "entry) skipped (phantom guard)",
                                    (mint or "?")[:16], px, mult)
-                    _write(d)
+                    # Backstop (2026-11-08): a sustained absurd
+                    # print is no more usable than no print at
+                    # all — past the hold, finalize like
+                    # unquotable instead of skipping forever.
+                    # Two grad_select positions sat open 56-71h
+                    # on absurd prints because this branch
+                    # `continue`d past the 24h time stop below.
+                    _hold_s = TWAP_MAX_HOLD_S \
+                        if TWAP_SLICES is not None else TIME_STOP_H * 3600
+                    _uq_reason = "twap_time_stop_60min_unquotable" \
+                        if TWAP_SLICES is not None else \
+                        "time_stop_24h_unquotable"
+                    if now - pos["entry_ts"] > _hold_s:
+                        _close_remaining(pos, 0.0, _uq_reason)
+                        closes.append(_finalize(
+                            d, mint, pos, _uq_reason))
+                    else:
+                        _write(d)
                     continue
 
                 # F6 phantom-print guard (2026-10-23): a grad-lane
@@ -1557,7 +1574,25 @@ def _poll_exits(price_fn):
                     logger.warning("grad %s: untradable curve print "
                                    "$%s skipped (phantom guard)",
                                    (mint or "?")[:16], px)
-                    _write(d)
+                    # Backstop (2026-11-08): same stuck-forever
+                    # shape as the absurd-print branch — a
+                    # sustained curve print is no more usable
+                    # than no print at all, so past the hold
+                    # finalize like unquotable instead of
+                    # skipping forever. The guard itself is
+                    # unchanged: while young it still banks no
+                    # legs and still journals/skips.
+                    _hold_s = TWAP_MAX_HOLD_S \
+                        if TWAP_SLICES is not None else TIME_STOP_H * 3600
+                    _uq_reason = "twap_time_stop_60min_unquotable" \
+                        if TWAP_SLICES is not None else \
+                        "time_stop_24h_unquotable"
+                    if now - pos["entry_ts"] > _hold_s:
+                        _close_remaining(pos, 0.0, _uq_reason)
+                        closes.append(_finalize(
+                            d, mint, pos, _uq_reason))
+                    else:
+                        _write(d)
                     continue
 
                 # Position-level peak tracking (same as ceo/mirror):

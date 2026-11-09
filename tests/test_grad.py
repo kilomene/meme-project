@@ -389,6 +389,38 @@ check("ladder: unquotable past 24h finalizes at 0 (full loss)",
       and rec.get("realized_usd", 1) <= 0.0)
 _unpatch(ps)
 
+# absurd print past 24h finalizes like unquotable (2026-11-08):
+# two grad_select positions sat open 56-71h because the
+# phantom-print guard `continue`d past the 24h time stop.
+ps, _mv, _ms = _fresh()
+G.consider_candidate(_cand(mint="ABSURD11pump"))
+_entry = G._load()["positions"]["ABSURD11pump"]["entry_price"]
+with G._ledger_lock():
+    d = G._read()
+    d["positions"]["ABSURD11pump"]["entry_ts"] -= 25 * 3600
+    G._write(d)
+closes = G.poll_exits(lambda c, m, s, e=_entry: e * 100.0)
+rec = (G._load()["closes"] or [{}])[-1]
+check("ladder: absurd print past 24h finalizes at 0 (full loss)",
+      len(closes) == 1
+      and rec.get("closed_reason") == "time_stop_24h_unquotable"
+      and rec.get("pnl_usd", 0) <= -1.0
+      and rec.get("realized_usd", 1) <= 0.0)
+_unpatch(ps)
+
+# absurd print BEFORE the backstop still skips (no close, no legs)
+ps, _mv, _ms = _fresh()
+G.consider_candidate(_cand(mint="ABSURD22pump"))
+_entry = G._load()["positions"]["ABSURD22pump"]["entry_price"]
+closes = G.poll_exits(lambda c, m, s, e=_entry: e * 100.0)
+_p = G._load()["positions"].get("ABSURD22pump")
+check("ladder: absurd print before 24h skips the cycle (no close)",
+      closes == [] and _p is not None
+      and all(not v["done"] for v in _p["legs"].values())
+      and any(j.get("skipped")
+              for j in (_p.get("quote_journal") or [])))
+_unpatch(ps)
+
 
 # ---------------- pre-registered verdict ----------------
 # Mechanism tested with the sample patched to 3 (the production
@@ -506,6 +538,56 @@ check("phantom guard: curve print on graduated token banks no legs",
 check("phantom guard: skipped curve print is journaled",
       _p is not None and any(j.get("skipped")
                              for j in (_p.get("quote_journal") or [])))
+_unpatch(ps)
+
+
+class _CurveReservesModest:
+    """A curve print at a sane price (2x entry): below the absurd
+    guard's 50x bound, so only the F6 branch fires. (The 999.0
+    stub above trips the absurd guard first, so it cannot pin
+    the F6 branch.)"""
+    @staticmethod
+    def price_for_position(pos):
+        return float(pos["entry_price"]) * 2.0, "reserves:curve"
+
+
+# curve print past 24h finalizes like unquotable (2026-11-08):
+# same stuck-forever shape as the absurd-print branch — the F6
+# guard `continue`d past the 24h time stop.
+ps, _mv, _ms = _fresh()
+G.consider_candidate(_cand(mint="CURVE11pump"))
+with G._ledger_lock():
+    d = G._read()
+    d["positions"]["CURVE11pump"]["entry_ts"] -= 25 * 3600
+    d["positions"]["CURVE11pump"]["peak_price"] = \
+        2.0 * d["positions"]["CURVE11pump"]["entry_price"]
+    G._write(d)
+with patch.object(G, "_reserves", _CurveReservesModest()):
+    closes = G.poll_exits()
+rec = (G._load()["closes"] or [{}])[-1]
+check("phantom guard: curve print past 24h finalizes at 0 (full loss)",
+      len(closes) == 1
+      and rec.get("closed_reason") == "time_stop_24h_unquotable"
+      and rec.get("pnl_usd", 0) <= -1.0
+      and rec.get("realized_usd", 1) <= 0.0)
+_unpatch(ps)
+
+# curve print BEFORE the backstop still skips (no close, no legs)
+ps, _mv, _ms = _fresh()
+G.consider_candidate(_cand(mint="CURVE22pump"))
+with G._ledger_lock():
+    d = G._read()
+    d["positions"]["CURVE22pump"]["peak_price"] = \
+        2.0 * d["positions"]["CURVE22pump"]["entry_price"]
+    G._write(d)
+with patch.object(G, "_reserves", _CurveReservesModest()):
+    closes = G.poll_exits()
+_p = G._load()["positions"].get("CURVE22pump")
+check("phantom guard: curve print before 24h skips the cycle (no close)",
+      closes == [] and _p is not None
+      and all(not v["done"] for v in _p["legs"].values())
+      and any("curve print" in (j.get("skipped") or "")
+              for j in (_p.get("quote_journal") or [])))
 _unpatch(ps)
 
 

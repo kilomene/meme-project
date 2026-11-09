@@ -475,6 +475,7 @@ memecoin:
     MEME2: "CuDaiesYbXQgAJsMowt61k6EhhS2sjbao3g9i3GMpump"
     NOTION: "4C6LMX3q8iwShzW6j6A71NAUCgZ9G72T93hh4bKDpump"
     LAURA: "6dRcA4MBdxHFwRbARnwwAu3Y8eek6GzfyWEHgy3pump"
+    DGENH2ZVIW: "H2ZViwA4dwxHd3bctARCUDUqTwTqfVrbmKQMrwBmpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -933,6 +934,7 @@ symbols:
   - MEME2
   - NOTION
   - LAURA
+  - DGENH2ZVIW
 
 timeframes:
   - H1

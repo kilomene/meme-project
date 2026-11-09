@@ -45,6 +45,7 @@ sys.path.insert(0, REPO)
 from daemon.launch_scanner import grad as GATED
 from daemon.launch_scanner import grad_raw as GR_RAW
 from daemon.launch_scanner import grad_select as GS
+from daemon.launch_scanner import saturation as S
 from daemon.launch_scanner import smart_select as SS
 from daemon.launch_scanner import killswitch as KS
 
@@ -81,26 +82,24 @@ def _fire(mint, sym, ts):
             "price": 0.001, "buys": 1, "sells": 0, "buys_usd": 10.0}
 
 
-def _day_key(ts_ms):
-    return time.strftime("%Y-%m-%d", time.gmtime(ts_ms / 1000.0))
-
-
 def _norm(symbol):
     return str(symbol or "").strip().upper().lstrip("$").strip()
 
 
 class _FakeSaturation:
-    def __init__(self, days):
-        self._days = days
+    """Ticker-saturation tally stub: per-ticker launch timestamps."""
+
+    def __init__(self, launches):
+        self._launches = launches
 
     def _refresh_if_stale(self):
-        return {"updated": NOW, "days": self._days, "wm_ts": 0}
-
-    def _day_key(self, ts_ms):
-        return _day_key(ts_ms)
+        return {"updated": NOW, "launches": self._launches, "wm_ts": 0}
 
     def _norm(self, symbol):
         return _norm(symbol)
+
+    def rolling_count(self, state, symbol, window_s=86400, now_s=None):
+        return S.rolling_count(state, symbol, window_s, now_s)
 
 
 def _install_filter_fixture(index, curve, saturation):
@@ -292,10 +291,12 @@ try:
 finally:
     restore()
 
-today = _day_key(int(NOW * 1000))
 restore = _install_filter_fixture(
     _pass_index(MINT_C), _PASS_CURVE,
-    _FakeSaturation({today: {"COPY": 4}}))
+    _FakeSaturation({"COPY": [int(NOW * 1000) - 100000,
+                              int(NOW * 1000) - 200000,
+                              int(NOW * 1000) - 300000,
+                              int(NOW * 1000) - 400000]}))
 try:
     v = SEL.evaluate_candidate(
         eng, SS.build_candidate(_fire(MINT_C, "COPY", NOW), NOW), NOW)

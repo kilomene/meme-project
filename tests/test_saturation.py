@@ -6,6 +6,7 @@ watermark delta counter (cold start, date bucketing, boundary
 dedupe, incremental refresh), fail-soft behavior, and the
 card_design saturation line.
 """
+import json
 import os
 import sys
 import tempfile
@@ -58,6 +59,9 @@ _tmp = tempfile.mkdtemp(prefix="sat-test-")
 _orig_fetch = S._fetch_page
 _orig_path = S.STATE_PATH
 _orig_interval = S.REFRESH_MIN_INTERVAL_S
+_orig_recorder = S.RECORDER_DIR
+_empty_rec = tempfile.mkdtemp(prefix="sat-test-norec-")
+S.RECORDER_DIR = _empty_rec  # Phase 3: no local census either
 S.STATE_PATH = os.path.join(_tmp, "ticker_saturation.json")
 
 NOW = int(time.time() * 1000)
@@ -94,9 +98,10 @@ check("sat counter: line for 3 is the plain form",
       S.saturation_line("PEPE") == "🎭 3 coins named $PEPE today")
 check("sat counter: line for 1 is ''", S.saturation_line("DOGE") == "")
 _state = S._load_state()
-check("sat counter: yesterday's PEPE bucketed yesterday, not today",
-      _state["days"].get(S._day_key(NOW - 86400000 - 5000),
-                         {}).get("PEPE") == 1)
+check("sat counter: yesterday's PEPE kept as a timestamp, "
+      "not in today's count",
+      (NOW - 86400000 - 5000) in (_state["launches"].get("PEPE") or [])
+      and S.today_count("PEPE") == 3)
 check("sat counter: watermark at newest coin",
       _state["wm_ts"] == NOW - 1000 and _state["wm_mints"] == ["WMINT"])
 
@@ -138,9 +143,132 @@ check("sat counter: cold and dark -> 0", S.today_count("PEPE") == 0)
 check("sat counter: cold and dark -> ''",
       S.saturation_line("PEPE") == "")
 
+# Phase 4 (recorder fallback): API dark, but the local P4 recorder
+# birth log has the census — the tally counts from it instead of
+# freezing. Fixture recorder dir with today's births.
+_rec_dir = tempfile.mkdtemp(prefix="sat-test-rec-")
+_today = time.strftime("%Y%m%d", time.gmtime(time.time()))
+def _birth_line(sym, ago_s, mint):
+    # Compact separators, exactly like the real P4 recorder writes.
+    return json.dumps({"ts": time.time() - ago_s, "kind": "birth",
+                       "mint": mint, "symbol": sym,
+                       "created_ts": (NOW / 1000.0) - ago_s,
+                       "source": "pumpportal-new"},
+                      separators=(",", ":")) + "\n"
+with open(os.path.join(_rec_dir, "events-%s.jsonl" % _today), "w") as f:
+    f.write(_birth_line("PEPE", 100, "RPEPE1"))
+    f.write(_birth_line("pepe", 200, "RPEPE2"))
+    f.write(_birth_line("$PEPE", 300, "RPEPE3"))
+    f.write(_birth_line("DOGE", 400, "RDOGE1"))
+    f.write(_birth_line("SOLX", 50, "RWMINT"))  # newest = watermark coin
+S.RECORDER_DIR = _rec_dir
+S._fetch_page = lambda offset, limit: None
+S._cache.clear()
+S._last_fail = 0.0
+S.REFRESH_MIN_INTERVAL_S = 0
+check("sat counter: recorder fallback counts today's PEPE variants",
+      S.today_count("PEPE") == 3)
+check("sat counter: recorder fallback DOGE counted once",
+      S.today_count("doge") == 1)
+_state = S._load_state()
+check("sat counter: recorder fallback watermark at newest birth",
+      abs(_state["wm_ts"] - (NOW - 50000)) <= 2
+      and _state["wm_mints"] == ["RWMINT"])
+check("sat counter: recorder fallback state is fresh (not stale)",
+      time.time() - _state["updated"] < 60)
+
+# Phase 4b (recorder delta): two fresh PEPE + watermark replay.
+with open(os.path.join(_rec_dir, "events-%s.jsonl" % _today), "a") as f:
+    f.write(_birth_line("PEPE", -120, "RPEPE4"))
+    f.write(_birth_line("PEPE", -119, "RPEPE5"))
+    f.write(_birth_line("SOLX", 50, "RWMINT"))  # boundary replay
+S._cache.clear()
+S._last_fail = 0.0
+check("sat counter: recorder delta adds exactly the 2 new PEPE",
+      S.today_count("PEPE") == 5)
+check("sat counter: recorder boundary coin not double-counted",
+      S.today_count("SOLX") == 1)
+
+# Phase 4c (recorder no-op): no new births — the pre-filter skips
+# every line, but the scan still succeeded, so the tally is marked
+# fresh and the counts stand.
+_before = S._load_state()
+S._cache.clear()
+S._last_fail = 0.0
+check("sat counter: recorder no-op keeps the count",
+      S.today_count("PEPE") == 5)
+_after = S._load_state()
+check("sat counter: recorder no-op still marks the tally fresh",
+      _after["updated"] >= _before["updated"]
+      and _after["wm_ts"] == _before["wm_ts"])
+
+# Phase 5 (rolling 24h window + 48h prune — 2026-11-08 window
+# bug): stale mates must not count, the 24h boundary is exclusive,
+# and a legacy days-format state migrates with a cold history.
+_now_s = time.time()
+_now_ms = int(_now_s * 1000)
+_st = S._empty_state()
+_st["launches"] = {
+    "STALE": sorted([_now_ms - 25 * 3600 * 1000,
+                     _now_ms - 30 * 3600 * 1000,
+                     _now_ms - 47 * 3600 * 1000,
+                     _now_ms - 3600 * 1000]),
+    "OLD": [_now_ms - 49 * 3600 * 1000],
+    "EDGE": sorted([_now_ms - 86400 * 1000,
+                    _now_ms - 86400 * 1000 + 1000]),
+    "AT24H": [_now_ms - 86400 * 1000],
+    "IN1S": [_now_ms - 86400 * 1000 + 1000],
+}
+check("sat rolling: mates 25-47h old do not count in 24h window",
+      S.rolling_count(_st, "STALE", 86400, _now_s) == 1)
+check("sat rolling: mate at exactly 24h is OUTSIDE the window",
+      S.rolling_count(_st, "AT24H", 86400, _now_s) == 0
+      and S.rolling_count(_st, "EDGE", 86400, _now_s) == 1)
+check("sat rolling: mate 1s inside 24h counts",
+      S.rolling_count(_st, "IN1S", 86400, _now_s) == 1)
+check("sat rolling: unknown ticker -> 0",
+      S.rolling_count(_st, "NOPE", 86400, _now_s) == 0)
+S._prune_launches(_st, _now_ms)
+check("sat prune: 49h-old ticker dropped, 47h-old kept",
+      "OLD" not in _st["launches"]
+      and _st["launches"].get("STALE") == sorted(
+          [_now_ms - 25 * 3600 * 1000, _now_ms - 30 * 3600 * 1000,
+           _now_ms - 47 * 3600 * 1000, _now_ms - 3600 * 1000]))
+check("sat prune: boundary ticker kept (24h mates inside 48h)",
+      _st["launches"].get("EDGE") == sorted(
+          [_now_ms - 86400 * 1000, _now_ms - 86400 * 1000 + 1000]))
+# today_count on explicit day-boundary timestamps (no reliance on
+# the wall-clock hour): 2 launches since UTC midnight, 1 just
+# before it.
+_day_start_ms = int(_now_s // 86400) * 86400000
+_st2 = S._empty_state()
+_st2["launches"] = {"TODAY": sorted([_day_start_ms + 1000,
+                                     _now_ms - 1000]),
+                    "YDAY": [_day_start_ms - 1000]}
+_st2["updated"] = time.time()
+S._save_state(_st2)
+S._cache.clear()
+S._last_fail = 0.0
+check("sat today_count: only launches since UTC midnight count",
+      S.today_count("TODAY") == 2 and S.today_count("YDAY") == 0)
+# Legacy migration: a days-format state file loads with the
+# watermark preserved and an empty timestamp history.
+_leg = os.path.join(_tmp, "legacy.json")
+with open(_leg, "w") as f:
+    json.dump({"wm_ts": 1234567890000, "wm_mints": ["M1"],
+               "days": {"2026-11-07": {"PEPE": 9}}, "gap_jumps": 2,
+               "updated": _now_s}, f)
+S.STATE_PATH = _leg
+_mig = S._load_state()
+check("sat migrate: legacy days state keeps watermark, cold launches",
+      _mig["wm_ts"] == 1234567890000 and _mig["launches"] == {}
+      and _mig["gap_jumps"] == 2 and "days" not in _mig)
+S.STATE_PATH = os.path.join(_tmp, "ticker_saturation.json")
+
 S._fetch_page = _orig_fetch
 S.STATE_PATH = _orig_path
 S.REFRESH_MIN_INTERVAL_S = _orig_interval
+S.RECORDER_DIR = _orig_recorder
 
 print()
 if fails:
