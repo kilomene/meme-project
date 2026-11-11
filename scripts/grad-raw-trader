@@ -2,9 +2,11 @@
 """Graduation RAW trader daemon (2026-10-23, user-ordered).
 
 Runs the graduation RAW lane (daemon/launch_scanner/grad_raw.py):
-the friend's exact game — buy EVERY pump.fun graduation with NO
-safety gate and NO veto, $25 paper shots, the user's exit ladder,
-$100 paper bankroll, NO daily cap (the bankroll is the limit).
+grad_select's four evidence filters on entries (2026-11-10 filter
+port, user-ordered — before that date this lane bought EVERY
+graduation unfiltered), NO safety gate, $25 paper shots, the
+user's exit ladder, $100 paper bankroll, NO daily cap (the
+bankroll is the limit).
 
 Detection: a live PumpPortal migration WebSocket (graduations the
 second they happen — the gated lane lost KWH to GeckoTerminal's

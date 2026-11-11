@@ -25,6 +25,7 @@ sys.path.insert(0, REPO)
 from daemon.launch_scanner import grad as GATED
 from daemon.launch_scanner import grad_raw as GR
 from daemon.launch_scanner import killswitch as KS
+from daemon.launch_scanner import saturation as _S
 
 fails = []
 
@@ -84,6 +85,61 @@ class _ExplodingSafety:
 
 
 eng._safety = _ExplodingSafety()
+
+# ---------------- filter data stubs (2026-11-10 filter port) ----------------
+# The raw lane now gates entries on grad_select's four filters, via
+# the SHARED module — seed its in-memory index through GR._select.
+# Refresh disabled; no network. Every fixture mint is a clean,
+# fast, single-launch graduation so the fire-first mechanics under
+# test are exercised, not the filters.
+SEL = GR._select
+SEL._index_refresh = lambda now: None
+SEL._INDEX["available"] = True
+SEL._INDEX["coverage_start"] = NOW - 90000
+
+_ALL_MINTS = [MINT, MINT2, MINT3, MINT4, MINT5, MINT6, MINT7, MINT8]
+
+
+def _birth_ff(mint, i):
+    trader = "TraderFF%d111111111111111111111111111111" % i
+    SEL._INDEX["by_mint"][mint] = {
+        "trader": trader, "ts": NOW - 600,
+        "bonding_curve": "CurveFF%d" % i}
+    SEL._INDEX["by_trader"][trader] = [NOW - 600]
+
+
+for _i, _m in enumerate(_ALL_MINTS):
+    _birth_ff(_m, _i)
+SEL._INDEX["by_mig"][MINT7] = {
+    "pool": "PoolBackfill111111111111111111111111", "ts": NOW - 60}
+
+_FF_CURVE = {
+    "CurveFF%d" % i: {"trades": 80, "created_ts": NOW - 600,
+                      "oldest_sig": "sig-ff%d" % i, "capped": False,
+                      "exhausted": True}
+    for i in range(len(_ALL_MINTS))
+}
+SEL._curve_stats = lambda addr: _FF_CURVE.get(addr) or {
+    "trades": None, "created_ts": None, "oldest_sig": None,
+    "capped": False, "exhausted": False}
+
+
+class _FakeSatFF:
+    def __init__(self):
+        self.updated = NOW
+
+    def _refresh_if_stale(self):
+        return {"updated": self.updated, "wm_ts": NOW * 1000,
+                "launches": {}}
+
+    def _norm(self, s):
+        return str(s or "").strip().upper().lstrip("$").strip()
+
+    def rolling_count(self, state, symbol, window_s=86400, now_s=None):
+        return _S.rolling_count(state, symbol, window_s, now_s)
+
+
+SEL._saturation = _FakeSatFF()
 
 PAYLOAD_INFO = {"price_usd": 8.0e-5, "liquidity_usd": 32300.0,
                 "mcap_usd": 80000.0,

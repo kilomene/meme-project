@@ -9,9 +9,16 @@ KWH). The gated grad lane (grad.py) can never answer whether the
 gate helps or hurts, because it never buys what the gate blocks.
 This lane is the other half of the experiment:
 
-- Buys EVERY pump.fun graduation — no safety check, no veto, no
-  runner rule, no score. His coins are a subset of all graduations,
-  so by construction none of his coins can be missed.
+- Buys every pump.fun graduation THAT PASSES grad_select's four
+  evidence filters (serial deployer, fast curve / few trades,
+  canonical pools only, copycat tickers) — the shared filter code
+  in grad_select.py, imported, never copied. NO safety check, no
+  veto, no runner rule, no score: the filters are SELECTION, not
+  safety. Before 2026-11-10 this lane bought EVERY graduation
+  unfiltered; the filter port (user-ordered, "Build the raw
+  filter") gates ENTRIES ONLY — exits, stakes, dedupe, killswitch
+  are untouched, so filtered raw is grad_select entries with raw's
+  exits (an exits A/B, not a new edge).
 - Detection is the LIVE PumpPortal migration stream (the same feed
   the main scanner receives graduations on in real time), NOT
   GeckoTerminal polling — GT indexed KWH's pool ~10 minutes after
@@ -54,6 +61,7 @@ import importlib.util
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import urllib.parse
@@ -65,6 +73,23 @@ try:
     import rt_sync as _rt_journal  # P7 reconciliation journal (fail-soft)
 except Exception:  # pragma: no cover
     _rt_journal = None
+
+# The four evidence filters (2026-11-10 filter port, user-ordered):
+# grad_select's filter code, imported and SHARED — never copied —
+# so the two lanes cannot drift. Prefer an already-loaded module
+# object (package import in tests) over a fresh flat import, so the
+# recorder index is one shared index, not two. Fail-closed: a
+# missing module rejects every entry (see _filter_verdict).
+try:
+    _select = sys.modules.get("daemon.launch_scanner.grad_select") \
+        or sys.modules.get("grad_select")
+    if _select is None:
+        try:
+            import grad_select as _select
+        except Exception:
+            from daemon.launch_scanner import grad_select as _select
+except Exception:  # pragma: no cover
+    _select = None
 
 # P7: stream-consumer freshness for the migration feed.
 _FEED_STATE = {"healthy": None, "down_since": None}
@@ -154,9 +179,21 @@ def _preregistration():
             "daily_entry_cap": None,  # none — bankroll-bound by design
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (user-ordered exact copy of the "
-                           "friend's no-gate graduation game)",
+            "safety_gate": "NONE (selection is the four evidence "
+                           "filters below, not a safety gate)",
             "veto": "NONE",
+            "filters": {
+                "serial_deployer": "reject if deployer launches in "
+                                   "trailing 24h >= 3 (recorder "
+                                   "birth log)",
+                "fast_curve_few_trades": "reject unless TTG <= 3600s "
+                                         "and curve signatures <= 250",
+                "canonical_only": "migration-event pools (stream) or "
+                                  "recorder-migration pool match "
+                                  "(backfill) only",
+                "copycat_ticker": "reject if other same-ticker "
+                                  "launches in trailing 24h >= 3",
+            },
             "detection": "PumpPortal migration stream (live) + "
                          "GeckoTerminal backfill (30-min window)",
             "ladder": "50%@2x / 25%@3x / 25% trail 30% / -50% stop / 24h",
@@ -235,13 +272,17 @@ def migration_to_candidate(item, now=None):
         return None
 
 
-def _stamp_detection(engine, mint, source, ff=None):
+def _stamp_detection(engine, mint, source, ff=None, values=None):
     """Record HOW this entry was detected (stream vs backfill) and
     that no gate applied, on the open position — so the two entry
     classes can be scored separately at verdict time. `ff` (optional)
     stamps the FIRE-FIRST price provenance: entry_price_source plus
     the payload price fields, or the fallback reason when the
-    instant path was attempted but the live quote priced the entry."""
+    instant path was attempted but the live quote priced the entry.
+    `values` (optional) carries the passed select-filter
+    measurements: gate is stamped "select" with the values, so a
+    filtered entry is auditable against the four filters; without
+    it the stamp stays "none" (pre-filter entries)."""
     try:
         with engine._ledger_lock():
             d = engine._read()
@@ -250,7 +291,9 @@ def _stamp_detection(engine, mint, source, ff=None):
                 pos["source"] = "graduation-raw"
                 ef = pos.setdefault("entry_features", {})
                 ef["detection"] = source
-                ef["gate"] = "none"
+                ef["gate"] = "select" if values is not None else "none"
+                if values is not None:
+                    ef["select"] = dict(values)
                 if ff:
                     ef["entry_price_source"] = \
                         str(ff.get("source") or "live_quote")
@@ -624,6 +667,23 @@ def _ff_verify_pending(engine, now):
         _FF_VERIFY_LOCK.release()
 
 
+def _filter_verdict(engine, cand, now):
+    """One select-filter verdict for a raw candidate, via the
+    SHARED grad_select code path (evaluate_candidate) — the same
+    four evidence filters, thresholds, and fail-closed behavior
+    grad_select runs. A missing select module rejects everything:
+    the lane must never silently run unfiltered again. Never
+    raises."""
+    if _select is None:
+        return {"verdict": "reject", "reason": "unknown_select",
+                "values": {}}
+    try:
+        return _select.evaluate_candidate(engine, cand, now)
+    except Exception as e:
+        return {"verdict": "reject", "reason": "unknown_error",
+                "values": {"error": str(e)[:120]}}
+
+
 def scan_once(engine, feed=None, gt_rows=None, now=None,
               on_items=None, fresh_only=False):
     """One detection cycle for the RAW lane: drain the migration
@@ -636,7 +696,8 @@ def scan_once(engine, feed=None, gt_rows=None, now=None,
     call — watchlist retries stay the main loop's business, at the
     main loop's cadence. Returns counters. Never raises."""
     out = {"stream": 0, "pools": 0, "watching": 0, "opened": 0,
-           "skipped": 0, "dead": 0}
+           "skipped": 0, "dead": 0, "select_rejected": 0,
+           "select_reasons": {}}
     try:
         return _scan_once(engine, feed, gt_rows, out, now, on_items,
                           fresh_only)
@@ -672,6 +733,15 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             if on_items is not None:
                 try:
                     on_items(items)
+                except Exception:
+                    pass
+            # Feed the shared select filter's recorder index live
+            # (the same call grad_select's scan makes): the serial /
+            # canonical checks read this index in-cycle, instead of
+            # waiting on the recorder file flush.
+            if _select is not None:
+                try:
+                    _select.note_items(items)
                 except Exception:
                     pass
             for item in items:
@@ -727,6 +797,55 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
         engine._write(d)
     out["watching"] = len(watch)
 
+    # ---- filter stage (2026-11-10 filter port): grad_select's four
+    # evidence filters gate ENTRIES ONLY — exits, stakes, dedupe,
+    # killswitch untouched. One verdict per mint via the SHARED
+    # grad_select code path, cached on the row; rejects leave the
+    # watchlist for dead_mints with the reason and are journaled
+    # in the ledger's select_journal (same shape as grad_select).
+    # Fail-closed: any candidate the filters cannot measure is
+    # rejected, never entered.
+    passed = []
+    for cand in watch:
+        mint = str(cand.get("mint") or "")
+        verdict = cand.get("select")
+        if fresh_only and mint not in fresh_mints and \
+                not isinstance(verdict, dict):
+            # The stream-wake thread evaluates ONLY this cycle's
+            # fresh candidates; unevaluated watchlist retries are
+            # the main loop's business, at the main loop's cadence
+            # (each evaluation can cost RPC round-trips).
+            continue
+        if not isinstance(verdict, dict) or \
+                verdict.get("verdict") not in ("pass", "reject"):
+            verdict = _filter_verdict(engine, cand, now)
+            with engine._ledger_lock():
+                d = engine._read()
+                row = d["watchlist"].get(mint)
+                if row is not None:
+                    row["select"] = verdict
+                    engine._write(d)
+            cand["select"] = verdict
+        if verdict["verdict"] == "reject":
+            out["select_rejected"] += 1
+            reason = str(verdict.get("reason") or "unknown")
+            out["select_reasons"][reason] = \
+                out["select_reasons"].get(reason, 0) + 1
+            if _select is not None:
+                try:
+                    _select._journal_rejection(engine, cand, verdict,
+                                               now)
+                except Exception:
+                    pass
+            with engine._ledger_lock():
+                d = engine._read()
+                d["watchlist"].pop(mint, None)
+                d["dead_mints"][mint] = {
+                    "ts": now, "reason": "select: %s" % reason}
+                engine._write(d)
+            continue
+        passed.append(cand)
+
     ff_ready = getattr(engine, "_ff_installed", False)
     # FIRE-FIRST: entry contexts for this cycle's stream candidates
     # are built BEFORE the consider loop, in parallel when a drain
@@ -734,7 +853,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     # builds would re-queue the burst behind its own fetches.
     ff_ctxs = {}
     if ff_ready and fresh_mints:
-        todo = [c for c in watch
+        todo = [c for c in passed
                 if str(c.get("mint") or "") in fresh_mints]
         if len(todo) == 1:
             c = todo[0]
@@ -750,7 +869,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                     ff_ctxs[str(c.get("mint") or "")] = ctx
             except Exception:
                 ff_ctxs = {}
-    for cand in watch:
+    for cand in passed:
         mint = str(cand.get("mint") or "")
         if fresh_only and mint not in fresh_mints:
             continue
@@ -787,7 +906,9 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                       or "payload price unused"}
             _stamp_detection(engine, mint,
                              str(cand.get("source") or "watchlist"),
-                             ff=ff)
+                             ff=ff,
+                             values=(cand.get("select") or {})
+                             .get("values"))
         else:
             out["skipped"] += 1
             if final:

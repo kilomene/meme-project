@@ -22,6 +22,7 @@ sys.path.insert(0, REPO)
 from daemon.launch_scanner import grad as GATED
 from daemon.launch_scanner import grad_raw as GR
 from daemon.launch_scanner import killswitch as KS
+from daemon.launch_scanner import saturation as S
 
 fails = []
 
@@ -73,6 +74,12 @@ check("preregistration: lane grad_raw, sample 100",
 check("preregistration: terms declare NO safety gate / NO veto",
       "NONE" in pre["terms"]["safety_gate"]
       and pre["terms"]["veto"] == "NONE")
+check("preregistration: terms declare the four evidence filters",
+      isinstance(pre["terms"].get("filters"), dict)
+      and "serial_deployer" in pre["terms"]["filters"]
+      and "fast_curve_few_trades" in pre["terms"]["filters"]
+      and "canonical_only" in pre["terms"]["filters"]
+      and "copycat_ticker" in pre["terms"]["filters"])
 check("preregistration: terms declare no daily cap",
       pre["terms"]["daily_entry_cap"] is None)
 
@@ -89,6 +96,67 @@ class _ExplodingSafety:
 
 
 eng._safety = _ExplodingSafety()
+
+# ---------------- filter data stubs (2026-11-10 filter port) ----------------
+# The raw lane now gates entries on grad_select's four filters, via
+# the SHARED module — seed its in-memory index through GR._select
+# (the exact object the lane code calls, never a second copy).
+# Refresh disabled; no network. Same stub shapes as
+# test_grad_select.py.
+SEL = GR._select
+TRADER1 = "TraderRaw11111111111111111111111111111111"
+TRADER2 = "TraderRaw21111111111111111111111111111111"
+TRADER3 = "TraderRaw31111111111111111111111111111111"
+check("filter port: raw binds a grad_select module",
+      SEL is not None and hasattr(SEL, "evaluate_candidate"))
+SEL._index_refresh = lambda now: None
+SEL._INDEX["available"] = True
+SEL._INDEX["coverage_start"] = NOW - 90000
+
+
+def _birth(mint, trader, ts, curve):
+    SEL._INDEX["by_mint"][mint] = {
+        "trader": trader, "ts": ts, "bonding_curve": curve}
+
+
+_birth(MINT1, TRADER1, NOW - 600, "CurveM1")
+SEL._INDEX["by_trader"][TRADER1] = [NOW - 600]
+_birth(MINT2, TRADER2, NOW - 900, "CurveM2")
+SEL._INDEX["by_trader"][TRADER2] = [NOW - 900]
+SEL._INDEX["by_mig"][MINT2] = {"pool": "PoolB", "ts": NOW - 60}
+
+_CURVE = {
+    "CurveM1": {"trades": 80, "created_ts": NOW - 600,
+                "oldest_sig": "sig-m1", "capped": False,
+                "exhausted": True},
+    "CurveM2": {"trades": 70, "created_ts": NOW - 900,
+                "oldest_sig": "sig-m2", "capped": False,
+                "exhausted": True},
+    "CurveM3": {"trades": 60, "created_ts": NOW - 300,
+                "oldest_sig": "sig-m3", "capped": False,
+                "exhausted": True},
+}
+SEL._curve_stats = lambda addr: _CURVE.get(addr) or {
+    "trades": None, "created_ts": None, "oldest_sig": None,
+    "capped": False, "exhausted": False}
+
+
+class _FakeSat:
+    def __init__(self):
+        self.updated = NOW
+
+    def _refresh_if_stale(self):
+        return {"updated": self.updated, "wm_ts": NOW * 1000,
+                "launches": {}}
+
+    def _norm(self, s):
+        return str(s or "").strip().upper().lstrip("$").strip()
+
+    def rolling_count(self, state, symbol, window_s=86400, now_s=None):
+        return S.rolling_count(state, symbol, window_s, now_s)
+
+
+SEL._saturation = _FakeSat()
 
 # ---------------- migration conversion ----------------
 mig = {"mint": MINT1, "symbol": "RAW1", "source": "pumpportal-migration",
@@ -127,8 +195,9 @@ class FakeFeed:
 
 
 res = GR.scan_once(eng, feed=FakeFeed([mig]), now=NOW)
-check("scan: stream candidate opened with NO safety gate",
-      res["opened"] == 1 and res["stream"] == 1)
+check("scan: stream candidate opened (filters passed; NO safety gate)",
+      res["opened"] == 1 and res["stream"] == 1
+      and res.get("select_rejected") == 0)
 st = eng.account_state()
 check("ledger: 1 open, bankroll $%.2f after the $%.2f shot"
       % (100.0 - GR.NOTIONAL_USD, GR.NOTIONAL_USD),
@@ -136,9 +205,14 @@ check("ledger: 1 open, bankroll $%.2f after the $%.2f shot"
       and abs(st["bankroll"] - (100.0 - GR.NOTIONAL_USD)) < 1e-6)
 d = eng._read()
 pos = d["positions"][MINT1]
-check("entry stamped: detection=pumpportal-migration, gate=none",
+check("entry stamped: detection=pumpportal-migration, gate=select, "
+      "measured filter values",
       pos["entry_features"].get("detection") == "pumpportal-migration"
-      and pos["entry_features"].get("gate") == "none"
+      and pos["entry_features"].get("gate") == "select"
+      and pos["entry_features"].get("select", {}).get("creator")
+      == TRADER1
+      and pos["entry_features"]["select"].get("curve_trades") == 80
+      and pos["entry_features"]["select"].get("ticker_others_24h") == 0
       and pos["source"] == "graduation-raw")
 check("entry snapshot honestly shows no safety data",
       pos["entry_snapshot"]["safety"]["score"] == 0
@@ -187,6 +261,8 @@ check("closes recorded under lane grad_raw",
 # must not enter pool-less: it waits on the watchlist until the GT
 # backfill row supplies the pool address.
 MINT3 = "RawMint33333333333333333333333333333333pump"
+_birth(MINT3, TRADER3, NOW - 300, "CurveM3")
+SEL._INDEX["by_trader"][TRADER3] = [NOW - 300]
 mig_nopool = {"mint": MINT3, "symbol": "RAW3",
               "source": "pumpportal-migration", "created_ts": NOW,
               "extra": {"migration_pool": "pumpswap"}}
