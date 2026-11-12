@@ -7,6 +7,8 @@ go negative. Human-only re-enable. Fail-closed.
 
 Lanes: main, degen, challenge, nadir
 """
+import fcntl
+import glob
 import json
 import os
 import sys
@@ -16,6 +18,14 @@ from typing import Dict, List, Optional
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 STATE_DIR = os.path.join(HOME, "killswitch")
 STATE_FILE = os.path.join(STATE_DIR, "state.json")
+# Shadow copy (2026-11-11 fix): _save() keeps state.json.bak holding the
+# last successfully written state, so a corrupt primary can be restored
+# with one copy instead of a backup hunt. The shadow is restore
+# material only — _load() NEVER falls back to it automatically, so the
+# fail-closed rule (corrupt primary = everything halted until a human
+# restores) is unchanged.
+SHADOW_FILE = os.path.join(STATE_DIR, "state.json.bak")
+LOCK_FILE = os.path.join(STATE_DIR, "state.lock")
 os.makedirs(STATE_DIR, exist_ok=True)
 
 # Config per lane: (window_trades, min_trades_before_kill, halt_on_negative)
@@ -178,7 +188,8 @@ _WARNED_CORRUPT = False
 def _load() -> Dict:
     global _WARNED_CORRUPT
     try:
-        return json.load(open(STATE_FILE))
+        with open(STATE_FILE) as f:
+            return json.load(f)
     except FileNotFoundError:
         # Genuine first boot: nothing to lose.
         return {"lanes": {}, "events": []}
@@ -190,31 +201,98 @@ def _load() -> Dict:
         # is_halted stays True (fail-closed) on every call, not
         # just the first. A rename-on-first-load design would let
         # the very next call see "no file" and silently resume
-        # trading on a blank state.
+        # trading on a blank state. (2026-11-11: the shadow copy
+        # state.json.bak is the restore source — one copy restores
+        # the last good state; _load still never falls back on its
+        # own, so this fail-closed rule is unchanged.)
         if not _WARNED_CORRUPT:
             _WARNED_CORRUPT = True
             print("KILLSWITCH STATE CORRUPT — %s left in place, "
                   "refusing to load until a human restores it "
-                  "from backup: %s" % (STATE_FILE, e),
+                  "from backup (shadow: %s): %s" % (STATE_FILE, SHADOW_FILE, e),
                   file=sys.stderr, flush=True)
         raise _StateError("killswitch state unreadable: %s" % (e,))
 
 
-def _save(s: Dict):
-    tmp = STATE_FILE + ".tmp"
+def _lock():
+    """Exclusive inter-process lock for read-modify-write cycles.
+
+    Several daemon processes (select/raw/tranche/protect traders plus
+    the killswitch-check cron) all record trades into this one file.
+    Without the lock, two processes can load the same state, each
+    append its own trade, and the second save silently drops the
+    first's trade. The lock fd is released automatically if the
+    holder dies, so a crashed writer can never wedge the file.
+    """
+    import contextlib
+
+    @contextlib.contextmanager
+    def _locked():
+        fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
+    return _locked()
+
+
+def _atomic_write(path: str, payload: str):
+    """Write payload to path atomically: per-process tmp file + fsync
+    + os.replace + directory fsync. The tmp name carries the pid so
+    two processes can never share (and interleave) one tmp file —
+    that shared-tmp race is what corrupted state.json on 2026-11-10
+    (one extra trailing '}'), even though the write was already
+    'atomic' via a single shared .tmp path."""
+    tmp = "%s.tmp.%d" % (path, os.getpid())
     with open(tmp, "w") as f:
-        json.dump(s, f, indent=1)
+        f.write(payload)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, STATE_FILE)
+    os.replace(tmp, path)
     try:
-        dfd = os.open(STATE_DIR, os.O_RDONLY)
+        dfd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
         try:
             os.fsync(dfd)
         finally:
             os.close(dfd)
     except Exception:
         pass
+
+
+def _save_locked(s: Dict):
+    """Persist state. Caller must hold _lock(). Writes the primary
+    atomically, then the same payload to the shadow copy (best
+    effort — a shadow failure is logged, never fails the save).
+    Also sweeps tmp files orphaned by writers killed mid-save."""
+    payload = json.dumps(s, indent=1)
+    _atomic_write(STATE_FILE, payload)
+    try:
+        _atomic_write(SHADOW_FILE, payload)
+    except Exception as e:
+        print("KILLSWITCH shadow write failed (primary saved): %s" % (e,),
+              file=sys.stderr, flush=True)
+    try:
+        cutoff = time.time() - 3600
+        for stale in glob.glob(STATE_FILE + ".tmp.*"):
+            try:
+                if os.path.getmtime(stale) < cutoff:
+                    os.unlink(stale)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
+def _save(s: Dict):
+    """Public save: lock + persist. Mutating functions that already
+    hold the lock call _save_locked directly."""
+    with _lock():
+        _save_locked(s)
 
 def _lane_state(s: Dict, lane: str) -> Dict:
     return s["lanes"].setdefault(lane, {
@@ -228,19 +306,20 @@ def _lane_state(s: Dict, lane: str) -> Dict:
 def record_trade(lane: str, pnl: float, ts: float = None):
     """Record a closed trade's P&L for a lane."""
     try:
-        s = _load()
+        with _lock():
+            s = _load()
+            ls = _lane_state(s, lane)
+            ls["trades"].append({"ts": ts or time.time(), "pnl": pnl})
+            # Keep only the window
+            w = CFG.get(lane, {}).get("window", 50)
+            ls["trades"] = ls["trades"][-w:]
+            _save_locked(s)
     except _StateError as e:
         # Never lose the ledger close over killswitch state trouble;
         # the ks record can be re-synced later. Loud, not silent.
         print("KILLSWITCH record_trade skipped: %s" % (e,),
               file=sys.stderr, flush=True)
         return
-    ls = _lane_state(s, lane)
-    ls["trades"].append({"ts": ts or time.time(), "pnl": pnl})
-    # Keep only the window
-    w = CFG.get(lane, {}).get("window", 50)
-    ls["trades"] = ls["trades"][-w:]
-    _save(s)
 
 def rolling_expectancy(lane: str) -> Dict:
     """Compute rolling expectancy for a lane."""
@@ -277,88 +356,91 @@ def check_lane(lane: str) -> Dict:
     """Evaluate a lane. Halt it if rolling expectancy is negative
     with enough data. Returns decision dict."""
     try:
-        s = _load()
+        with _lock():
+            s = _load()
+            ls = _lane_state(s, lane)
+            ls["checks"] += 1
+            m = rolling_expectancy(lane)
+            result = {"lane": lane, "action": "none", **m}
+
+            # Already halted → stay halted
+            if ls.get("halted"):
+                result["action"] = "halted"
+                result["halt_reason"] = ls.get("halt_reason", "")
+                _save_locked(s)
+                return result
+
+            # Not enough data → no decision
+            if not m.get("enough_data"):
+                result["action"] = "warming_up"
+                _save_locked(s)
+                return result
+
+            # Negative expectancy → HALT
+            cfg = CFG.get(lane, {})
+            if cfg.get("halt") and m["expectancy"] < 0:
+                ls["halted"] = True
+                ls["halt_reason"] = (
+                    f"rolling expectancy {m['expectancy']:.6f} < 0 "
+                    f"over last {m['n']} trades (win rate {m['win_rate']:.1%})"
+                )
+                ls["halt_ts"] = time.time()
+                s["events"].append({
+                    "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
+                    "reason": ls["halt_reason"],
+                })
+                result["action"] = "HALTED"
+                result["halt_reason"] = ls["halt_reason"]
+                _save_locked(s)
+                return result
+
+            result["action"] = "ok"
+            _save_locked(s)
+            return result
     except _StateError:
         # Refuse to decide or persist anything on unreadable state.
         return {"lane": lane, "action": "state_error",
                 "n": 0, "expectancy": 0.0, "status": "state_error"}
-    ls = _lane_state(s, lane)
-    ls["checks"] += 1
-    m = rolling_expectancy(lane)
-    result = {"lane": lane, "action": "none", **m}
-
-    # Already halted → stay halted
-    if ls.get("halted"):
-        result["action"] = "halted"
-        result["halt_reason"] = ls.get("halt_reason", "")
-        _save(s)
-        return result
-
-    # Not enough data → no decision
-    if not m.get("enough_data"):
-        result["action"] = "warming_up"
-        _save(s)
-        return result
-
-    # Negative expectancy → HALT
-    cfg = CFG.get(lane, {})
-    if cfg.get("halt") and m["expectancy"] < 0:
-        ls["halted"] = True
-        ls["halt_reason"] = (
-            f"rolling expectancy {m['expectancy']:.6f} < 0 "
-            f"over last {m['n']} trades (win rate {m['win_rate']:.1%})"
-        )
-        ls["halt_ts"] = time.time()
-        s["events"].append({
-            "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
-            "reason": ls["halt_reason"],
-        })
-        result["action"] = "HALTED"
-        result["halt_reason"] = ls["halt_reason"]
-        _save(s)
-        return result
-
-    result["action"] = "ok"
-    _save(s)
-    return result
 
 def halt_lane(lane: str, reason: str = "") -> Dict:
     """Programmatic halt for PRE-REGISTERED verdict rules (e.g. the
     grad lane's 100-close sample judgment). Same state shape and event
     log as check_lane's HALT. Idempotent. Re-enable stays human-only
     (reenable()); nothing here ever un-halts."""
-    s = _load()
-    ls = _lane_state(s, lane)
-    if ls.get("halted"):
-        return {"lane": lane, "action": "halted",
-                "halt_reason": ls.get("halt_reason", "")}
-    ls["halted"] = True
-    ls["halt_reason"] = reason or "halted by pre-registered rule"
-    ls["halt_ts"] = time.time()
-    s["events"].append({
-        "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
-        "reason": ls["halt_reason"],
-    })
-    _save(s)
+    with _lock():
+        s = _load()
+        ls = _lane_state(s, lane)
+        if ls.get("halted"):
+            return {"lane": lane, "action": "halted",
+                    "halt_reason": ls.get("halt_reason", "")}
+        ls["halted"] = True
+        ls["halt_reason"] = reason or "halted by pre-registered rule"
+        ls["halt_ts"] = time.time()
+        s["events"].append({
+            "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
+            "reason": ls["halt_reason"],
+        })
+        _save_locked(s)
     return {"lane": lane, "action": "HALTED",
             "halt_reason": ls["halt_reason"]}
 
 
 def reenable(lane: str, reason: str = "") -> Dict:
     """Human-only re-enable. Clears halt, keeps trade history."""
-    s = _load()
-    ls = _lane_state(s, lane)
-    was = ls.get("halted", False)
-    ls["halted"] = False
-    ls["halt_reason"] = ""
-    ls["halt_ts"] = 0
-    # Reset trades so it re-warms (don't let old losses instantly re-halt)
-    ls["trades"] = []
-    s["events"].append({
-        "ts": time.time(), "lane": lane, "action": "REENABLE",
-        "reason": reason or "human decision",
-    })
-    _save(s)
+    with _lock():
+        s = _load()
+        ls = _lane_state(s, lane)
+        was = ls.get("halted", False)
+        ls["halted"] = False
+        ls["halt_reason"] = ""
+        ls["halt_ts"] = 0
+        # Reset trades so it re-warms (don't let old losses instantly re-halt)
+        ls["trades"] = []
+        s["events"].append({
+            "ts": time.time(), "lane": lane, "action": "REENABLE",
+            "reason": reason or "human decision",
+        })
+        _save_locked(s)
     return {"lane": lane, "was_halted": was, "action": "reenabled"}
 
 def status() -> Dict:
