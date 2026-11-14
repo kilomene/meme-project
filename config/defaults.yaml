@@ -477,6 +477,7 @@ memecoin:
     LAURA: "6dRcA4MBdxHFwRbARnwwAu3Y8eek6GzfyWEHgy3pump"
     DGENH2ZVIW: "H2ZViwA4dwxHd3bctARCUDUqTwTqfVrbmKQMrwBmpump"
     MIHAO: "YjwfY3ELefgN2HbXs7BdJ6dCJtgsv7dFmZa86DKpump"
+    DGENAVPC1F: "AVpc1fAyCvREiNG6BBvZueAG6YmAtqroyfWPRavKpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -937,6 +938,7 @@ symbols:
   - LAURA
   - DGENH2ZVIW
   - MIHAO
+  - DGENAVPC1F
 
 timeframes:
   - H1
