@@ -421,6 +421,69 @@ check("grad (h4) tracked peak not corrupted by absurd print",
 check("grad (h4) journal carries the skipped refusal",
       any("skipped" in str(e) for e in jq))
 
+# (h4-m) momentum engine, same guard ported 2026-11-14: absurd
+# LIVE print -> legs do NOT bank, tracked peak NOT corrupted,
+# journal carries "skipped". Rocco (2026-11-07) banked legs A/B
+# as 2x/3x on three $43.12 prints (43,703x) before the tape
+# reverted; this is the hole the port closes.
+now = time.time()
+fresh(MO, "momentum_ledger.json")
+inject(MO, "PHANTOMpump",
+       mkpos(now, entry=1.0, peak=1.0, leg_a_done=False,
+             last_px=1.0, last_age_s=5.0))
+closes = MO.poll_exits(lambda c, m, s: 21_700_000.0)
+d = load(MO)
+pos = d["positions"].get("PHANTOMpump") or {}
+legs = pos.get("legs") or {}
+jq = pos.get("quote_journal") or []
+check("momentum (h4) absurd live print banks no legs",
+      closes == [] and "PHANTOMpump" in d["positions"]
+      and not legs.get("a", {}).get("done")
+      and not legs.get("b", {}).get("done"))
+check("momentum (h4) tracked peak not corrupted by absurd print",
+      float(pos.get("peak_price") or 0) <= 1.0)
+check("momentum (h4) journal carries the skipped refusal",
+      any("skipped" in str(e) for e in jq))
+
+# (h4-r) Rocco replay: three consecutive absurd polls, as on
+# 2026-11-07 05:38:23-05:38:42 WAT — nothing banks, peak stays
+# clean, every poll journals its refusal.
+now = time.time()
+fresh(MO, "momentum_ledger.json")
+inject(MO, "ROCCOpump",
+       mkpos(now, entry=0.00073556, peak=0.00073556,
+             leg_a_done=False, last_px=0.00073556, last_age_s=5.0))
+for _ in range(3):
+    closes = MO.poll_exits(lambda c, m, s: 43.12)
+d = load(MO)
+pos = d["positions"].get("ROCCOpump") or {}
+legs = pos.get("legs") or {}
+jq = pos.get("quote_journal") or []
+check("momentum (h4-r) Rocco replay: 3 absurd polls bank nothing",
+      closes == [] and "ROCCOpump" in d["positions"]
+      and not legs.get("a", {}).get("done")
+      and not legs.get("b", {}).get("done")
+      and not legs.get("c", {}).get("done"))
+check("momentum (h4-r) Rocco replay: peak uncorrupted, 3 refusals",
+      float(pos.get("peak_price") or 0) <= 0.00073556
+      and sum(1 for e in jq if "skipped" in str(e)) == 3)
+
+# (h4-b) backstop: position older than 24h on a sustained absurd
+# print finalizes at 0 like unquotable, never banks a leg.
+now = time.time()
+fresh(MO, "momentum_ledger.json")
+_old = mkpos(now, entry=1.0, peak=1.0, leg_a_done=False,
+             last_px=1.0, last_age_s=5.0)
+_old["entry_ts"] = now - 90000.0
+inject(MO, "STALEpump", _old)
+closes = MO.poll_exits(lambda c, m, s: 21_700_000.0)
+d = load(MO)
+rec = (d["closes"] or [{}])[0]
+check("momentum (h4-b) absurd print past 24h finalizes at 0",
+      len(closes) == 1
+      and rec.get("closed_reason") == "time_stop_24h_unquotable"
+      and "STALEpump" not in d["positions"])
+
 
 print()
 if fails:

@@ -1190,6 +1190,48 @@ def _poll_exits(price_fn):
                     continue
                 entry = pos["entry_price"]
                 mult = px / entry if entry > 0 else 0
+
+                # Phantom-print guard 2 (2026-11-14, ported verbatim
+                # from grad.py): an absurd upside print (>50x entry
+                # — the audit's ledger-sanity bound, shared with
+                # f2.F2_MAX_LAST_MULT) is a bad data row, not a
+                # moon. Rocco (2026-11-07) banked legs A/B as
+                # "2x"/"3x" on three $43.12 prints (43,703x entry)
+                # before the tape reverted; the void cost a
+                # +$43,702.20 phantom close. Never bank a leg at it
+                # and never let it corrupt the tracked peak: journal
+                # the refusal and skip the cycle; the position
+                # retries next poll. (In a genuine gradual moon legs
+                # A/B bank at 2x/3x long before 50x; only a
+                # single-poll vertical gap — which is
+                # indistinguishable from bad data — is affected.)
+                _max_mult = getattr(_f2, "F2_MAX_LAST_MULT", 50.0) \
+                    if _f2 is not None else 50.0
+                if entry > 0 and mult > _max_mult:
+                    _jq = pos.setdefault("quote_journal", [])
+                    _jq.append({"ts": now, "px": px,
+                                "src": "poll",
+                                "skipped": "absurd print %.1fx entry "
+                                "(>%.0fx sanity bound, phantom guard)"
+                                % (mult, _max_mult)})
+                    del _jq[:-40]
+                    logger.warning("momentum %s: absurd print $%s "
+                                   "(%.1fx entry) skipped "
+                                   "(phantom guard)",
+                                   (mint or "?")[:16], px, mult)
+                    # Backstop (2026-11-08, grad): a sustained
+                    # absurd print is no more usable than no print
+                    # at all — past the 24h hold, finalize like
+                    # unquotable instead of skipping forever.
+                    if now - pos["entry_ts"] > TIME_STOP_H * 3600:
+                        _close_remaining(pos, 0.0,
+                                         "time_stop_24h_unquotable")
+                        closes.append(_finalize(
+                            d, mint, pos, "time_stop_24h_unquotable"))
+                    else:
+                        _write(d)
+                    continue
+
                 if "peak_price" not in pos:
                     pos["peak_price"] = 0.0
                     pos["peak_partial"] = True

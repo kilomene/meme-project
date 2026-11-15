@@ -297,6 +297,111 @@ except Exception:
     _raised4 = True
 check("live10: empty live + no shadow raises", _raised4)
 
+# ---- single-writer lock (2026-11-14: five 0-byte incidents) -------------
+# _atomic_write must use a per-process tmp name (never a shared
+# ".tmp"), fsync, and os.replace — and _lock() must serialize
+# read-modify-write cycles so concurrent mirror processes cannot
+# drop each other's closes or interleave a zeroed file.
+import glob as _glob
+import multiprocessing as _mp
+
+_lock_home = tempfile.mkdtemp(prefix="live10-lock-test-")
+_orig_ledger = M.LEDGER_PATH
+_orig_lock = M.LOCK_FILE
+M.LEDGER_PATH = os.path.join(_lock_home, "live10_demo_ledger.json")
+M.LOCK_FILE = M.LEDGER_PATH + ".lock"
+
+# 1. per-process tmp: no shared ".tmp" file is ever created.
+M._atomic_write(M.LEDGER_PATH, {"counter": 0})
+check("live10: _atomic_write leaves no shared .tmp file",
+      not os.path.exists(M.LEDGER_PATH + ".tmp")
+      and not _glob.glob(M.LEDGER_PATH + ".tmp.*"))
+check("live10: _atomic_write result parses and is non-empty",
+      _json.load(open(M.LEDGER_PATH))["counter"] == 0
+      and os.path.getsize(M.LEDGER_PATH) > 0)
+
+
+# 2. concurrent _atomic_write stress: 4 writers x 25 rounds on the
+# same path — the file must always parse and never be 0 bytes.
+def _stress_writer(args):
+    path, rounds, wid = args
+    for i in range(rounds):
+        M._atomic_write(path, {"writer": wid, "i": i, "pad": "x" * 200})
+
+
+with _mp.get_context("fork").Pool(4) as _pool:
+    _pool.map(_stress_writer,
+              [(M.LEDGER_PATH, 25, w) for w in range(4)])
+_stress_ok = False
+try:
+    _d = _json.load(open(M.LEDGER_PATH))
+    _stress_ok = (isinstance(_d, dict) and "writer" in _d
+                  and os.path.getsize(M.LEDGER_PATH) > 0)
+except Exception:
+    _stress_ok = False
+check("live10: 4-way concurrent _atomic_write never corrupts",
+      _stress_ok
+      and not os.path.exists(M.LEDGER_PATH + ".tmp"))
+
+
+# 3. lock serializes read-modify-write: 4 workers x 25 increments
+# must land exactly 100 — any lost update fails this.
+def _counter_worker(rounds):
+    for _ in range(rounds):
+        with M._lock():
+            try:
+                with open(M.LEDGER_PATH) as f:
+                    d = _json.load(f)
+            except Exception:
+                d = {"counter": 0}
+            d["counter"] = int(d.get("counter") or 0) + 1
+            M._atomic_write(M.LEDGER_PATH, d)
+
+
+M._atomic_write(M.LEDGER_PATH, {"counter": 0})
+with _mp.get_context("fork").Pool(4) as _pool:
+    _pool.map(_counter_worker, [25, 25, 25, 25])
+_final = _json.load(open(M.LEDGER_PATH))["counter"]
+check("live10: lock serializes increments (4x25 == 100, no lost update)",
+      _final == 100)
+
+
+# 4. poll_once double-writer: two processes mirroring the same 40
+# planted closes must land exactly 40, with live and .bak
+# byte-identical and the lock file present.
+M.LEDGER_PATH = _orig_ledger
+M.LOCK_FILE = _orig_lock
+_seed = M.new_ledger()
+_seed["lanes"]["grad_select"]["balance"] = 25.00
+M._atomic_write(M.LEDGER_PATH, _seed)
+_now = _time.time()
+with open(os.path.join(_home, "grad_select_ledger.json"), "w") as f:
+    _json.dump({"closes": [
+        {"mint": "R%dpump" % i, "symbol": "R%d" % i, "pnl_usd": 25.0,
+         "close_ts": _now + 61 + i, "closed_reason": "test"}
+        for i in range(40)
+    ]}, f)
+
+
+def _poll_worker(rounds):
+    for _ in range(rounds):
+        M.poll_once()
+
+
+with _mp.get_context("fork").Pool(2) as _pool:
+    _pool.map(_poll_worker, [3, 3])
+_led4 = _json.load(open(M.LEDGER_PATH))
+_live_bytes = open(M.LEDGER_PATH, "rb").read()
+_bak_bytes = open(M.LEDGER_PATH + ".bak", "rb").read()
+check("live10: double-writer poll lands all 40 closes once",
+      _led4["combined"]["closes"] == 40
+      and _led4["combined"]["observed"] == 40
+      and _led4["combined"]["net"] == 400.00)
+check("live10: double-writer leaves live == .bak, non-empty",
+      len(_live_bytes) > 0 and _live_bytes == _bak_bytes)
+check("live10: lock file exists after poll",
+      os.path.exists(M.LOCK_FILE))
+
 print()
 if FAILS:
     print("FAILURES:", FAILS)

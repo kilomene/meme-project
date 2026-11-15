@@ -36,6 +36,9 @@ The ledger is USD-native; the SOL start amount ($10 at the live
 SOL price at first run) is stamped in the ledger header for
 display only. Free-only: reads local lane ledgers, nothing else.
 """
+import contextlib
+import fcntl
+import glob
 import json
 import logging
 import os
@@ -56,6 +59,7 @@ except Exception:
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "live10_demo_ledger.json")
+LOCK_FILE = LEDGER_PATH + ".lock"
 LANE = "live10"
 
 LANES = {
@@ -141,11 +145,81 @@ def new_ledger():
     }
 
 
+def _lock():
+    """Exclusive inter-process lock for the live10 ledger.
+
+    Two mirror processes can exist at once (old daemon not yet dead
+    after a watchdog restart / VM reboot plus its replacement), and
+    both run the same read-modify-write cycle on this one file.
+    Without the lock, the second save silently drops the first's
+    closes. The lock fd is released automatically if the holder
+    dies, so a crashed writer can never wedge the file. Same
+    pattern as killswitch._lock (2026-11-11 hardening).
+    """
+    @contextlib.contextmanager
+    def _locked():
+        fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
+    return _locked()
+
+
 def _atomic_write(path, data):
-    tmp = path + ".tmp"
+    """Write data to path atomically: per-process tmp file + fsync
+    + os.replace + directory fsync. The tmp name carries the pid so
+    two processes can never share (and interleave) one tmp file —
+    that shared-tmp race is the prime suspect for the five 0-byte
+    ledger incidents (2026-11-04/05/09/11), even though the write
+    was already 'atomic' via a single shared .tmp path. The exact
+    interleaving that zeroed BOTH the live file and its .bak in one
+    incident is NOT proven from code alone — the shared tmp with no
+    lock is the suspect, matching the 2026-11-10 killswitch
+    corruption precedent, not a proven mechanism."""
+    tmp = "%s.tmp.%d" % (path, os.getpid())
     with open(tmp, "w") as f:
         json.dump(data, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)
+    try:
+        dfd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except Exception:
+        pass
+
+
+def _save_ledger(led):
+    """Persist the ledger: live file, then the shadow copy after
+    every successful save (best effort — a shadow failure is
+    logged, never fails the save). Also sweeps tmp files orphaned
+    by writers killed mid-save. Caller must hold _lock()."""
+    _atomic_write(LEDGER_PATH, led)
+    try:
+        _atomic_write(LEDGER_PATH + ".bak", led)
+    except Exception as e:
+        logger.warning("live10 shadow write failed: %s", e)
+    try:
+        cutoff = time.time() - 3600
+        for pattern in (LEDGER_PATH + ".tmp.*",
+                        LEDGER_PATH + ".bak.tmp.*"):
+            for stale in glob.glob(pattern):
+                try:
+                    if os.path.getmtime(stale) < cutoff:
+                        os.unlink(stale)
+                except OSError:
+                    pass
+    except Exception:
+        pass
 
 
 def load_ledger():
@@ -298,47 +372,46 @@ def poll_once():
     """One mirror cycle: fold every unseen paper close from the
     four live lanes into the live10 ledger. Returns the number of
     new mirrored entries. Never raises. A halted lane mirrors
-    nothing (the verdict stands)."""
+    nothing (the verdict stands). The whole load -> apply -> save
+    cycle runs under _lock(): without it, two mirror processes
+    (old daemon not yet dead plus its replacement) load the same
+    state, each apply their own closes, and the second save drops
+    the first's closes — and the shared-tmp interleave can zero
+    both files at once."""
     try:
         if _ks is not None and _ks.is_halted(LANE):
             return 0
     except Exception:
         pass
-    led = load_ledger()
-    created = float(led.get("created_ts") or 0)
-    new = 0
-    for lane, fn in LANES.items():
+    with _lock():
+        led = load_ledger()
+        created = float(led.get("created_ts") or 0)
+        new = 0
+        for lane, fn in LANES.items():
+            try:
+                with open(os.path.join(HOME, fn)) as f:
+                    d = json.load(f)
+            except Exception:
+                continue
+            closes = d.get("closes") or d.get("closed") or []
+            if isinstance(closes, dict):
+                closes = list(closes.values())
+            for c in closes:
+                if not isinstance(c, dict):
+                    continue
+                # A new account mirrors only closes from its own
+                # lifetime: never backfill lane history predating it.
+                if float(c.get("close_ts") or 0) < created:
+                    continue
+                if apply_close(led, lane, c) is not None:
+                    new += 1
+        if new:
+            maybe_verdict(led, ks=_ks)
         try:
-            with open(os.path.join(HOME, fn)) as f:
-                d = json.load(f)
-        except Exception:
-            continue
-        closes = d.get("closes") or d.get("closed") or []
-        if isinstance(closes, dict):
-            closes = list(closes.values())
-        for c in closes:
-            if not isinstance(c, dict):
-                continue
-            # A new account mirrors only closes from its own
-            # lifetime: never backfill lane history predating it.
-            if float(c.get("close_ts") or 0) < created:
-                continue
-            if apply_close(led, lane, c) is not None:
-                new += 1
-    if new:
-        maybe_verdict(led, ks=_ks)
-    try:
-        _atomic_write(LEDGER_PATH, led)
-    except Exception as e:
-        logger.warning("live10 ledger write failed: %s", e)
-        return new
-    # Shadow copy for restart-truncation recovery: rewritten after
-    # every successful live write, best-effort. load_ledger falls
-    # back to it when the live file is unreadable.
-    try:
-        _atomic_write(LEDGER_PATH + ".bak", led)
-    except Exception as e:
-        logger.warning("live10 shadow write failed: %s", e)
+            _save_ledger(led)
+        except Exception as e:
+            logger.warning("live10 ledger write failed: %s", e)
+            return new
     return new
 
 
