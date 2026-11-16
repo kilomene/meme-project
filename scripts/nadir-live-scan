@@ -27,6 +27,13 @@ POOLS = {
     "STEP": "8B9xR1dz9JQ3iEdGTsMGiguBE93eggd7zLHnRyCcoNH3",
     "KIN": "BNJ8Y6WkbN5KReF6CJ5krxz9CQCmHosSe3MU3zxtpxgR",
     "HNT": "6twoGe7EQh15eQgpE3gjuNyfJQBdoye7DkCdvyUiQ1Ko",
+    # Added 2026-11-15: verified live 2026-11-15 via GeckoTerminal token pools
+    # (top pool by reserve/volume) + 35 daily OHLCV candles each.
+    "BOME": "DSUvc5qf5LJHHV5e2tD184ixotSnCnwj7i4jJa4Xsrmt",  # BOME/SOL Raydium, ~$9.9M reserve
+    "KMNO": "3ndjN1nJVUKGrJBc1hhVpER6kWTZKHdyDrPyCJyX3CXK",  # KMNO/USDC Orca, ~$1.6M reserve
+    "PYTH": "9n3dSLrERZQp95dHXywft7xV8D8xnGFLaUHtEhQVaXaC",  # PYTH/SOL 0.25%, ~$307k reserve
+    # GMT deliberately NOT added: best Solana pool is ~$4k reserve / ~$535 vol24 —
+    # too thin for a meaningful drawdown read; it stays skipped with a reason.
 }
 
 def get_watchlist():
