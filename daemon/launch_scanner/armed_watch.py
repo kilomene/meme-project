@@ -39,12 +39,48 @@ except Exception:  # pragma: no cover - script-style import path
     import reserves as _res  # type: ignore
     from logstream import WSClient, WSError  # type: ignore
 
+try:
+    from daemon.launch_scanner import helius_ratelimit as _guard_mod
+except Exception:  # pragma: no cover - script-style import path
+    try:
+        import helius_ratelimit as _guard_mod  # type: ignore
+    except Exception:
+        _guard_mod = None  # type: ignore
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.armed_watch")
 
 ARMED_MULT = 1.5          # peak/entry at which a position arms
 STALE_S = 30.0            # no message for this long -> STALE
 MOVE_JOURNAL_PCT = 20.0   # reconnect moves worth journaling
 _RECV_TICK_S = 5.0
+
+
+def _shared_guard():
+    """Fleet-wide Helius guard, or None when unavailable (fail-open:
+    the watcher behaves as before — unguarded handshake attempts).
+    Patchable in tests."""
+    if _guard_mod is None:
+        return None
+    try:
+        return _guard_mod.shared_guard()
+    except Exception:
+        return None
+
+
+def _wss_bucket():
+    """Shared-guard bucket for the key the WSS handshake uses, or ""
+    when the watcher falls back to the public endpoint (no Helius
+    quota, nothing to guard) or the key cannot be read."""
+    try:
+        key = _res._helius_key()
+    except Exception:
+        return ""
+    if not key or _guard_mod is None:
+        return ""
+    try:
+        return _guard_mod.bucket_id_for_key(key)
+    except Exception:
+        return ""
 
 
 def armed_positions(positions):
@@ -185,10 +221,53 @@ class ArmedWatcher:
 
     def _run(self):
         backoff = 2.0
+        guard_hot_logged = False
         while not self._stop.is_set():
+            guard = _shared_guard()
+            bucket = _wss_bucket() if guard is not None else ""
+            if bucket:
+                try:
+                    remaining = guard.cooldown_remaining(bucket)
+                except Exception:
+                    remaining = 0.0
+                if remaining > 0:
+                    # Helius is rate-limited fleet-wide (HTTP 429s, or
+                    # a 429 handshake from this or another watcher):
+                    # do NOT attempt the handshake — it would 429 and
+                    # add nothing. Before this gate each trader retried
+                    # the handshake every 60s forever (13,303 failures
+                    # on 2026-11-16). Wait out the cooldown in small
+                    # slices so a stop request still exits promptly.
+                    # Exit pricing is unaffected: while the watcher is
+                    # STALE the lanes fall back to the exempt polled
+                    # path (reserves.price_for_position).
+                    if not guard_hot_logged:
+                        logger.warning(
+                            "armed_watch: Helius guard hot (%.0fs left) "
+                            "— skipping WSS handshake, exit pricing on "
+                            "polled quotes", remaining)
+                        guard_hot_logged = True
+                    self._set_state("STALE")
+                    if self._stop.wait(min(5.0, remaining)):
+                        break
+                    continue
+            guard_hot_logged = False
             try:
                 self._serve()
             except Exception as e:
+                if "429" in str(e) and bucket:
+                    # The handshake itself was rate-limited: engage
+                    # the fleet-wide cooldown so this and every other
+                    # process stop attempting until it clears. Only
+                    # 429s engage the guard; other failures keep the
+                    # local exponential backoff below. A WSS success
+                    # deliberately does NOT clear the bucket — the
+                    # watcher makes no HTTP calls, so it has no
+                    # evidence about HTTP health.
+                    try:
+                        guard.report_ratelimited(bucket)
+                    except Exception:
+                        pass
                 logger.warning("armed_watch connection failed: %s", e)
             self._set_state("STALE")
             with self._lock:

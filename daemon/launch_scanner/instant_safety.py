@@ -59,23 +59,44 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import time
+import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
+
+try:
+    from . import helius_ratelimit as _helius_ratelimit
+except ImportError:  # top-level import context (tests import the file directly)
+    import helius_ratelimit as _helius_ratelimit  # type: ignore
+
+logger = logging.getLogger("forex_agent.daemon.launch_scanner.instant_safety")
 
 _UA = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0",
        "Connection": "close"}
 
 _HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
-_endpoints: Optional[List[str]] = None
 
 
-def _rpc_endpoints() -> List[str]:
-    global _endpoints
-    if _endpoints is not None:
-        return _endpoints
-    urls: List[str] = []
+def _shared_guard():
+    """Fleet-wide Helius guard (patchable in tests)."""
+    return _helius_ratelimit.shared_guard()
+
+
+_pairs: Optional[List[Any]] = None
+
+
+def _rpc_endpoint_pairs() -> List[Any]:
+    """[(url, bucket)] — Helius keys first, public endpoint last.
+
+    bucket is the shared-guard id for the key (sha256 prefix — never
+    the key itself); None for the public endpoint, which is unguarded.
+    _rpc_endpoints() is the URL-only view of this list."""
+    global _pairs
+    if _pairs is not None:
+        return list(_pairs)
+    pairs: List[Any] = []
     for env_name, fname in (
             ("HELIUS_API_KEY_DISCOVERY", "api_key_discovery"),
             ("HELIUS_API_KEY", "api_key")):
@@ -87,10 +108,15 @@ def _rpc_endpoints() -> List[str]:
             except Exception:
                 key = ""
         if key:
-            urls.append("https://mainnet.helius-rpc.com/?api-key=" + key)
-    urls.append("https://api.mainnet-beta.solana.com")
-    _endpoints = urls
-    return urls
+            pairs.append(("https://mainnet.helius-rpc.com/?api-key=" + key,
+                          _helius_ratelimit.bucket_id_for_key(key)))
+    pairs.append(("https://api.mainnet-beta.solana.com", None))
+    _pairs = pairs
+    return list(pairs)
+
+
+def _rpc_endpoints() -> List[str]:
+    return [url for url, _bucket in _rpc_endpoint_pairs()]
 
 _CACHE_TTL_S = 120.0
 _CACHE_MAX = 512
@@ -207,19 +233,46 @@ def _pump_curve_pda(mint: str) -> Optional[str]:
 
 def _rpc(method: str, params: List[Any], timeout: float) -> Any:
     """One JSON-RPC call across the endpoint chain. Never raises,
-    never logs a URL (the Helius URLs carry the key)."""
+    never logs a URL (the Helius URLs carry the key).
+
+    2026-11-16 (RPC-burn fix, Lever 1): Helius legs whose key bucket
+    is cooling down fleet-wide are SKIPPED (the guard is hot — the
+    keys are already dead, so attempting them only burns the quota
+    further). The public mainnet-beta leg is still tried — it is not
+    Helius quota. Outcomes are reported to the shared guard: a 429
+    engages the fleet-wide cooldown for that key, a success clears
+    it. Screening outcomes when RPC is healthy are unchanged — only
+    which legs are attempted during exhaustion changes."""
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                           "params": params}).encode()
-    for url in _rpc_endpoints():
+    guard = _shared_guard()
+    for url, bucket in _rpc_endpoint_pairs():
+        if bucket and guard.cooldown_remaining(bucket) > 0:
+            logger.debug("instant_safety skipping hot Helius leg %s",
+                         method)
+            continue
         req = urllib.request.Request(url, data=payload, headers=_UA)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8",
                                                      "replace"))
             if isinstance(data, dict) and data.get("error"):
+                # Helius also spells rate limits as a JSON-RPC error
+                # (code -32005) with HTTP 200 — engage the guard for
+                # those too, so the fleet backs off either way.
+                err = data.get("error") or {}
+                if isinstance(err, dict) and err.get("code") in (
+                        -32005, -32029) and bucket:
+                    guard.report_ratelimited(bucket)
                 continue
+            if bucket:
+                guard.report_success(bucket)
             return data.get("result") if isinstance(data, dict) \
                 else None
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and bucket:
+                guard.report_ratelimited(bucket)
+            continue
         except Exception:
             continue
     return None

@@ -328,6 +328,43 @@ check("filter: creator via curve create-tx fallback PASSES",
       and v["values"].get("creator_source") == "curve_oldest_tx"
       and v["values"].get("creator") == TRADER_OK)
 
+# ---------------- Rule A: entry-speed bar (2026-11-16) --------------
+# Entries >30s after graduation lose money on the stored closes;
+# the bar rejects them (slow_entry) and fails closed on unknown age.
+def _aged_cand(mint, symbol, age_s):
+    c = _stream_cand(mint, symbol)
+    c["created_ts"] = NOW - age_s
+    return c
+
+_fake_curve_stats.mint = MINT_OK
+v = GS.evaluate_candidate(eng, _aged_cand(MINT_OK, "OKONE", 0), NOW)
+check("rule A: entry at age 0s PASSES and stamps grad_age_s",
+      v["verdict"] == "pass"
+      and abs(v["values"].get("grad_age_s", -1) - 0) < 1)
+
+_fake_curve_stats.mint = MINT_OK
+v = GS.evaluate_candidate(eng, _aged_cand(MINT_OK, "OKONE", 30), NOW)
+check("rule A: entry at exactly 30s PASSES (boundary inclusive)",
+      v["verdict"] == "pass")
+
+_fake_curve_stats.mint = MINT_OK
+v = GS.evaluate_candidate(eng, _aged_cand(MINT_OK, "OKONE", 31), NOW)
+check("rule A: entry at 31s REJECTED slow_entry",
+      v["verdict"] == "reject" and v["reason"] == "slow_entry"
+      and abs(v["values"].get("grad_age_s", -1) - 31) < 1)
+
+_fake_curve_stats.mint = MINT_OK
+v = GS.evaluate_candidate(eng, _aged_cand(MINT_OK, "OKONE", 120), NOW)
+check("rule A: backfill-late entry at 120s REJECTED slow_entry",
+      v["verdict"] == "reject" and v["reason"] == "slow_entry")
+
+c_noage = _stream_cand(MINT_OK, "OKONE")
+del c_noage["created_ts"]
+_fake_curve_stats.mint = MINT_OK
+v = GS.evaluate_candidate(eng, c_noage, NOW)
+check("rule A: missing created_ts REJECTED unknown_grad_age (fail-closed)",
+      v["verdict"] == "reject" and v["reason"] == "unknown_grad_age")
+
 # ---------------- scan_once integration ----------------
 class FakeFeed:
     def __init__(self, items):
@@ -378,6 +415,63 @@ check("rejected mint is dead with the select reason",
 res = GS.scan_once(eng, feed=FakeFeed([_mig_item(MINT_OK, "OKONE")]),
                    now=NOW + 10)
 check("dedupe: accepted mint never opens twice", res["opened"] == 0)
+
+# ---------------- parallel filter stage (Phase 1 B1+C1) --------
+# Three fresh candidates in ONE scan cycle: two clean (must open)
+# and one serial deployer (must reject). They run through the
+# parallel evaluator + single batched ledger write, so this also
+# proves the workers do not mix candidates up: each open must
+# carry its OWN creator, and the reject must be the serial one.
+# The curve fake is keyed on the curve address (distinct per
+# mint) so it is thread-safe — the old _fake_curve_stats resolves
+# via a shared mutable attribute and would race here.
+MINT_P1 = "ParMint11111111111111111111111111111111pump"
+MINT_P2 = "ParMint22222222222222222222222222222222pump"
+MINT_P3 = "ParMint33333333333333333333333333333333pump"
+TRADER_P1 = "TraderP111111111111111111111111111111111"
+TRADER_P2 = "TraderP211111111111111111111111111111111"
+TRADER_P3 = "TraderP311111111111111111111111111111111"
+_birth(MINT_P1, TRADER_P1, NOW - 600, curve="CurveP1")
+GS._INDEX["by_trader"][TRADER_P1] = [NOW - 600]
+_birth(MINT_P2, TRADER_P2, NOW - 300, curve="CurveP2")
+GS._INDEX["by_trader"][TRADER_P2] = [NOW - 300]
+_birth(MINT_P3, TRADER_P3, NOW - 400, curve="CurveP3")
+GS._INDEX["by_trader"][TRADER_P3] = [NOW - 3600, NOW - 3500,
+                                      NOW - 400]
+_CURVE_PAR = {
+    "CurveP1": {"trades": 80, "created_ts": NOW - 600,
+                "oldest_sig": "sig-p1", "capped": False,
+                "exhausted": True},
+    "CurveP2": {"trades": 90, "created_ts": NOW - 300,
+                "oldest_sig": "sig-p2", "capped": False,
+                "exhausted": True},
+    "CurveP3": {"trades": 70, "created_ts": NOW - 400,
+                "oldest_sig": "sig-p3", "capped": False,
+                "exhausted": True},
+}
+_prev_curve_stats = GS._curve_stats
+GS._curve_stats = lambda addr: _CURVE_PAR[addr]
+_SAT.launches = {}
+res = GS.scan_once(
+    eng, feed=FakeFeed([_mig_item(MINT_P1, "PARONE"),
+                        _mig_item(MINT_P2, "PARTWO"),
+                        _mig_item(MINT_P3, "PARTHR")]),
+    now=NOW + 20)
+check("scan parallel: 2 clean opened, 1 serial rejected in one cycle",
+      res["opened"] == 2 and res["select_rejected"] == 1
+      and res["select_reasons"].get("serial_deployer") == 1)
+d = eng._read()
+check("scan parallel: each open carries its OWN creator (no mix-up)",
+      (d["positions"][MINT_P1]["entry_features"].get("select") or {}
+       ).get("creator") == TRADER_P1
+      and (d["positions"][MINT_P2]["entry_features"].get("select")
+           or {}).get("creator") == TRADER_P2)
+check("scan parallel: serial mint dead, journal count now 2",
+      "select: serial_deployer" in str(
+          d["dead_mints"].get(MINT_P3, {}).get("reason", ""))
+      and (d.get("select_journal") or {}).get("counts", {}).get(
+          "serial_deployer") == 2)
+GS._curve_stats = _prev_curve_stats
 
 # ---------------- verdict report ----------------
 with eng._ledger_lock():

@@ -36,10 +36,17 @@ import hashlib
 import json
 import logging
 import os
+import random
 import struct
+import threading
 import time
 import urllib.parse
 import urllib.request
+
+try:
+    from . import helius_ratelimit as _helius_ratelimit
+except ImportError:  # top-level import context (tests import the file directly)
+    import helius_ratelimit as _helius_ratelimit  # type: ignore
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.reserves")
 
@@ -92,16 +99,79 @@ def _helius_key():
     return ""
 
 
+def _helius_keys():
+    """All configured Helius keys, discovery first, distinct.
+
+    The fleet shares one key today and 429s itself (20k+ 429s in
+    the grad-select log alone). Rotating across both keys doubles
+    the effective free quota. Free: both keys are already on disk
+    for this project; nothing new is provisioned."""
+    keys = []
+    for env, fn in (("HELIUS_API_KEY_DISCOVERY", "api_key_discovery"),
+                    ("HELIUS_API_KEY", "api_key")):
+        v = os.environ.get(env)
+        if not v:
+            try:
+                p = os.path.join(HOME, "helius", fn)
+                if os.path.exists(p):
+                    v = open(p).read().strip()
+            except Exception:
+                v = ""
+        v = (v or "").strip()
+        if v and v not in keys:
+            keys.append(v)
+    return keys
+
+
+_URL_LOCK = threading.Lock()
+_URL_SEQ = [0]
+
+# 429 retry policy (patchable in tests). 2026-11-16 (RPC-burn fix,
+# Lever 2): the Helius legs NO LONGER retry — a 429 now engages the
+# fleet-wide shared guard (helius_ratelimit) and the call fails fast,
+# so a retry would only re-burn an exhausted bucket. These constants
+# now serve the public mainnet-beta leg only, where a single retry
+# after a short jittered backoff still converts transient failures.
+# Only retry when the failed attempt returned fast: a 12s timeout
+# means the endpoint is wedged, not rate-limited, and retrying would
+# only add latency.
+_RETRY_BACKOFF_S = 0.75
+_RETRY_JITTER_S = 0.5
+_RETRY_FAST_S = 5.0
+
+
+def _shared_guard():
+    """Fleet-wide Helius guard (patchable in tests)."""
+    return _helius_ratelimit.shared_guard()
+
+
+def rpc_url_pairs():
+    """[(url, bucket)] with the Helius keys rotated per call.
+
+    bucket is the shared-guard id for the key (sha256 prefix — never
+    the key itself); None for the public endpoint, which is unguarded.
+    rpc_urls() is the URL-only view of this list."""
+    keys = _helius_keys()
+    pairs = []
+    if keys:
+        # Rotate the first key per call so consecutive calls start
+        # on alternating keys and the load splits across both.
+        with _URL_LOCK:
+            _URL_SEQ[0] += 1
+            rot = _URL_SEQ[0] % len(keys)
+        ordered = keys[rot:] + keys[:rot]
+        for k in ordered:
+            pairs.append(("https://mainnet.helius-rpc.com/?api-key=" + k,
+                          _helius_ratelimit.bucket_id_for_key(k)))
+    pairs.append(("https://api.mainnet-beta.solana.com", None))
+    return pairs
+
+
 def rpc_urls():
-    k = _helius_key()
-    urls = []
-    if k:
-        urls.append("https://mainnet.helius-rpc.com/?api-key=" + k)
-    urls.append("https://api.mainnet-beta.solana.com")
-    return urls
+    return [url for url, _bucket in rpc_url_pairs()]
 
 
-def rpc(method, params, timeout=12):
+def rpc(method, params, timeout=12, exempt=False):
     """One JSON-RPC call with endpoint failover. None on failure.
 
     Failures are LOGGED per endpoint (host + exception type + HTTP
@@ -112,36 +182,122 @@ def rpc(method, params, timeout=12):
     "None"). Return contract unchanged: result or None. Only the
     hostname is ever logged, never the URL: the Helius URL carries
     an api-key query parameter.
+
+    2026-11-16 (RPC-burn fix, Lever 2) — the Helius legs are guarded
+    by the fleet-wide shared guard (helius_ratelimit) and make AT MOST
+    ONE attempt per logical call:
+    * guard hot for every Helius key -> return None immediately, zero
+      HTTP attempts (fail fast; the fleet is already rate-limited).
+    * otherwise attempt each cold key at most once, in rotation order.
+      On HTTP 429 the key's bucket engages the shared cooldown and the
+      call stops at once — no same-URL retry, no failover to the other
+      key (its turn comes on the next call via rotation). The retry
+      existed to convert transient per-second 429s; under a sustained
+      exhaustion it tripled the burn (key 1, retry, key 2), and the
+      guard now handles rate limiting fleet-wide instead.
+    * a non-429 failure still fails over to the next key / the public
+      endpoint (a real outage, not a quota problem).
+    When EVERY Helius key 429s, the public mainnet-beta endpoint is
+    NOT tried: measured 0/4 (IncompleteRead, 1.5-5.3s each) while
+    Helius 429s, so the leg costs seconds for ~zero successes. It
+    still runs when Helius fails with a non-429 error (a real outage).
+    Callers fail closed on None either way; the verdict is identical,
+    only faster.
+
+    ``exempt`` (exit pricing only — see price_for_position): the call
+    skips the guard's fail-fast gate and attempts even while the
+    bucket is hot, because a delayed armed-position exit is the one
+    place throttling costs money. Exempt calls still REPORT their
+    outcome to the guard (a 429 engages it, a success clears it), and
+    still make at most one Helius attempt. Exit-pricing volume is
+    tiny (armed positions only, and only when the watcher push is
+    stale), so the exemption cannot reintroduce meaningful burn.
     """
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                        "params": params}).encode()
-    for url in rpc_urls():
+    pairs = rpc_url_pairs()
+    helius_pairs = [(u, b) for (u, b) in pairs if "helius-rpc.com" in u]
+    public_urls = [u for (u, _b) in pairs if "helius-rpc.com" not in u]
+    guard = _shared_guard()
+    if exempt:
+        candidates = list(helius_pairs)
+    else:
+        candidates = [(u, b) for (u, b) in helius_pairs
+                      if guard.cooldown_remaining(b) <= 0]
+        if helius_pairs and not candidates:
+            # Every Helius key is cooling down fleet-wide: fail fast
+            # with zero HTTP attempts.
+            return None
+    helius_all_429 = True
+    for url, bucket in candidates:
         host = urllib.parse.urlparse(url).hostname or "unknown"
-        try:
-            req = urllib.request.Request(
-                url, data=body,
-                headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                d = json.loads(r.read())
-            if isinstance(d, dict) and d.get("result") is not None:
-                return d["result"]
-            if isinstance(d, dict) and d.get("error") is not None:
-                logger.warning("reserves rpc %s: %s returned JSON-RPC "
-                               "error %s", method, host,
-                               str(d["error"])[:160])
-        except Exception as e:
-            code = getattr(e, "code", None)
-            logger.warning("reserves rpc %s: %s failed (%s%s)",
-                           method, host, type(e).__name__,
-                           (" HTTP %s" % code) if code else "")
-            continue
+        result, kind, elapsed = _rpc_attempt(url, body, method,
+                                             host, timeout)
+        if kind == "ok":
+            if bucket:
+                guard.report_success(bucket)
+            return result
+        if kind == "429":
+            if bucket:
+                guard.report_ratelimited(bucket)
+            if helius_all_429:
+                # Every Helius leg so far 429d: skip the public
+                # endpoint (see above) and fail fast.
+                return None
+            break
+        helius_all_429 = False
+    for url in public_urls:
+        host = urllib.parse.urlparse(url).hostname or "unknown"
+        result, kind, elapsed = _rpc_attempt(url, body, method,
+                                             host, timeout)
+        if kind == "ok":
+            return result
+        if kind == "429" and elapsed < _RETRY_FAST_S:
+            logger.warning("reserves rpc %s: %s 429, retrying after "
+                           "backoff", method, host)
+            time.sleep(_RETRY_BACKOFF_S +
+                       random.random() * _RETRY_JITTER_S)
+            result, kind, _elapsed = _rpc_attempt(
+                url, body, method, host, timeout)
+            if kind == "ok":
+                return result
     return None
 
 
-def get_account(pubkey):
-    """(owner, data_bytes) or (None, None). Never raises."""
+def _rpc_attempt(url, body, method, host, timeout):
+    """One HTTP attempt. Returns (result, kind, elapsed_s) where
+    kind is "ok" (result usable), "429" (rate-limited), or "fail"
+    (anything else, already logged). Never raises."""
+    t0 = time.time()
     try:
-        res = rpc("getAccountInfo", [pubkey, {"encoding": "base64"}])
+        req = urllib.request.Request(
+            url, data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            d = json.loads(r.read())
+        if isinstance(d, dict) and d.get("result") is not None:
+            return d["result"], "ok", time.time() - t0
+        if isinstance(d, dict) and d.get("error") is not None:
+            logger.warning("reserves rpc %s: %s returned JSON-RPC "
+                           "error %s", method, host,
+                           str(d["error"])[:160])
+        return None, "fail", time.time() - t0
+    except Exception as e:
+        code = getattr(e, "code", None)
+        logger.warning("reserves rpc %s: %s failed (%s%s)",
+                       method, host, type(e).__name__,
+                       (" HTTP %s" % code) if code else "")
+        return None, ("429" if code == 429 else "fail"), \
+            time.time() - t0
+
+
+def get_account(pubkey, exempt=False):
+    """(owner, data_bytes) or (None, None). Never raises.
+
+    ``exempt`` bypasses the shared guard's fail-fast gate (exit
+    pricing only) — see rpc()."""
+    try:
+        res = rpc("getAccountInfo", [pubkey, {"encoding": "base64"}],
+                  exempt=exempt)
         v = (res or {}).get("value")
         if not v:
             return None, None
@@ -150,12 +306,13 @@ def get_account(pubkey):
         return None, None
 
 
-def get_accounts(pubkeys):
+def get_accounts(pubkeys, exempt=False):
     """{pubkey: (owner, data)} for existing accounts. Never raises."""
     out = {}
     try:
         res = rpc("getMultipleAccounts",
-                  [list(pubkeys), {"encoding": "base64"}])
+                  [list(pubkeys), {"encoding": "base64"}],
+                  exempt=exempt)
         vals = (res or {}).get("value") or []
         for pk, v in zip(pubkeys, vals):
             if v:
@@ -192,12 +349,12 @@ def parse_mint_decimals(data):
 _DEC_CACHE = {}
 
 
-def mint_decimals(mint):
+def mint_decimals(mint, exempt=False):
     """Decimals for a mint (cached; pump tokens are 6)."""
     if mint in _DEC_CACHE:
         return _DEC_CACHE[mint]
     dec = None
-    _owner, data = get_account(mint)
+    _owner, data = get_account(mint, exempt=exempt)
     dec = parse_mint_decimals(data)
     if dec is None:
         dec = 6 if mint.endswith("pump") else None
@@ -237,7 +394,7 @@ def match_vaults(accounts, mint):
     return base_v, quote_v
 
 
-def scan_pool_vaults(pool, mint):
+def scan_pool_vaults(pool, mint, exempt=False):
     """Layout-free fallback: token accounts OWNED BY the pool
     account (vault authority = the pool itself on PumpSwap), via
     getProgramAccounts memcmp on both token programs."""
@@ -247,7 +404,8 @@ def scan_pool_vaults(pool, mint):
                 prog,
                 {"encoding": "base64",
                  "filters": [{"memcmp": {"offset": 32,
-                                         "bytes": pool}}]}])
+                                         "bytes": pool}}]}],
+                exempt=exempt)
             accts = {}
             for row in res or []:
                 info = (row or {}).get("account") or {}
@@ -263,22 +421,22 @@ def scan_pool_vaults(pool, mint):
     return None, None
 
 
-def resolve_vaults(pool, mint):
+def resolve_vaults(pool, mint, exempt=False):
     """{base_vault, quote_vault, base_amount, quote_amount} for a
     PumpSwap pool, or None. Verifies by mint-matching; falls back to
     the program scan when the offset parse doesn't verify."""
-    owner, data = get_account(pool)
+    owner, data = get_account(pool, exempt=exempt)
     if owner != PUMPSWAP_PROGRAM or not data:
         return None
     q_off, b_off = parse_pumpswap_vaults(data)
     if q_off and b_off:
-        accts = get_accounts([q_off, b_off])
+        accts = get_accounts([q_off, b_off], exempt=exempt)
         b, q = match_vaults(accts, mint)
         if b and q:
             return _vault_amounts(accts, b, q)
-    b, q = scan_pool_vaults(pool, mint)
+    b, q = scan_pool_vaults(pool, mint, exempt=exempt)
     if b and q:
-        accts = get_accounts([b, q])
+        accts = get_accounts([b, q], exempt=exempt)
         return _vault_amounts(accts, b, q)
     return None
 
@@ -314,16 +472,16 @@ def amounts_price(base_amount, quote_amount, base_decimals,
         return None
 
 
-def pool_price_usd(pool, mint):
+def pool_price_usd(pool, mint, exempt=False):
     """(price_usd, detail) from DIRECT PumpSwap vault balances.
     (0.0, why) when unreadable — callers fall back. Never raises."""
     try:
         if not pool or not mint:
             return 0.0, "no pool/mint"
-        v = resolve_vaults(pool, mint)
+        v = resolve_vaults(pool, mint, exempt=exempt)
         if not v:
             return 0.0, "vaults unresolved"
-        dec = mint_decimals(mint)
+        dec = mint_decimals(mint, exempt=exempt)
         px = amounts_price(v["base_amount"], v["quote_amount"], dec)
         if not px:
             return 0.0, "amounts unusable"
@@ -389,20 +547,20 @@ def parse_bonding_curve(data):
         return None
 
 
-def curve_price_usd(mint):
+def curve_price_usd(mint, exempt=False):
     """(price_usd, detail) from the bonding curve's VIRTUAL reserves
     (the curve's own pricing inputs). (0.0, why) on failure."""
     try:
         pda = derive_curve_pda(mint)
         if not pda:
             return 0.0, "no curve pda"
-        _owner, data = get_account(pda)
+        _owner, data = get_account(pda, exempt=exempt)
         c = parse_bonding_curve(data)
         if not c or not c["v_token"]:
             return 0.0, "curve unreadable"
         if c["complete"]:
             return 0.0, "curve complete (graduated)"
-        dec = mint_decimals(mint)
+        dec = mint_decimals(mint, exempt=exempt)
         if dec is None:
             return 0.0, "decimals unknown"
         sol = sol_usd_price()
@@ -473,19 +631,25 @@ def price_for_position(pos):
     chain state: PumpSwap pool reserves when the position's pair is
     a PumpSwap pool; otherwise the bonding curve (pre-graduation
     positions). (0.0, why) when neither reads — callers fall back
-    to DexScreener/GT. Never raises."""
+    to DexScreener/GT. Never raises.
+
+    Exit pricing is ALWAYS exempt from the shared guard's fail-fast
+    gate (exempt=True below): a delayed armed-position exit is the
+    one place throttling costs money, and exit-pricing volume is
+    tiny (armed positions only, only when the watcher push is stale).
+    Every other caller of the pricing chain stays guarded."""
     try:
         mint = str((pos or {}).get("mint") or "")
         if not mint:
             return 0.0, "no mint"
         pair = str((pos or {}).get("pair") or "")
         if pair:
-            px, why = pool_price_usd(pair, mint)
+            px, why = pool_price_usd(pair, mint, exempt=True)
             if px > 0:
                 return px, "reserves:pumpswap"
             # Pair may be a Raydium pool or a stale curve address:
             # fall through to the curve only for un-graduated mints.
-        px, why2 = curve_price_usd(mint)
+        px, why2 = curve_price_usd(mint, exempt=True)
         if px > 0:
             return px, "reserves:curve"
         return 0.0, "pool: %s; curve: %s" % (why if pair else "no pair",

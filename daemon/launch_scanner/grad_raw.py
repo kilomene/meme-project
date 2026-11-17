@@ -805,7 +805,19 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     # in the ledger's select_journal (same shape as grad_select).
     # Fail-closed: any candidate the filters cannot measure is
     # rejected, never entered.
+    # Speed (2026-11-16, Phase 1 — same as grad_select): the
+    # evaluations are I/O-bound RPC work, so unevaluated
+    # candidates run in parallel (ThreadPoolExecutor, 4 workers)
+    # and ALL ledger effects land in ONE batched read-modify-write
+    # at the end of the stage (verdict caching + journal + pops
+    # used to cost a full ledger read+write EACH). Workers never
+    # touch the ledger; only this thread writes, inside one locked
+    # section. The evaluation semaphore is the SHARED
+    # grad_select._EVAL_SEM, so both lanes together never put
+    # more than 4 RPC-heavy evaluations on the free-tier quota.
     passed = []
+    decided = []
+    to_eval = []
     for cand in watch:
         mint = str(cand.get("mint") or "")
         verdict = cand.get("select")
@@ -816,35 +828,65 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             # the main loop's business, at the main loop's cadence
             # (each evaluation can cost RPC round-trips).
             continue
-        if not isinstance(verdict, dict) or \
-                verdict.get("verdict") not in ("pass", "reject"):
-            verdict = _filter_verdict(engine, cand, now)
-            with engine._ledger_lock():
-                d = engine._read()
+        if isinstance(verdict, dict) and \
+                verdict.get("verdict") in ("pass", "reject"):
+            decided.append((cand, verdict))
+        else:
+            to_eval.append(cand)
+    evaluated = []
+    if to_eval:
+        def _eval_one(cand):
+            if _select is not None:
+                with _select._EVAL_SEM:
+                    return _filter_verdict(engine, cand, now)
+            return _filter_verdict(engine, cand, now)
+
+        if len(to_eval) == 1:
+            evaluated = [(to_eval[0], _eval_one(to_eval[0]))]
+        else:
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    verdicts = list(ex.map(_eval_one, to_eval))
+                evaluated = list(zip(to_eval, verdicts))
+            except Exception:
+                # Executor failure must not lose the candidates:
+                # fall back to sequential evaluation.
+                evaluated = [(c, _eval_one(c)) for c in to_eval]
+    results = decided + evaluated
+    if results:
+        with engine._ledger_lock():
+            d = engine._read()
+            for cand, verdict in results:
+                mint = str(cand.get("mint") or "")
                 row = d["watchlist"].get(mint)
                 if row is not None:
                     row["select"] = verdict
-                    engine._write(d)
-            cand["select"] = verdict
-        if verdict["verdict"] == "reject":
-            out["select_rejected"] += 1
-            reason = str(verdict.get("reason") or "unknown")
-            out["select_reasons"][reason] = \
-                out["select_reasons"].get(reason, 0) + 1
-            if _select is not None:
-                try:
-                    _select._journal_rejection(engine, cand, verdict,
-                                               now)
-                except Exception:
-                    pass
-            with engine._ledger_lock():
-                d = engine._read()
-                d["watchlist"].pop(mint, None)
-                d["dead_mints"][mint] = {
-                    "ts": now, "reason": "select: %s" % reason}
-                engine._write(d)
-            continue
-        passed.append(cand)
+                cand["select"] = verdict
+                if verdict["verdict"] == "reject":
+                    out["select_rejected"] += 1
+                    reason = str(verdict.get("reason") or "unknown")
+                    out["select_reasons"][reason] = \
+                        out["select_reasons"].get(reason, 0) + 1
+                    if _select is not None:
+                        try:
+                            _select._journal_rejection_in(
+                                d, cand, verdict, now)
+                        except Exception:
+                            pass
+                    d["watchlist"].pop(mint, None)
+                    d["dead_mints"][mint] = {
+                        "ts": now, "reason": "select: %s" % reason}
+                    continue
+                passed.append(cand)
+            engine._write(d)
+
+    # ---- Rule A entry-age re-check (Item 6, shared grad_select
+    # helper): a cached "pass" was earned at evaluation time;
+    # re-check the age at entry time before any entry RPC is spent
+    # (fire-first contexts build next).
+    if _select is not None:
+        passed = _select.recheck_entry_age(passed, engine, out)
 
     ff_ready = getattr(engine, "_ff_installed", False)
     # FIRE-FIRST: entry contexts for this cycle's stream candidates

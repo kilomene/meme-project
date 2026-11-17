@@ -134,6 +134,11 @@ NOTIONAL_USD = 25.00    # CEO-ordered 2026-10-24: $1 -> $25/shot (paper only)
 MAX_OPEN = 20             # task terms (grad_raw runs 150; select is 20)
 DAILY_ENTRY_CAP = None    # NO daily cap by design; bankroll is the limit
 MAX_GRAD_AGE_S = 1800.0   # 30-min window, same as grad_raw
+ENTRY_MAX_AGE_S = 30.0    # Rule A (2026-11-16, CEO tuning on ledger
+                          # evidence): enter only within 30s of
+                          # graduation. Last 500 stored closes:
+                          # <=30s net +$8,235.72 (272 closes),
+                          # >30s net -$959.75 (228 closes).
 VERDICT_SAMPLE_CLOSES = 100
 
 # ---- the four filters: exact operational definitions -------------------
@@ -279,6 +284,14 @@ _INDEX = {
 }
 _INDEX_LOCK = threading.Lock()
 _INDEX_PRUNE_S = 48 * 3600
+
+# Cap on concurrent evaluate_candidate() calls process-wide.
+# scan_once runs from TWO threads (main loop + fire-first entry
+# thread) and the filter stage parallelizes within a thread, so
+# without this cap a burst could put 8 RPC-heavy evaluations on
+# the shared free-tier Helius quota at once. Four in flight is
+# the same width the entry stage already uses for _ff_build_ctx.
+_EVAL_SEM = threading.BoundedSemaphore(4)
 
 
 def _recorder_dir():
@@ -697,10 +710,64 @@ def _evaluate(engine, cand, now, values):
     if ttg < 0 or ttg > TTG_MAX_S:
         return _reject("slow_curve", values)
 
+    # -- Filter 5: entry-speed bar (Rule A, 2026-11-16) ------------
+    # Evidence (last 500 stored grad_select closes, all
+    # pumpportal-migration detected): entries <=30s after
+    # graduation net +$8,235.72 (272 closes); entries >30s net
+    # -$959.75 (228 closes); on the cold-run last 100 it would
+    # have cut 80% of the losses (kept 45 still net -$143.38, so
+    # the bar mitigates the cold run, it does not fix it). Applies
+    # ONLY to stream-detected candidates: GT-backfill candidates
+    # are late by design and stay governed by the 30-min
+    # MAX_GRAD_AGE_S window (backfill stays co-primary; the
+    # 15-min backfill entry is covered by test_grad_raw.py).
+    # Sits on top of the four filters: it only ever sees
+    # candidates that passed them, exactly as backtested.
+    # Fail-closed on unknown or future-dated graduation age.
+    # Forward test: judge on the next 100 closes, not on this
+    # in-sample backtest.
+    if source == "pumpportal-migration":
+        if not cand.get("created_ts"):
+            return _reject("unknown_grad_age", values)
+        grad_age = now - mig_ts
+        values["grad_age_s"] = round(grad_age, 1)
+        if grad_age < -5.0:
+            return _reject("unknown_grad_age", values)
+        if grad_age > ENTRY_MAX_AGE_S:
+            return _reject("slow_entry", values)
+
     return {"verdict": "pass", "reason": "", "values": values}
 
 
 # ---- rejection journal ---------------------------------------------------
+
+def _journal_rejection_in(d, cand, verdict, now):
+    """Append one filter rejection to an ALREADY-LOADED ledger
+    dict's select_journal (counters by reason + bounded recent
+    list). No lock, no I/O: the caller owns the read-modify-write
+    (used by the batched filter stage). Never raises."""
+    try:
+        j = d.get("select_journal")
+        if not isinstance(j, dict):
+            j = {"counts": {}, "recent": [], "started_ts": now}
+        counts = j.setdefault("counts", {})
+        reason = str(verdict.get("reason") or "unknown")
+        counts[reason] = int(counts.get(reason) or 0) + 1
+        by_day = j.setdefault("counts_by_day", {})
+        day = time.strftime("%Y-%m-%d", time.gmtime(now + 3600))
+        day_counts = by_day.setdefault(day, {})
+        day_counts[reason] = int(day_counts.get(reason) or 0) + 1
+        recent = j.setdefault("recent", [])
+        recent.append({
+            "ts": now, "mint": str(cand.get("mint") or ""),
+            "symbol": str(cand.get("symbol") or "?")[:32],
+            "reason": reason,
+            "values": verdict.get("values") or {}})
+        j["recent"] = recent[-200:]
+        d["select_journal"] = j
+    except Exception:
+        pass
+
 
 def _journal_rejection(engine, cand, verdict, now):
     """Append one filter rejection to the lane ledger's
@@ -720,24 +787,7 @@ def _journal_rejection(engine, cand, verdict, now):
     try:
         with engine._ledger_lock():
             d = engine._read()
-            j = d.get("select_journal")
-            if not isinstance(j, dict):
-                j = {"counts": {}, "recent": [], "started_ts": now}
-            counts = j.setdefault("counts", {})
-            reason = str(verdict.get("reason") or "unknown")
-            counts[reason] = int(counts.get(reason) or 0) + 1
-            by_day = j.setdefault("counts_by_day", {})
-            day = time.strftime("%Y-%m-%d", time.gmtime(now + 3600))
-            day_counts = by_day.setdefault(day, {})
-            day_counts[reason] = int(day_counts.get(reason) or 0) + 1
-            recent = j.setdefault("recent", [])
-            recent.append({
-                "ts": now, "mint": str(cand.get("mint") or ""),
-                "symbol": str(cand.get("symbol") or "?")[:32],
-                "reason": reason,
-                "values": verdict.get("values") or {}})
-            j["recent"] = recent[-200:]
-            d["select_journal"] = j
+            _journal_rejection_in(d, cand, verdict, now)
             engine._write(d)
     except Exception:
         pass
@@ -806,6 +856,75 @@ def scan_once(engine, feed=None, gt_rows=None, now=None,
     except Exception as e:
         logger.warning("grad_select scan_once failed: %s", e)
         return out
+
+
+def recheck_entry_age(passed, engine, out, entry_now=None):
+    """Rule A entry-age re-check (2026-11-16, Item 6). Returns the
+    passed list with stale stream candidates removed.
+
+    The cached "pass" verdict was earned at EVALUATION time, but the
+    entry can land minutes later: entry-stage RPC (live quotes under
+    Helius 429s) let 15 post-Rule-A stream entries enter Nov 16
+    08:32–15:41 UTC at grad_age 51–261s, while the journal showed
+    ZERO slow_entry ever — Rule A gated the evaluation age, never
+    the entry age. This re-check runs between the filter stage and
+    the entry stage (before the fire-first contexts are built, so a
+    stale candidate burns no entry RPC): for stream-detected
+    candidates (source == "pumpportal-migration") the age is
+    recomputed at entry time (time.time(), not the scan-start
+    `now`); > ENTRY_MAX_AGE_S (30s) rejects as slow_entry, unknown
+    or future-dated age rejects as unknown_grad_age — both
+    fail-closed, journaled into select_journal with
+    stage="entry_recheck", popped from the watchlist, and marked
+    dead, exactly like a filter-stage reject. GT-backfill
+    candidates are exempt, same as Rule A. Pure re-check, no RPC:
+    never raises, never blocks a fresh entry."""
+    entry_now = time.time() if entry_now is None else entry_now
+    stale = []
+    for cand in passed:
+        if str(cand.get("source") or "") != "pumpportal-migration":
+            continue
+        try:
+            created = float(cand.get("created_ts") or 0)
+        except (TypeError, ValueError):
+            created = 0.0
+        age_now = entry_now - created
+        if created <= 0 or age_now < -5.0:
+            reason = "unknown_grad_age"
+            age_now = None
+        elif age_now > ENTRY_MAX_AGE_S:
+            reason = "slow_entry"
+            age_now = round(age_now, 1)
+        else:
+            continue
+        stale.append((cand, reason, age_now))
+    if not stale:
+        return passed
+    stale_mints = {str(c.get("mint") or "") for c, _, _ in stale}
+    with engine._ledger_lock():
+        d = engine._read()
+        for cand, reason, age_now in stale:
+            mint = str(cand.get("mint") or "")
+            verdict = {"verdict": "reject", "reason": reason,
+                       "values": {"grad_age_s": age_now,
+                                  "stage": "entry_recheck"}}
+            _journal_rejection_in(d, cand, verdict, entry_now)
+            d["watchlist"].pop(mint, None)
+            d["dead_mints"][mint] = {
+                "ts": entry_now, "reason": "select: %s" % reason}
+            out["select_rejected"] = \
+                int(out.get("select_rejected") or 0) + 1
+            out["select_reasons"][reason] = \
+                out["select_reasons"].get(reason, 0) + 1
+            logger.warning("grad_select entry-age recheck: %s %s "
+                           "grad_age %s — rejected %s",
+                           (cand.get("symbol") or "?")[:16],
+                           mint[:12],
+                           ("%.1fs" % age_now) if age_now is not None
+                           else "unknown", reason)
+        engine._write(d)
+    return [c for c in passed
+            if str(c.get("mint") or "") not in stale_mints]
 
 
 def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
@@ -883,7 +1002,23 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     out["watching"] = len(watch)
 
     # ---- filter stage: one verdict per mint, cached on the row --
+    # Speed (2026-11-16, Phase 1): evaluations are I/O-bound RPC
+    # work, so unevaluated candidates run in parallel
+    # (ThreadPoolExecutor, 4 workers — the same width the entry
+    # stage already uses for _ff_build_ctx), and ALL ledger
+    # effects of the stage land in ONE batched read-modify-write
+    # at the end: verdict caching + rejection journal + watchlist
+    # pops used to cost a full ledger read+write EACH (~1.1s a
+    # pair on the 1.9MB ledger, up to 3 pairs per rejected
+    # candidate). Workers never touch the ledger; only this thread
+    # writes, inside one locked section, so no new race is
+    # introduced — the lock serializes whole-stage applies
+    # between the two scan_once threads. A process-wide semaphore
+    # caps in-flight evaluations at 4 (both threads combined),
+    # bounding the burst on the shared free-tier RPC quota.
     passed = []
+    decided = []
+    to_eval = []
     for cand in watch:
         mint = str(cand.get("mint") or "")
         verdict = cand.get("select")
@@ -894,30 +1029,56 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             # the main loop's business, at the main loop's cadence
             # (each evaluation can cost RPC round-trips).
             continue
-        if not isinstance(verdict, dict) or \
-                verdict.get("verdict") not in ("pass", "reject"):
-            verdict = evaluate_candidate(engine, cand, now)
-            with engine._ledger_lock():
-                d = engine._read()
+        if isinstance(verdict, dict) and \
+                verdict.get("verdict") in ("pass", "reject"):
+            decided.append((cand, verdict))
+        else:
+            to_eval.append(cand)
+    evaluated = []
+    if to_eval:
+        def _eval_one(cand):
+            with _EVAL_SEM:
+                return evaluate_candidate(engine, cand, now)
+
+        if len(to_eval) == 1:
+            evaluated = [(to_eval[0], _eval_one(to_eval[0]))]
+        else:
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    verdicts = list(ex.map(_eval_one, to_eval))
+                evaluated = list(zip(to_eval, verdicts))
+            except Exception:
+                # Executor failure must not lose the candidates:
+                # fall back to sequential evaluation.
+                evaluated = [(c, _eval_one(c)) for c in to_eval]
+    results = decided + evaluated
+    if results:
+        with engine._ledger_lock():
+            d = engine._read()
+            for cand, verdict in results:
+                mint = str(cand.get("mint") or "")
                 row = d["watchlist"].get(mint)
                 if row is not None:
                     row["select"] = verdict
-                    engine._write(d)
-            cand["select"] = verdict
-        if verdict["verdict"] == "reject":
-            out["select_rejected"] += 1
-            reason = str(verdict.get("reason") or "unknown")
-            out["select_reasons"][reason] = \
-                out["select_reasons"].get(reason, 0) + 1
-            _journal_rejection(engine, cand, verdict, now)
-            with engine._ledger_lock():
-                d = engine._read()
-                d["watchlist"].pop(mint, None)
-                d["dead_mints"][mint] = {
-                    "ts": now, "reason": "select: %s" % reason}
-                engine._write(d)
-            continue
-        passed.append(cand)
+                cand["select"] = verdict
+                if verdict["verdict"] == "reject":
+                    out["select_rejected"] += 1
+                    reason = str(verdict.get("reason") or "unknown")
+                    out["select_reasons"][reason] = \
+                        out["select_reasons"].get(reason, 0) + 1
+                    _journal_rejection_in(d, cand, verdict, now)
+                    d["watchlist"].pop(mint, None)
+                    d["dead_mints"][mint] = {
+                        "ts": now, "reason": "select: %s" % reason}
+                    continue
+                passed.append(cand)
+            engine._write(d)
+
+    # ---- Rule A entry-age re-check (Item 6): a cached "pass" was
+    # earned at evaluation time; re-check the age at entry time
+    # before any entry RPC is spent (fire-first contexts build next).
+    passed = recheck_entry_age(passed, engine, out)
 
     # ---- entry stage (fire-first for fresh stream candidates) ---
     ff_ready = _raw is not None and \

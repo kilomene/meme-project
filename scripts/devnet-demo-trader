@@ -588,6 +588,11 @@ def trade_mirror_once(tst, positions, closes, now, dryrun=False):
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("devnet-demo-trader", token="scripts/devnet-demo-trader")
     global _LOCK_FD
     _LOCK_FD = acquire_singleton_lock()
     if _LOCK_FD is None:

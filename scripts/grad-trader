@@ -49,6 +49,11 @@ GT_BACKFILL_EVERY_S = 60
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("grad-trader", token="scripts/grad-trader")
     if not _HAS_GRAD:
         logger.warning("grad module missing: %s", _IMPORT_ERROR)
         return 1

@@ -144,6 +144,11 @@ def load_candidate_mints(path):
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("degen-peak-tracker", token="scripts/degen-peak-tracker")
     logging.getLogger().handlers[0].setLevel(logging.WARNING)
     fh = logging.FileHandler(LOG_FILE)
     fh.setFormatter(logging.Formatter(

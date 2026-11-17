@@ -586,6 +586,11 @@ def scan_chain(chain, cfg, seen, pages):
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("locked-liq-scan", token="scripts/locked-liq-scan")
     logger.warning("locked-liq-scan started (user-requested 2026-10-18)")
     seen = set(load_json(SEEN_FILE, []))
     poll_n = 0

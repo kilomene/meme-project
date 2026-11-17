@@ -79,6 +79,11 @@ def _heartbeat_loop():
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("grad-select-trader", token="scripts/grad-select-trader")
     if not _HAS_DEPS:
         logger.warning("grad-select deps missing: %s", _IMPORT_ERROR)
         return 1

@@ -98,7 +98,15 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "extra": {              # prices it from DexScreener stats.
                 "signature": _s(payload.get("signature")),
                 "market_cap_sol": _f(payload.get("marketCapSol")),
-                "initial_buy_sol": _f(payload.get("initialBuy")),
+                # 2026-11-16 (units fix): PumpPortal sends initialBuy in
+                # LAMPORTS, not SOL — median observed 40,000,000 (= 0.04
+                # SOL); the field was stored raw, so every consumer that
+                # compared it against a SOL-scale bar (the flash
+                # pre-gate's 1.0 SOL, dossiers' MIN_INITIAL_BUY_SOL)
+                # passed ~97% of births on this clause alone. Divide by
+                # 1e9 so initial_buy_sol is actually SOL. marketCapSol
+                # already arrives in SOL (median ~30) and is untouched.
+                "initial_buy_sol": _f(payload.get("initialBuy")) / 1e9,
                 "trader": _s(payload.get("traderPublicKey")),
                 "bonding_curve": _s(payload.get("bondingCurveKey")),
                 "uri": _s(payload.get("uri")),

@@ -36,6 +36,11 @@ POLL_SECS = 120
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("ceo-trader", token="scripts/ceo-trader")
     if not _HAS_CEO:
         logger.warning("ceo module missing: %s", _IMPORT_ERROR)
         return 1

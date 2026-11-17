@@ -272,6 +272,11 @@ def cmd_close(args):
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("position-tracker", token="scripts/position-tracker")
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
         if cmd == "add":

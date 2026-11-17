@@ -63,6 +63,11 @@ def _heartbeat_loop():
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("watcher-trader", token="scripts/watcher-trader")
     if not _HAS_DEPS:
         logger.warning("watcher-trader deps missing: %s", _IMPORT_ERROR)
         return 1

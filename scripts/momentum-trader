@@ -46,6 +46,11 @@ NETWORKS = ("solana",)
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("momentum-trader", token="scripts/momentum-trader")
     if not _HAS_DEPS:
         logger.warning("momentum-trader deps missing: %s", _IMPORT_ERROR)
         return 1

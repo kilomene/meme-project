@@ -485,6 +485,11 @@ def build_text(pool, score, reasons, safety_reason, lp_badge=""):
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("eth-runner-feed", token="scripts/eth-runner-feed")
     logger.warning("eth-breakout feed started (signals-only)")
     seen = set(load_json(SEEN_FILE, []))
     feed_paused_logged = False

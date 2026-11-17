@@ -285,6 +285,76 @@ check("phantom guard: first-detection stamp kept (stream source)",
       d["positions"][MINT3]["entry_features"].get("detection")
       == "pumpportal-migration")
 
+# ---------------- parallel filter stage (Phase 1 B1+C1) --------
+# Three fresh candidates in ONE scan cycle: two clean (must open)
+# and one serial deployer (must reject). They run through the
+# parallel evaluator + single batched ledger write, so this also
+# proves the workers do not mix candidates up: each open must
+# carry its OWN creator, and the reject must be the serial one.
+# The curve fake is already keyed on the curve address (thread-
+# safe). Top up the temp ledger first: the lane's $100 bankroll
+# already spent $75 on MINT1/2/3, and two more $25 opens need
+# the headroom — the top-up is test bookkeeping, not lane logic.
+MINT4 = "RawMint44444444444444444444444444444444pump"
+MINT5 = "RawMint55555555555555555555555555555555pump"
+MINT6 = "RawMint66666666666666666666666666666666pump"
+TRADER4 = "TraderRaw41111111111111111111111111111111"
+TRADER5 = "TraderRaw51111111111111111111111111111111"
+TRADER6 = "TraderRaw61111111111111111111111111111111"
+_birth(MINT4, TRADER4, NOW - 600, "CurveM4")
+SEL._INDEX["by_trader"][TRADER4] = [NOW - 600]
+_birth(MINT5, TRADER5, NOW - 300, "CurveM5")
+SEL._INDEX["by_trader"][TRADER5] = [NOW - 300]
+_birth(MINT6, TRADER6, NOW - 400, "CurveM6")
+SEL._INDEX["by_trader"][TRADER6] = [NOW - 3600, NOW - 3500,
+                                     NOW - 400]
+_CURVE.update({
+    "CurveM4": {"trades": 80, "created_ts": NOW - 600,
+                "oldest_sig": "sig-m4", "capped": False,
+                "exhausted": True},
+    "CurveM5": {"trades": 90, "created_ts": NOW - 300,
+                "oldest_sig": "sig-m5", "capped": False,
+                "exhausted": True},
+    "CurveM6": {"trades": 70, "created_ts": NOW - 400,
+                "oldest_sig": "sig-m6", "capped": False,
+                "exhausted": True},
+})
+with eng._ledger_lock():
+    d = eng._read()
+    d["bankroll"] = 100.0
+    eng._write(d)
+_j_before = ((eng._read().get("select_journal") or {}).get(
+    "counts", {}).get("serial_deployer") or 0)
+res6 = GR.scan_once(
+    eng, feed=FakeFeed([
+        {"mint": MINT4, "symbol": "RAW4",
+         "source": "pumpportal-migration", "created_ts": NOW,
+         "extra": {"migration_pool": "pumpswap",
+                   "market_id": "PoolD"}},
+        {"mint": MINT5, "symbol": "RAW5",
+         "source": "pumpportal-migration", "created_ts": NOW,
+         "extra": {"migration_pool": "pumpswap",
+                   "market_id": "PoolE"}},
+        {"mint": MINT6, "symbol": "RAW6",
+         "source": "pumpportal-migration", "created_ts": NOW,
+         "extra": {"migration_pool": "pumpswap",
+                   "market_id": "PoolF"}}]),
+    now=NOW + 20)
+check("scan parallel: 2 clean opened, 1 serial rejected in one cycle",
+      res6["opened"] == 2 and res6["select_rejected"] == 1
+      and res6["select_reasons"].get("serial_deployer") == 1)
+d = eng._read()
+check("scan parallel: each open carries its OWN creator (no mix-up)",
+      (d["positions"][MINT4]["entry_features"].get("select") or {}
+       ).get("creator") == TRADER4
+      and (d["positions"][MINT5]["entry_features"].get("select")
+           or {}).get("creator") == TRADER5)
+check("scan parallel: serial mint dead, journal count +1",
+      "select: serial_deployer" in str(
+          d["dead_mints"].get(MINT6, {}).get("reason", ""))
+      and (d.get("select_journal") or {}).get("counts", {}).get(
+          "serial_deployer") == _j_before + 1)
+
 print()
 if fails:
     print("FAILURES (%d): %s" % (len(fails), fails))

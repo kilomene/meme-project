@@ -45,28 +45,57 @@ def pid_file(name: str) -> str:
     return os.path.join(run_dir(), name + ".pid")
 
 
-def _pid_alive(pid: int) -> bool:
+def _cmdline_of(pid: int) -> Optional[str]:
+    """Process cmdline (space-joined), or None when unreadable.
+
+    Unreadable means "cannot tell" — callers fail closed (treat the
+    pid as alive) rather than stealing a possibly-live owner's file.
+    """
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as fh:
+            return fh.read().replace(b"\0", b" ").decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def _pid_alive(pid: int, token: Optional[str] = None) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    return True
+    if token is None:
+        return True
+    # PID-reuse guard (2026-11-16: a stale telegram pidfile held a pid
+    # the kernel had recycled to an unrelated process, and every
+    # respawn exited "already running"): the recorded pid must also
+    # be OUR daemon — its cmdline must contain the roster token.
+    # Unreadable cmdline fails closed (alive).
+    cmdline = _cmdline_of(pid)
+    if cmdline is None:
+        return True
+    return token in cmdline
 
 
-def read_pid(name: str) -> Optional[int]:
-    """PID recorded for a daemon, or None if no live process."""
+def read_pid(name: str, token: Optional[str] = None) -> Optional[int]:
+    """PID recorded for a daemon, or None if no live process.
+
+    With ``token`` given, a recorded pid counts as live only when its
+    cmdline contains the token (guards against PID reuse after a
+    crash/reboot). Without a token, plain pid liveness is used.
+    """
     path = pid_file(name)
     try:
         with open(path) as fh:
             pid = int(fh.read().strip())
     except (OSError, ValueError):
         return None
-    return pid if _pid_alive(pid) else None
+    return pid if _pid_alive(pid, token) else None
 
 
-def _await_owner(name: str, timeout: float = 1.0) -> Optional[int]:
+def _await_owner(name: str, token: Optional[str] = None,
+                 timeout: float = 1.0) -> Optional[int]:
     """Poll for a pidfile owner that may still be writing its pid.
 
     A process that just won the atomic create writes its pid within
@@ -74,7 +103,7 @@ def _await_owner(name: str, timeout: float = 1.0) -> Optional[int]:
     period before being treated as stale (crashed mid-claim)."""
     end = time.monotonic() + timeout
     while True:
-        pid = read_pid(name)
+        pid = read_pid(name, token)
         if pid is not None:
             return pid
         if time.monotonic() >= end:
@@ -82,7 +111,7 @@ def _await_owner(name: str, timeout: float = 1.0) -> Optional[int]:
         time.sleep(0.02)
 
 
-def acquire_pidfile(name: str) -> bool:
+def acquire_pidfile(name: str, token: Optional[str] = None) -> bool:
     """Idempotent PID acquisition. Returns True if THIS process now owns
     the pidfile; False if another live process already does (caller
     should exit quietly). Stale pidfiles are reclaimed.
@@ -90,9 +119,13 @@ def acquire_pidfile(name: str) -> bool:
     The claim itself is atomic (O_CREAT|O_EXCL): N processes racing
     acquire_pidfile() produce exactly one winner, so a duplicate daemon
     can never start even if two supervisors fire at once.
+
+    With ``token`` given, the recorded pid must also match the
+    daemon's cmdline token — a recycled pid belonging to an unrelated
+    process no longer blocks a restart.
     """
     path = pid_file(name)
-    if read_pid(name) is not None:
+    if read_pid(name, token) is not None:
         return False
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -101,7 +134,7 @@ def acquire_pidfile(name: str) -> bool:
         # liveness check and the claim. A fresh winner writes its pid
         # immediately, so poll briefly before concluding the file is
         # stale; a truly stale file is reclaimed and the claim retried.
-        if _await_owner(name) is not None:
+        if _await_owner(name, token) is not None:
             return False
         try:
             os.remove(path)
@@ -116,6 +149,25 @@ def acquire_pidfile(name: str) -> bool:
         fh.flush()
         os.fsync(fd)
     return True
+
+
+def guard_singleton(name: str, token: Optional[str] = None) -> None:
+    """Claim this daemon's pidfile or exit the process (code 1).
+
+    Call at the very top of a daemon's main(), before any work: a
+    second instance exits immediately with a clear log line. A clean
+    exit releases the pidfile (atexit); a killed process leaves a
+    stale file, which acquire_pidfile() reclaims on liveness at the
+    next start. Raises SystemExit(1) on a duplicate — it propagates
+    through both ``main()`` tail styles (``main()`` and
+    ``raise SystemExit(main())``).
+    """
+    import atexit  # noqa: PLC0415
+    if not acquire_pidfile(name, token=token):
+        logger.warning("daemon %s: already running (pid %s), exiting",
+                       name, read_pid(name))
+        raise SystemExit(1)
+    atexit.register(release_pidfile, name)
 
 
 def release_pidfile(name: str) -> None:
@@ -254,10 +306,10 @@ class Daemon:
         logging.basicConfig(
             stream=sys.stderr, level=logging.INFO,
             format="%(asctime)s %(name)s %(levelname)s %(message)s")
-        if not acquire_pidfile(self.name):
+        if not acquire_pidfile(self.name, token="daemon." + self.name):
             logger.warning("daemon %s: already running (pid %s), exiting",
                            self.name, read_pid(self.name))
-            return 0
+            return 1
         logger.warning("daemon %s: started (pid %d)", self.name, os.getpid())
         signal.signal(signal.SIGTERM, self._handle_signal)
         signal.signal(signal.SIGINT, self._handle_signal)

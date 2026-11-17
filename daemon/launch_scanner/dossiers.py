@@ -28,6 +28,8 @@ dossiers and MAX_PER_DAY new ones per day — the stream sees ~30k
 births/day and precomputing all of them would be waste, not signal.
 Never raises.
 """
+import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -153,6 +155,40 @@ def _sweep(now):
                     os.unlink(p)
             except Exception:
                 continue
+        # Lever 3 (2026-11-16): clean per-mint lock files whose
+        # dossier is gone/expired. Only unlink when no builder
+        # holds the lock (flock EX|NB succeeds) — a held lock
+        # means a build is in flight right now. The narrow race
+        # (a builder opening the path just as it is unlinked)
+        # can only drop one best-effort dossier, never corrupt
+        # one: dossiers are accelerators, a miss falls back to
+        # the live check.
+        for fn in os.listdir(DOSSIER_DIR):
+            if not fn.endswith(".lock"):
+                continue
+            mint = fn[:-5]
+            p = os.path.join(DOSSIER_DIR, fn)
+            try:
+                stale = True
+                jp = os.path.join(DOSSIER_DIR, mint + ".json")
+                if os.path.exists(jp):
+                    with open(jp) as f:
+                        d = json.load(f)
+                    stale = now - float(d.get("born_ts") or 0) > TTL_S
+                if not stale:
+                    continue
+                fd = os.open(p, os.O_RDWR)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except (BlockingIOError, OSError):
+                    os.close(fd)
+                    continue
+                try:
+                    os.unlink(p)
+                finally:
+                    os.close(fd)
+            except Exception:
+                continue
     except Exception:
         pass
 
@@ -229,9 +265,69 @@ def _intel_fields(deployer):
     return out
 
 
+@contextlib.contextmanager
+def _mint_claim(mint):
+    """Cross-process claim for one mint's dossier build (Lever 3,
+    2026-11-16). Four trader processes race the same births; without
+    a claim, all four build the same dossier (up to ~6 Helius calls
+    each). Yields True when this process may build (lock held, or
+    locking unavailable — fail-open so a build is never lost to a
+    lock error), False when another process is already building this
+    mint. flock releases on process death, so a crash cannot wedge
+    the mint. Never raises."""
+    fd = None
+    try:
+        os.makedirs(DOSSIER_DIR, exist_ok=True)
+        fd = os.open(os.path.join(DOSSIER_DIR, mint + ".lock"),
+                     os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, OSError):
+        if fd is not None:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+        yield False
+        return
+    except Exception:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+        yield True
+        return
+    try:
+        yield True
+    finally:
+        try:
+            os.close(fd)
+        except Exception:
+            pass
+
+
 def _build(item):
     """Worker body: create one dossier (safety precompute is the
-    slow part, ~seconds). Never raises."""
+    slow part, ~seconds). Claims the mint cross-process first so
+    four racing traders build it once, and skips when another
+    process already built it. Never raises."""
+    try:
+        mint = str(item.get("mint") or "")
+        if not mint:
+            return
+        with _mint_claim(mint) as claimed:
+            if not claimed:
+                return
+            if read_dossier(mint):
+                return
+            _build_inner(item)
+    except Exception as e:
+        logger.warning("dossier build failed: %s", e)
+
+
+def _build_inner(item):
+    """Build one dossier file (called once per mint, under the
+    cross-process claim). Never raises."""
     try:
         mint = str(item.get("mint") or "")
         if not mint:
@@ -254,7 +350,10 @@ def _build(item):
             "migrated_ts": 0.0,
         }
         if _res is not None:
-            px, _why = _res.curve_price_usd(mint)
+            # Lever 3 (2026-11-16): curve_price_usd's return value
+            # was discarded — it re-fetched this same curve account
+            # (plus a mint-decimals fetch) for nothing. The single
+            # get_account below serves the sample.
             _o, data = _res.get_account(
                 _res.derive_curve_pda(mint) or "")
             c = _res.parse_bonding_curve(data)

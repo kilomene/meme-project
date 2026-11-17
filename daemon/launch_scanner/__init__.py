@@ -416,6 +416,15 @@ class LaunchScanner(Daemon):
                 self._drain_pumpportal(config, adapter, state)
             except Exception:
                 logger.exception("pumpportal drain failed")
+            if self._stop:
+                # SIGTERM/SIGINT arrived during the drains: do not start
+                # the scan phase (the multi-minute part). This return is
+                # inside the cycle's try, so the finally block still
+                # saves state; run_forever then exits and releases the
+                # pidfile — no SIGKILL needed.
+                logger.warning("launch_scanner cycle stopping on SIGTERM "
+                               "— skipping scan phase")
+                return
             self._scan(config, adapter, state)
             try:
                 shadow.update(state, config.degen)
@@ -960,6 +969,11 @@ class LaunchScanner(Daemon):
         if ls is None:
             return
         for item in ls.drain():
+            if self._stop:
+                logger.warning("logstream drain stopping on SIGTERM — "
+                               "remaining queued detections wait for the "
+                               "next start")
+                break
             mint = item.get("mint")
             if not mint:
                 continue
@@ -1014,6 +1028,11 @@ class LaunchScanner(Daemon):
         if pp is None:
             return
         for c in pp.drain():
+            if self._stop:
+                logger.warning("pumpportal drain stopping on SIGTERM — "
+                               "remaining queued detections wait for the "
+                               "next start")
+                break
             mint = c.get("mint")
             if not mint:
                 continue
@@ -1068,9 +1087,17 @@ class LaunchScanner(Daemon):
 
     def _cycle_over_budget(self) -> bool:
         """True when the current scan cycle has exceeded its wall-clock
-        budget (set at the top of _scan). Loops check this and skip
+        budget (set at the top of _scan), or when a SIGTERM/SIGINT stop
+        was requested (Daemon._stop). Loops check this and skip
         remaining work for the cycle — candidates stay in state for the
-        next cycle, nothing is decided or dropped on a skipped pass."""
+        next cycle, nothing is decided or dropped on a skipped pass.
+        The stop flag is what makes SIGTERM actually stop the scanner:
+        without it the flag was only honored BETWEEN cycles, so a
+        SIGTERM mid-cycle waited out the whole multi-minute cycle
+        (judge backlog + 240s scan budget) and restarts needed SIGKILL
+        (2026-11-16: two restarts, no "stopped" line ever logged)."""
+        if getattr(self, "_stop", False):
+            return True
         try:
             return time.time() > float(self._cycle_deadline)
         except (TypeError, ValueError, AttributeError):
@@ -1118,6 +1145,11 @@ class LaunchScanner(Daemon):
                            "markets) — no alerts for the existing book",
                            len(known))
         for _ci, c in enumerate(cands):
+            if self._stop:
+                logger.warning("scan cycle stopping on SIGTERM — "
+                               "deferring %d remaining candidates to "
+                               "next cycle", len(cands) - _ci)
+                break
             if self._cycle_over_budget():
                 logger.warning("scan cycle over budget — deferring %d "
                                "remaining candidates to next cycle",
@@ -1127,6 +1159,14 @@ class LaunchScanner(Daemon):
                 self._consider(config, adapter, state, c)
             except Exception:
                 logger.exception("consider failed for %s", c.get("mint"))
+        if self._stop:
+            # SIGTERM/SIGINT mid-cycle: skip the rest of the scan phase
+            # (sniper flush, momentum scan, judge, digest, recap,
+            # feedback) — the cycle's finally block still saves state,
+            # and run_forever then exits and releases the pidfile.
+            logger.warning("scan cycle stopping on SIGTERM — skipping "
+                           "remaining scan phase")
+            return
         try:
             # Sniper tier: emit staged tier-1 cards highest-rank-first
             # through the standing instant cap; cap-tripped cards join
@@ -2104,7 +2144,24 @@ class LaunchScanner(Daemon):
                 # (sniper.py): score >= threshold stages a tier-1
                 # instant card, below threshold joins the digest queue.
                 # Nothing is ever silently discarded.
-                allow, reason, report = self._instant_verdict(degen, c)
+                if tier == "logstream" and \
+                        not self._flash_pregate_pass(degen, c):
+                    # Traction pre-gate (RPC-burn fix, Lever 1): this
+                    # birth shows no traction in the stream data, so
+                    # the flash screen does not run at all — zero
+                    # Helius calls. Routed exactly like a
+                    # safety-unknown hold (hourly UNVETTED digest,
+                    # never instant, never paper); the confirm path
+                    # still screens it if it runs. The distinct
+                    # PRE-GATE HOLD line is the burn metric: count it
+                    # against EARLY HELD to measure screens avoided.
+                    allow, reason, report = (
+                        False, "safety-unknown (pre-gate hold)", None)
+                    logger.warning(
+                        "EARLY PRE-GATE HOLD %s %s tier=%s",
+                        c.get("symbol"), mint, tier)
+                else:
+                    allow, reason, report = self._instant_verdict(degen, c)
                 if not allow:
                     logger.warning(
                         "EARLY HELD (quality) %s %s tier=%s: %s",
@@ -2626,6 +2683,84 @@ class LaunchScanner(Daemon):
         # scout does NOT burn the cooldown.
 
     @staticmethod
+    def _flash_pregate_pass(degen, c: Dict[str, Any]) -> bool:
+        """Traction pre-gate for the flash safety screen (2026-11-16,
+        RPC-burn fix, Lever 1).
+
+        The flash screen used to run on EVERY birth (~4,600/day), and
+        each screen costs up to 3 Helius calls — the screen was the
+        fleet's #1 quota burner while feeding no entries at all. This
+        gate runs FIRST, on data already in hand (zero RPC): a birth
+        is screened only if it already shows traction. Everything
+        else skips the screen and is routed as safety-unknown (hourly
+        UNVETTED digest, never instant, never paper) — and can still
+        be screened later by the confirm path if it runs.
+
+        Pass when ANY clause holds (all knobs on `degen`, getattr
+        defaults so no config change is needed):
+        * migrations always pass — a graduation IS post-traction.
+        * creator bought >= flash_pregate_min_initial_buy_sol (1.0)
+          at birth — skin in the game, straight from the stream.
+          (Real SOL since the 2026-11-16 units fix: initialBuy
+          arrives in lamports and is divided by 1e9 at parse. A
+          1 SOL dev buy is rare — max observed in a 31-create probe
+          was 0.27 SOL — so this clause fires only on a genuine
+          whale-dev birth.)
+        * curve mcap >= flash_pregate_min_market_cap_sol (40.0) —
+          the pump.fun curve starts near 28 SOL, so 40 means the
+          coin already ran ~40% off the floor on dev + early-sniper
+          buying. Calibrated 2026-11-16 from a live 31-create probe
+          (marketCapSol median 30.2, p75 31.8, p90 37.9; >=35 passes
+          12.9%, >=40 passes 3.2%): at 35 the gate held only 8% of
+          births live, far above the low-hundreds-screens/day
+          target; at 40 the pass rate is ~3% (~165 screens/day).
+          The confirm path is untouched, so slow-starting runners
+          are still screened when they confirm — the gate only
+          thins the instant screen, never the entry path.
+        * USD mcap >= flash_pregate_min_usd_market_cap (25,000) —
+          the standing runner-only bar, for sources whose mcap is
+          already priced when the candidate arrives.
+        * the whole gate off (flash_pregate_enabled False) passes
+          everything — the pre-fix behavior, one knob away.
+
+        Deliberately NOT used: age — every birth is ~0 seconds old at
+        first sight, so age cannot discriminate here; and deployer
+        history — that would make the screen depend on a reputation
+        lookup instead of the coin's own traction.
+        """
+        def _num(name, default):
+            try:
+                return float(getattr(degen, name, default) or default)
+            except (TypeError, ValueError):
+                return float(default)
+
+        if not getattr(degen, "flash_pregate_enabled", True):
+            return True
+        if (c.get("source") or "") == "pumpportal-migration":
+            return True
+        extra = c.get("extra") or {}
+        try:
+            buy = float(extra.get("initial_buy_sol") or 0)
+        except (TypeError, ValueError):
+            buy = 0.0
+        if buy >= _num("flash_pregate_min_initial_buy_sol", 1.0):
+            return True
+        try:
+            mcap_sol = float(extra.get("market_cap_sol") or 0)
+        except (TypeError, ValueError):
+            mcap_sol = 0.0
+        if mcap_sol >= _num("flash_pregate_min_market_cap_sol", 40.0):
+            return True
+        try:
+            mcap_usd = float(c.get("usd_market_cap") or 0)
+        except (TypeError, ValueError):
+            mcap_usd = 0.0
+        if mcap_usd >= _num("flash_pregate_min_usd_market_cap",
+                            25000.0):
+            return True
+        return False
+
+    @staticmethod
     def _instant_verdict(degen, c: Dict[str, Any]):
         """Fast quality gate for the instant CA.
 
@@ -2678,10 +2813,14 @@ class LaunchScanner(Daemon):
         """Route a safety-unknown hold into the early digest (user decision
         2026-09-28).
 
-        ONLY the exact ``safety-unknown`` reason qualifies: the screen ran
-        but produced no report. Hard fails (honeypot / can't-sell / high
-        sell tax / insider clusters), safety errors, flash-disabled, and
-        below-bar scores NEVER take this path — they stay held silently.
+        ONLY the ``safety-unknown`` reason qualifies: the screen ran
+        but produced no report — or, since the 2026-11-16 traction
+        pre-gate, no screen ran at all (``safety-unknown (pre-gate
+        hold)``), which is the same unknown-report case: no report
+        exists, so the coin is unvetted either way. Hard fails
+        (honeypot / can't-sell / high sell tax / insider clusters),
+        safety errors, flash-disabled, and below-bar scores NEVER take
+        this path — they stay held silently.
 
         The coin is ranked (best-effort, never raises) so the digest item
         carries its runner-probability score, but the tier is IGNORED:
@@ -2691,7 +2830,7 @@ class LaunchScanner(Daemon):
 
         Returns True when the coin was queued.
         """
-        if reason != "safety-unknown":
+        if not (reason or "").startswith("safety-unknown"):
             return False
         if not getattr(degen, "digest_include_unknown_safety", False):
             return False
@@ -3461,6 +3600,10 @@ class LaunchScanner(Daemon):
             getattr(degen, "sentiment_per_cycle", 2))
         batch = self._batch_refresh(candidates, now)
         for key in list(candidates):
+            if self._stop:
+                logger.warning("scan cycle stopping on SIGTERM in judge "
+                               "— deferring remaining candidates")
+                break
             if self._cycle_over_budget():
                 logger.warning("scan cycle over budget in judge — "
                                "deferring remaining candidates")

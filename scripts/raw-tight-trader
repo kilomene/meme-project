@@ -67,6 +67,11 @@ GT_BACKFILL_PAGES = 5
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("raw-tight-trader", token="scripts/raw-tight-trader")
     if not _HAS_DEPS:
         logger.warning("grad-raw deps missing: %s", _IMPORT_ERROR)
         return 1

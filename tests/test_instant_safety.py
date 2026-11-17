@@ -213,5 +213,136 @@ rep = run("t22 extensions not a list", make_rpc(
 check("non-list extensions ignored (score 95)",
       rep["passed"] and rep["score"] == 95)
 
+# --- Guard-aware _rpc (2026-11-16, RPC-burn fix, Lever 1) ---
+# _rpc skips Helius legs whose bucket is cooling down fleet-wide
+# (no dead-key attempts), still tries mainnet-beta, reports a 429
+# (HTTP or JSON-RPC -32005) to the shared guard, and clears the
+# cooldown on a success. The guard is a real SharedGuard on a temp
+# home — never the live guard file.
+import json as _json
+import tempfile as _tempfile
+import urllib.error as _urlerr
+import urllib.request as _urlreq
+from unittest.mock import patch as _patch
+
+import helius_ratelimit as _rl
+
+
+class _Resp:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return self._payload
+
+
+def _rpc_ok(result):
+    return _Resp(_json.dumps({"jsonrpc": "2.0", "id": 1,
+                              "result": result}).encode())
+
+
+def _rpc_err(code, message="Rate limit exceeded"):
+    return _Resp(_json.dumps({"jsonrpc": "2.0", "id": 1,
+                              "error": {"code": code,
+                                        "message": message}}).encode())
+
+
+_PAIRS = [("https://mainnet.helius-rpc.com/?api-key=K1", "gk1"),
+          ("https://mainnet.helius-rpc.com/?api-key=K2", "gk2"),
+          ("https://api.mainnet-beta.solana.com", None)]
+
+# One temp home per test: the guard state file is shared by design,
+# so tests must not share a home or one test's cooldown leaks into
+# the next.
+_TMPS = []
+
+
+def _mk_guard():
+    tmp = _tempfile.TemporaryDirectory()
+    _TMPS.append(tmp)  # keep alive for the life of the test file
+    return _rl.SharedGuard(home=tmp.name)
+
+
+# Guard hot for both keys: Helius legs skipped, public still tried.
+_g = _mk_guard()
+_g.report_ratelimited("gk1")
+_g.report_ratelimited("gk2")
+_calls = []
+with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
+        _patch.object(ins, "_shared_guard", return_value=_g):
+    def _pub_only(req, timeout=None):
+        _calls.append(req.full_url)
+        return _rpc_ok({"value": "PUBLIC"})
+    with _patch.object(_urlreq, "urlopen", side_effect=_pub_only):
+        _r = ins._rpc("getAccountInfo", [MINT], 2)
+check("rpc: hot guard skips Helius legs, public still tried",
+      _r == {"value": "PUBLIC"} and len(_calls) == 1
+      and "mainnet-beta" in _calls[0])
+
+# HTTP 429 on a Helius leg engages that key's guard; the public
+# leg still serves the call.
+_g = _mk_guard()
+_calls = []
+with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
+        _patch.object(ins, "_shared_guard", return_value=_g):
+    def _k1_429(req, timeout=None):
+        _calls.append(req.full_url)
+        if "api-key=K1" in req.full_url:
+            raise _urlerr.HTTPError(req.full_url, 429,
+                                    "Too Many Requests", {}, None)
+        return _rpc_ok({"value": "PUBLIC"})
+    with _patch.object(_urlreq, "urlopen", side_effect=_k1_429):
+        _r = ins._rpc("getAccountInfo", [MINT], 2)
+check("rpc: 429 leg skipped to public, result still served",
+      _r == {"value": "PUBLIC"} and len(_calls) == 2
+      and "api-key=K1" in _calls[0])
+check("rpc: HTTP 429 engages that key's guard",
+      _g.cooldown_remaining("gk1") > 50.0
+      and _g.cooldown_remaining("gk2") == 0.0)
+
+# Success on a Helius leg clears that key's fleet cooldown — once
+# the cooldown has expired (a hot leg is skipped, so the success can
+# only land after expiry) — and resets the backoff ladder.
+import time as _time
+_g = _mk_guard()
+_g.report_ratelimited("gk1")
+_t0 = _time.time()
+with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
+        _patch.object(ins, "_shared_guard", return_value=_g), \
+        _patch("time.time", return_value=_t0 + 61):
+    def _k1_ok(req, timeout=None):
+        return _rpc_ok({"value": "H1"})
+    with _patch.object(_urlreq, "urlopen", side_effect=_k1_ok):
+        _r = ins._rpc("getAccountInfo", [MINT], 2)
+check("rpc: Helius success returns the result",
+      _r == {"value": "H1"})
+check("rpc: Helius success after expiry clears the cooldown",
+      _g.cooldown_remaining("gk1") == 0.0)
+check("rpc: Helius success resets the backoff ladder",
+      _g.report_ratelimited("gk1") == 60.0)
+
+# JSON-RPC rate-limit error (-32005, HTTP 200) engages the guard.
+_g = _mk_guard()
+_calls = []
+with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
+        _patch.object(ins, "_shared_guard", return_value=_g):
+    def _k1_json429(req, timeout=None):
+        _calls.append(req.full_url)
+        if "api-key=K1" in req.full_url:
+            return _rpc_err(-32005)
+        return _rpc_ok({"value": "PUBLIC"})
+    with _patch.object(_urlreq, "urlopen", side_effect=_k1_json429):
+        _r = ins._rpc("getAccountInfo", [MINT], 2)
+check("rpc: JSON-RPC -32005 still serves via public",
+      _r == {"value": "PUBLIC"})
+check("rpc: JSON-RPC -32005 engages that key's guard",
+      _g.cooldown_remaining("gk1") > 50.0)
+
 print("\n%d failures" % len(FAILS))
 sys.exit(1 if FAILS else 0)

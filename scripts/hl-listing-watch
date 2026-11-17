@@ -466,6 +466,11 @@ def build_text(listing):
 
 
 def main():
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
+    from daemon.common import guard_singleton
+    guard_singleton("hl-listing-watch", token="scripts/hl-listing-watch")
     logger.warning("hl-listing watch started (Phase 2, signals-only)")
     seen = load_json(SEEN_FILE, {})
     feed_paused_logged = False

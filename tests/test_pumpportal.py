@@ -22,7 +22,9 @@ def _new_token_payload(**kw):
         "mint": "SoLaNaMiNt1111111111111111111111111111111",
         "traderPublicKey": "Trader1111111111111111111111111111111111",
         "txType": "create",
-        "initialBuy": 0.42,
+        # initialBuy arrives in LAMPORTS (2026-11-16 units fix):
+        # 420,000,000 lamports = 0.42 SOL.
+        "initialBuy": 420_000_000,
         "bondingCurveKey": "Curve11111111111111111111111111111111111",
         "vTokensInBondingCurve": 1000000,
         "vSolInBondingCurve": 30,
@@ -61,6 +63,9 @@ class ParseNewTokenTest(unittest.TestCase):
         self.assertEqual(c["chain"], "solana")
         self.assertEqual(c["source"], "pumpportal-new")
         self.assertEqual(c["extra"]["market_cap_sol"], 12.5)
+        # Units (2026-11-16): initialBuy arrives in lamports and is
+        # stored as SOL — 420,000,000 lamports == 0.42 SOL.
+        self.assertAlmostEqual(c["extra"]["initial_buy_sol"], 0.42)
         self.assertEqual(c["extra"]["signature"], "sigABC123")
         self.assertTrue(c["url"].endswith(c["mint"]))
 
