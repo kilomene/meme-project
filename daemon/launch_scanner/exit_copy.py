@@ -33,6 +33,17 @@ import urllib.error
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+# Transaction-outcome guards (2026-11-17, Batch 3): meta.err
+# gating (tx_guards.py). A reverted tx's balances never moved —
+# its token delta is fiction, never a sale.
+try:
+    import tx_guards as _txg
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import tx_guards as _txg
+    except Exception:
+        raise
+
 logger = logging.getLogger("exit_copy")
 
 WAT = timezone(timedelta(hours=1))
@@ -214,6 +225,11 @@ def _wallet_sold_after(wallet: str, mint: str, after_ts: float,
             tx = _rpc("getTransaction",
                       [sig, {"encoding": "jsonParsed",
                              "maxSupportedTransactionVersion": 0}]) or {}
+            # meta.err gate (2026-11-17, Batch 3): a reverted
+            # tx's balances never moved — skip it, don't count
+            # its delta as a sale.
+            if not _txg.tx_succeeded(tx):
+                continue
             if _token_delta(tx, wallet, mint) < 0:
                 if earliest is None or bt < earliest:
                     earliest = bt

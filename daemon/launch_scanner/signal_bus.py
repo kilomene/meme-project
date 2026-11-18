@@ -49,6 +49,7 @@ TRACK_SOURCE_CODES = {
     "grad-select-confirm": "gs",
     "grad-select-entry": "ge",
     "grad-raw-confirm": "gr",
+    "x-feed": "xf",
 }
 
 

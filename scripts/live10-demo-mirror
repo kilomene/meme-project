@@ -6,13 +6,13 @@ One $10 total: $2.50 each to grad_select, tranche, tranche_protect
 and grad_raw (the four live entry lanes; momentum is tiny and
 negative all-time, hl_mirror is a mirror book, not an entry lane,
 so neither gets a share). Each lane's paper closes are mirrored
-at $50 stakes (raised from $10 on the user's 2026-11-16 order):
-every paper close contributes paper_pnl * (50/25),
+at $10 stakes (reduced from $50 on the user's 2026-11-17 order):
+every paper close contributes paper_pnl * (10/25),
 because all four lanes stake $25 paper per trade.
 
 Funding rule (what makes it behave like a real-money account): a
-lane mirrors a close only while its balance holds at least $50.00
-(the next $50 stake). Below $50.00 the lane is unfunded: its closes
+lane mirrors a close only while its balance holds at least $10.00
+(the next $10 stake). Below $10.00 the lane is unfunded: its closes
 are still recorded, but they contribute $0 — a broke lane cannot
 open new trades. Balances therefore cannot silently trade on
 money the account does not have.
@@ -70,10 +70,10 @@ LANES = {
 }
 SHARE_START = 2.50
 TOTAL_START = 10.00
-STAKE = 50.00
+STAKE = 10.00
 PAPER_STAKE = 25.00
-SCALE = STAKE / PAPER_STAKE  # 2.0: $25 paper trade -> $50 live10 trade
-MIN_BALANCE = 50.00
+SCALE = STAKE / PAPER_STAKE  # 0.4: $25 paper trade -> $10 live10 trade
+MIN_BALANCE = 10.00
 VERDICT_SAMPLE_CLOSES = 100
 POLL_SECS = 30
 SOL_FALLBACK_USD = 94.08

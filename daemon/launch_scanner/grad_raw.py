@@ -67,6 +67,19 @@ import time
 import urllib.parse
 import urllib.request
 
+# Transaction-outcome guards (2026-11-17, Batch 3): meta.err
+# gating (tx_guards.py). REQUIRED, not fail-soft: the migration
+# tx price refuses reverted txs through it, so a missing module
+# must fail loud at trader startup instead of silently pricing
+# phantom entries from dead txs.
+try:
+    import tx_guards as _txg
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import tx_guards as _txg
+    except Exception:
+        raise
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.grad_raw")
 
 try:
@@ -90,6 +103,17 @@ try:
             from daemon.launch_scanner import grad_select as _select
 except Exception:  # pragma: no cover
     _select = None
+
+# Decision memory (2026-11-17): fail-soft import — a missing
+# module leaves entry behaviour byte-identical. Lessons are
+# context only, never a filter.
+try:
+    import lessons as _lessons
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import lessons as _lessons
+    except Exception:
+        _lessons = None  # type: ignore
 
 # P7: stream-consumer freshness for the migration feed.
 _FEED_STATE = {"healthy": None, "down_since": None}
@@ -258,6 +282,16 @@ def migration_to_candidate(item, now=None):
             "created_ts": created,
             "dex": dex,
             "pool_address": str(extra.get("market_id") or ""),
+            # Event state (2026-11-17, zero-RPC entry): the
+            # pumpportal event's own fields ride along so the
+            # evaluator can use them instead of re-reading the
+            # curve. state_from_event is the parser's completeness
+            # flag. The birth event's virtual reserves are NOT
+            # carried here (the migration event never has them) —
+            # they live in the birth record (grad_select index).
+            "state_from_event": bool(item.get("state_from_event")),
+            "market_cap_sol": extra.get("market_cap_sol"),
+            "bonding_curve": str(extra.get("bonding_curve") or ""),
             # FIRE-FIRST: real PumpPortal payloads carry NO market_id
             # and NO price fields (762 recorded migrations, 2026-10-23:
             # market_cap_sol always 0, market_id always empty) — but
@@ -294,6 +328,17 @@ def _stamp_detection(engine, mint, source, ff=None, values=None):
                 ef["gate"] = "select" if values is not None else "none"
                 if values is not None:
                     ef["select"] = dict(values)
+                    # A+B forward paper test (2026-11-17): instrument
+                    # ONLY — same arm as grad_select. "A+B" when the
+                    # deployer had >=1 launch in the trailing 24h, else
+                    # "A". Never gates an entry; the verdict report reads
+                    # the arm off closes (entry_features.ab_arm).
+                    try:
+                        _n24 = int(values.get(
+                            "deployer_launches_24h") or 0)
+                    except (TypeError, ValueError):
+                        _n24 = 0
+                    ef["ab_arm"] = "A+B" if _n24 >= 1 else "A"
                 if ff:
                     ef["entry_price_source"] = \
                         str(ff.get("source") or "live_quote")
@@ -309,6 +354,19 @@ def _stamp_detection(engine, mint, source, ff=None, values=None):
                     if ff.get("fallback"):
                         ef["ff_fallback"] = str(ff["fallback"])[:160]
                 engine._write(d)
+                # Decision memory (2026-11-17): merge the select
+                # measurements into the pending decision logged at
+                # entry. Journal only; never gates.
+                try:
+                    if _lessons is not None:
+                        _lessons.log_decision(
+                            LANE, mint, pos["entry_ts"],
+                            _lessons.extract_features(ef, pos),
+                            symbol=pos.get("symbol"),
+                            home=os.path.dirname(os.path.abspath(
+                                engine.LEDGER_PATH)))
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -387,6 +445,14 @@ def _ff_parse_tx_price(res, mint, sol_usd=0.0):
     bounds, else the payload is garbage and the caller falls back.
     Never raises."""
     try:
+        # meta.err gate (2026-11-17, Batch 3): a reverted
+        # migration tx still carries token balances — pricing it
+        # would invent a phantom entry price. Refuse reverted
+        # AND unknown (missing meta) txs alike; the caller falls
+        # back to the free quote path.
+        if not _txg.tx_succeeded(res):
+            return None, "migration tx %s" % (
+                _txg.tx_reverted_reason(res) or "tx_unknown")
         meta = (res or {}).get("meta") or {}
         bals = meta.get("postTokenBalances") or []
         by_owner = {}
@@ -471,8 +537,17 @@ def _ff_tx_price(engine, sig, mint):
     if not isinstance(res, dict):
         return None, "migration tx not available yet"
     t.join(timeout=6)
-    return _ff_parse_tx_price(res, mint,
-                              sol_usd=holder.get("sol", 0.0))
+    info, why = _ff_parse_tx_price(res, mint,
+                                   sol_usd=holder.get("sol", 0.0))
+    # Chain age (2026-11-17, SlotClock): the migration tx's slot
+    # rides on the price info so the entry loop can measure Rule A
+    # from the create, not from detection — same 30s bar, zero
+    # extra RPC (the tx was already fetched for pricing).
+    if isinstance(info, dict):
+        slot = res.get("slot")
+        if isinstance(slot, int) and slot > 0:
+            info["slot"] = slot
+    return info, why
 
 
 def _ff_install(engine):
@@ -534,7 +609,12 @@ def _ff_build_ctx(engine, cand):
         if not str(cand.get("pool_address") or "") \
                 and info.get("pool"):
             cand["pool_address"] = str(info["pool"])
-        return {"mint": mint, "info": info, "why": ""}
+        return {"mint": mint, "info": info, "why": "",
+                # Chain age (2026-11-17, SlotClock): the migration
+                # tx's slot, for the entry loop's chain-age gate.
+                # None when the tx fetch did not report one.
+                "migration_slot": info.get("slot")
+                if isinstance(info.get("slot"), int) else None}
     except Exception as e:
         return {"mint": mint, "info": None,
                 "why": "payload price error: %s" % e}
@@ -678,7 +758,7 @@ def _filter_verdict(engine, cand, now):
         return {"verdict": "reject", "reason": "unknown_select",
                 "values": {}}
     try:
-        return _select.evaluate_candidate(engine, cand, now)
+        return _select.evaluate_candidate(engine, cand, now, lane=LANE)
     except Exception as e:
         return {"verdict": "reject", "reason": "unknown_error",
                 "values": {"error": str(e)[:120]}}

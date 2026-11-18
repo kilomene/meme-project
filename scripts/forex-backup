@@ -70,7 +70,18 @@ DB_SRC="${FOREX_AGENT_STORAGE:-$HOME_DIR/storage/local.db}"
 BACKUP_PAGES="${FOREX_BACKUP_PAGES:--1}"
 BACKUP_SLEEP="${FOREX_BACKUP_SLEEP:-0.1}"
 if [ -f "$DB_SRC" ]; then
-    python3 - "$DB_SRC" "$WORK/local.db" "$BACKUP_PAGES" "$BACKUP_SLEEP" <<'PYEOF'
+    # FAIL-CLOSED (2026-11-17): a failed online backup used to print
+    # "db snapshot ok" anyway and archive a 0-byte local.db — the 09:29
+    # hourly run did exactly that ("database is locked" from a writer
+    # holding the lock) and the empty archive even reached Drive. Any
+    # snapshot failure now aborts before an archive is written.
+    # The python backup() call retries a locked source FOREVER (CPython
+    # backup_step loop), so it runs under `timeout`: a stuck snapshot is
+    # killed (exit 124) and fails closed the same way. Default 1800s —
+    # the snapshot alone takes ~8min on the 1.4GB DB + 8GB WAL, so the
+    # cap is headroom, not a target. Override with FOREX_BACKUP_TIMEOUT.
+    BACKUP_TIMEOUT="${FOREX_BACKUP_TIMEOUT:-1800}"
+    if ! timeout "$BACKUP_TIMEOUT" python3 - "$DB_SRC" "$WORK/local.db" "$BACKUP_PAGES" "$BACKUP_SLEEP" <<'PYEOF'
 import sqlite3, sys
 src = sqlite3.connect(sys.argv[1])
 dst = sqlite3.connect(sys.argv[2])
@@ -78,6 +89,14 @@ with dst:
     src.backup(dst, pages=int(sys.argv[3]), sleep=float(sys.argv[4]))
 dst.close(); src.close()
 PYEOF
+    then
+        echo "ERROR: db snapshot failed for $DB_SRC — aborting, no archive written" >&2
+        exit 1
+    fi
+    if [ ! -s "$WORK/local.db" ]; then
+        echo "ERROR: db snapshot is empty for $DB_SRC — aborting, no archive written" >&2
+        exit 1
+    fi
     echo "db snapshot ok"
 else
     echo "warning: no DB at $DB_SRC" >&2

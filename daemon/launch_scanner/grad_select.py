@@ -116,12 +116,97 @@ except Exception:  # pragma: no cover
     _saturation = None
 
 try:
+    import ds_ticker as _ds_ticker
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import ds_ticker as _ds_ticker
+    except Exception:  # pragma: no cover
+        _ds_ticker = None
+
+try:
     import trials as _trials
 except Exception:  # pragma: no cover
     try:
         from daemon.launch_scanner import trials as _trials  # type: ignore
     except Exception:
         _trials = None  # type: ignore
+
+# Decision memory (2026-11-17): fail-soft import — a missing
+# module leaves evaluation byte-identical. Lessons are context
+# only: evaluate_candidate journals which lesson ids were in
+# context (values["lessons_in_context"]) and NEVER gates on them.
+try:
+    import lessons as _lessons
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import lessons as _lessons
+    except Exception:
+        _lessons = None  # type: ignore
+
+# Bear scorer (2026-11-17): fail-soft import — a missing module
+# leaves evaluation byte-identical. JOURNAL-ONLY in v1: the score
+# is journaled on every evaluation (values["bear_score"]) and
+# NEVER gates an entry. A gate needs a calibration win first
+# (scripts/bear-calibrate) and then only as its own distinct
+# reject reason ("bear_score").
+try:
+    import bear_score as _bear
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import bear_score as _bear
+    except Exception:
+        _bear = None  # type: ignore
+
+# Transaction-outcome guards (2026-11-17, Batch 3): meta.err
+# gating + whole-line log matching (tx_guards.py). REQUIRED, not
+# fail-soft: _creator_from_oldest_tx refuses reverted create
+# txs through it, so a missing module must fail loud at trader
+# startup instead of silently naming deployers from dead txs.
+try:
+    import tx_guards as _txg
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import tx_guards as _txg
+    except Exception:
+        raise
+
+# Check pipeline (2026-11-17): two-phase pre-buy checks
+# (check_pipeline.py). REQUIRED, not fail-soft: _evaluate is
+# built on it, so a missing module must fail loud at trader
+# startup instead of silently rejecting every candidate.
+try:
+    import check_pipeline as _cp
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import check_pipeline as _cp
+    except Exception:
+        raise
+
+# SlotClock (2026-11-17): chain age for Rule A — on-demand,
+# throttled getSlot, no background thread (a 2s background reader
+# would burn ~43k credits/day against a 1M/month free tier).
+# Fail-soft import — a missing module leaves evaluation
+# byte-identical; the chain-age gate simply never fires and
+# detection age governs, exactly as before.
+_SLOT_CLOCK = None
+
+
+def _slot_clock():
+    global _SLOT_CLOCK
+    if _SLOT_CLOCK is None:
+        try:
+            from daemon.launch_scanner import slot_clock as _sc
+        except Exception:
+            try:
+                import slot_clock as _sc  # type: ignore
+            except Exception:
+                _sc = None
+        try:
+            _SLOT_CLOCK = _sc.SlotClock() if _sc is not None else None
+        except Exception:
+            _SLOT_CLOCK = None
+    return _SLOT_CLOCK
+
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "grad_select_ledger.json")
@@ -148,8 +233,17 @@ CURVE_TRADES_MAX = 250           # <= 250 curve signatures (see docstring)
 GRAD_SOL = 85.0                  # canonical curve completion, SOL (real)
 COPYCAT_MAX_OTHERS_24H = 3       # reject at >= 3 OTHER same-ticker launches
 SATURATION_STALE_S = 1800.0      # tally older than this = unknown
-CURVE_PAGE = 1000                # getSignaturesForAddress page size
-CURVE_MAX_PAGES = 4              # hard bound on pagination work
+CURVE_SIG_LIMIT = CURVE_TRADES_MAX + 1  # 251: ONE bounded
+# getSignaturesForAddress call is the whole curve-stats budget
+# (2026-11-17, zero-RPC entry). The filter only needs the
+# <=250 verdict: a page that returns fewer than the limit is
+# exhausted (exact count, oldest signature IS the create tx); a
+# full page means trades > 250 and the candidate rejects on the
+# spot. The old 4-page x 1000 pagination could never run past
+# page 1 in practice (a full 1000-page already exceeds the bar),
+# so this changes no verdict — it makes the one-call bound
+# explicit, shrinks the response, and stops the capped path
+# reporting a non-creation timestamp as created_ts.
 
 _GRAD_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "grad.py")
@@ -335,7 +429,20 @@ def _index_absorb(item, kind):
             trader = str(extra.get("trader") or "")
             _INDEX["by_mint"][mint] = {
                 "trader": trader, "ts": ts,
-                "bonding_curve": str(extra.get("bonding_curve") or "")}
+                "bonding_curve": str(extra.get("bonding_curve") or ""),
+                # Event state (2026-11-17): opening virtual
+                # reserves + mcap + initial buy as the create
+                # event carried them, so evaluation can use the
+                # event instead of re-reading the curve. Raw
+                # units as sent (vTokens raw, vSol SOL).
+                "virtual_token_reserves": extra.get(
+                    "virtual_token_reserves"),
+                "virtual_sol_reserves": extra.get(
+                    "virtual_sol_reserves"),
+                "market_cap_sol": extra.get("market_cap_sol"),
+                "initial_buy_sol": extra.get("initial_buy_sol"),
+                "state_from_event": bool(item.get(
+                    "state_from_event"))}
             if trader and ts > 0:
                 _INDEX["by_trader"].setdefault(trader, []).append(ts)
                 cs = _INDEX["coverage_start"]
@@ -457,21 +564,26 @@ def _rpc_err_text(res):
 
 
 def _curve_stats(curve_addr):
-    """Paginate the bonding curve's signatures (newest first).
+    """One bounded getSignaturesForAddress call on the bonding
+    curve (2026-11-17: CURVE_SIG_LIMIT = 251, the whole budget).
 
     Returns {"trades": int|None, "created_ts": float|None,
-    "oldest_sig": str|None, "capped": bool, "exhausted": bool}.
-    trades is EXACT when the pagination exhausts; when the count
-    passes CURVE_TRADES_MAX we stop early (capped=True, trades is
-    a lower bound > max — all the filter needs). oldest_sig is
-    the curve's CREATE transaction ONLY when exhausted=True —
-    callers must not treat it as the creation tx otherwise. Any
-    RPC failure returns trades=None (unknown) with a diagnostic
-    "reason" string (empty_curve_addr, no_reserves,
-    non_list_result, not_exhausted, exception). Never raises."""
+    "oldest_sig": str|None, "creation_slot": int|None,
+    "capped": bool, "exhausted": bool}.
+    trades is EXACT when the call exhausts (fewer than the limit
+    returned); when the page is full, trades is a lower bound >
+    max and the candidate rejects on the bar, so no second call
+    is ever spent. oldest_sig is the curve's CREATE transaction
+    ONLY when exhausted=True — callers must not treat it as the
+    creation tx otherwise. creation_slot is the create tx's slot
+    (same condition); a capped result reports created_ts None and
+    oldest_sig None, never a mid-curve timestamp as creation
+    data. Any RPC failure returns trades=None (unknown) with a
+    diagnostic "reason" string (empty_curve_addr, no_reserves,
+    non_list_result, exception). Never raises."""
     out = {"trades": None, "created_ts": None, "oldest_sig": None,
-           "capped": False, "exhausted": False, "reason": None,
-           "rpc_error": None}
+           "creation_slot": None, "capped": False, "exhausted": False,
+           "reason": None, "rpc_error": None}
     if not curve_addr:
         out["reason"] = "empty_curve_addr"
         return out
@@ -479,51 +591,43 @@ def _curve_stats(curve_addr):
         out["reason"] = "no_reserves"
         return out
     try:
-        count = 0
-        oldest_ts = None
-        oldest_sig = None
-        before = None
-        exhausted = False
-        for _ in range(CURVE_MAX_PAGES):
-            opts = {"limit": CURVE_PAGE}
-            if before:
-                opts["before"] = before
-            res = _reserves.rpc("getSignaturesForAddress",
-                                [curve_addr, opts])
-            if not isinstance(res, list):
-                out["reason"] = "non_list_result"
-                out["rpc_error"] = _rpc_err_text(res)
-                return out
-            if not res:
-                exhausted = True
-                break
-            for s in res:
-                count += 1
-                bt = s.get("blockTime")
-                if bt:
-                    oldest_ts = float(bt)
-                    oldest_sig = str(s.get("signature") or "")
-            if count > CURVE_TRADES_MAX:
-                out.update({"trades": count, "capped": True,
-                            "created_ts": oldest_ts,
-                            "oldest_sig": oldest_sig})
-                return out
-            if len(res) < CURVE_PAGE:
-                exhausted = True
-                break
-            before = str(res[-1].get("signature") or "")
-            if not before:
-                break
-        out.update({"trades": count if exhausted else None,
-                    "created_ts": oldest_ts,
+        res = _reserves.rpc("getSignaturesForAddress",
+                            [curve_addr, {"limit": CURVE_SIG_LIMIT}])
+        if not isinstance(res, list):
+            out["reason"] = "non_list_result"
+            out["rpc_error"] = _rpc_err_text(res)
+            return out
+        if not res:
+            out["exhausted"] = True
+            out["trades"] = 0
+            return out
+        count = len(res)
+        # Signatures arrive newest first: the LAST is the oldest.
+        oldest = res[-1] or {}
+        oldest_ts = oldest.get("blockTime")
+        oldest_sig = str(oldest.get("signature") or "")
+        oldest_slot = oldest.get("slot")
+        if count > CURVE_TRADES_MAX:
+            # Over the bar: the exact count is irrelevant, and the
+            # oldest signature on this page is NOT the create tx
+            # (more signatures exist) — never report it as
+            # creation data.
+            out.update({"trades": count, "capped": True,
+                        "created_ts": None, "oldest_sig": None,
+                        "creation_slot": None})
+            return out
+        out.update({"trades": count, "exhausted": True,
+                    "created_ts": float(oldest_ts) if oldest_ts
+                    else None,
                     "oldest_sig": oldest_sig,
-                    "exhausted": exhausted,
-                    "reason": None if exhausted else "not_exhausted"})
+                    "creation_slot": int(oldest_slot)
+                    if isinstance(oldest_slot, int) else None})
         return out
     except Exception as e:
         return {"trades": None, "created_ts": None,
-                "oldest_sig": None, "capped": False,
-                "exhausted": False, "reason": "exception",
+                "oldest_sig": None, "creation_slot": None,
+                "capped": False, "exhausted": False,
+                "reason": "exception",
                 "rpc_error": type(e).__name__}
 
 
@@ -540,6 +644,11 @@ def _creator_from_oldest_tx(oldest_sig):
             # so the fallback silently yields no creator.
             "maxSupportedTransactionVersion": 1}])
         if not tx:
+            return None
+        # meta.err gate (2026-11-17, Batch 3): a CreateEvent can
+        # survive in a REVERTED tx's logs, and a reverted create
+        # names no deployer — the mint doesn't exist. Refuse.
+        if not _txg.tx_succeeded(tx):
             return None
         return _deployers._first_signer(tx)
     except Exception:
@@ -559,19 +668,58 @@ def _curve_address(mint, birth_rec):
 
 # ---- the filter evaluation ----------------------------------------------
 
-def evaluate_candidate(engine, cand, now):
+def evaluate_candidate(engine, cand, now, lane=None):
     """Run the four select filters for one candidate.
 
     Returns {"verdict": "pass"|"reject", "reason": <stable key or
     "">, "values": {...measured values...}}. Fail-closed: any
     input that cannot be measured rejects with an unknown_* key.
-    Never raises."""
+    Never raises.
+
+    Decision memory (2026-11-17, journal-only): the returned
+    values carry ``lessons_in_context`` — the ids of the top
+    lessons for ``lane`` (default grad_select) that were in
+    context at decision time. Lessons are context only and NEVER
+    gate an entry: the filters + Rule A decide alone.
+
+    Bear scorer (2026-11-17, journal-only): the returned values
+    carry ``bear_score`` — the devil's-advocate score computed
+    from the SAME already-fetched measurements in ``values``
+    (deployer, copycat, curve speed/trades, grad age; liquidity
+    and top-10 are unknown at evaluate time and scored as such).
+    The score NEVER gates an entry in v1: the filters + Rule A
+    decide alone. A gate needs a calibration win first."""
     values = {}
     try:
-        return _evaluate(engine, cand, now, values)
+        result = _evaluate(engine, cand, now, values)
     except Exception as e:
-        return {"verdict": "reject", "reason": "unknown_error",
-                "values": dict(values, error=str(e)[:120])}
+        result = {"verdict": "reject", "reason": "unknown_error",
+                  "values": dict(values, error=str(e)[:120])}
+    try:
+        if _bear is not None:
+            vals = result.setdefault("values", {})
+            # The pipeline's BearScoreCheck already stamped the
+            # score for candidates that reached it (passes);
+            # only score here when it did not run (rejects) so
+            # every evaluation still journals a bear_score.
+            if "bear_score" not in vals:
+                vals["bear_score"] = _bear.score_features({
+                "deployer_launches_24h":
+                    vals.get("deployer_launches_24h"),
+                "ticker_others_24h": vals.get("ticker_others_24h"),
+                "ttg_s": vals.get("ttg_s"),
+                "curve_trades": vals.get("curve_trades"),
+                "grad_age_s": vals.get("grad_age_s"),
+            })
+    except Exception:
+        pass
+    try:
+        if _lessons is not None:
+            result.setdefault("values", {})["lessons_in_context"] = \
+                _lessons.lessons_in_context(lane or LANE)
+    except Exception:
+        pass
+    return result
 
 
 def _reject(reason, values):
@@ -591,151 +739,383 @@ def _serial_check(creator, now, values):
     return None
 
 
-def _evaluate(engine, cand, now, values):
-    mint = str(cand.get("mint") or "")
-    symbol = str(cand.get("symbol") or "?")
-    source = str(cand.get("source") or "")
-    mig_ts = float(cand.get("created_ts") or now)
+# ---- two-phase pre-buy check pipeline (2026-11-17) -------------------
+# The select lane's evidence filters + Rule A + bear scorer, one
+# class per gate, hosted in check_pipeline.CheckPipeline. Each
+# check wraps the SAME helper the inline filter called before
+# (no logic duplicated, no threshold changed); the pipeline only
+# owns the order, the first-skip-wins semantics, the per-check
+# budget, and the required/best-effort policy.
+#
+# Order is load-bearing and preserved exactly: free phase first
+# (canonical, serial-fast, copycat), then chain phase (curve
+# stats, serial-fallback, fast curve, Rule A, bear). One
+# deliberate reorder vs the old inline code: copycat moved
+# BEFORE curve stats (it was after). That is the point of the
+# free-first shape — a copycat reject no longer spends the
+# curve-stats RPC — and verdicts are unchanged: a candidate
+# failing both now journals copycat_ticker instead of
+# unknown_curve/many_trades_curve; the reject itself is the same.
+# All reason keys are byte-identical to the inline filters'.
+#
+# Budgets: pure checks 2s (the repo default); copycat 10s and
+# chain checks 15s — above the underlying timeouts (DexScreener
+# 8s, reserves.rpc 12s) so the budget never cuts off an answer
+# the old code would have accepted. A hung check still cannot
+# stall the entry loop past its budget.
+#
+# Phases run back-to-back inside _evaluate today (same call,
+# same verdicts). The split is structural: a future entry path
+# can run the free phase at detection and the chain phase just
+# before the buy without touching the checks.
+#
+# Bear gate: BEAR_GATE_THRESHOLD None = journal-only (v1, the
+# standing state). Set it to a score only on a calibration win
+# (scripts/bear-calibrate), and the check returns "bear_score".
 
-    _index_refresh(now)
-    birth = _birth_record(mint)
+BEAR_GATE_THRESHOLD = None
 
-    # -- Filter 3: canonical pools only (free, checked first) ----
-    if source == "pumpportal-migration":
-        values["canonical_basis"] = "migration_event"
-    else:
-        mig = _INDEX["by_mig"].get(mint)
+
+class _SelectCheckContext:
+    """Mutable state shared by the select pipeline checks.
+
+    ``values`` is the journal dict _evaluate accumulates (the
+    checks stamp their measurements into it, exactly as the
+    inline filters did). ``birth``/``stats``/``creator``/
+    ``coin_created`` are the intermediates the later checks
+    need from the earlier ones. Never persisted; one evaluation
+    only. Never raises."""
+
+    def __init__(self, cand, now, values):
+        self.cand = cand
+        self.now = now
+        self.values = values
+        self.mint = str(cand.get("mint") or "")
+        self.symbol = str(cand.get("symbol") or "?")
+        self.source = str(cand.get("source") or "")
+        self.mig_ts = float(cand.get("created_ts") or now)
+        self.birth = None
+        self.stats = None
+        self.creator = ""
+        self.coin_created = None
+
+
+class CanonicalPoolCheck(_cp.PreBuyCheck):
+    """Filter 3: canonical pools only. Free: pure record
+    comparison, no RPC. Unavailable -> unknown_canonical."""
+    name = "canonical_pool"
+    reads_chain = False
+    unavailable_reason = "unknown_canonical"
+
+    def check(self, cand, ctx):
+        if ctx.source == "pumpportal-migration":
+            ctx.values["canonical_basis"] = "migration_event"
+            return None
+        mig = _INDEX["by_mig"].get(ctx.mint)
         pool = str(cand.get("pool_address") or "")
         if mig and mig.get("pool") and pool:
             if mig["pool"] == pool:
-                values["canonical_basis"] = "recorder_migration_match"
+                ctx.values["canonical_basis"] = \
+                    "recorder_migration_match"
+                return None
+            ctx.values["canonical_basis"] = \
+                "recorder_migration_mismatch"
+            return "noncanonical_pool"
+        ctx.values["canonical_basis"] = "unverifiable"
+        return "unknown_canonical"
+
+
+class SerialDeployerFastCheck(_cp.PreBuyCheck):
+    """Filter 1 fast path: creator known from the birth record.
+    Free: index lookup only, no RPC. Runs before curve stats so
+    a serial deployer is rejected without spending the
+    signatures call. Unavailable -> unknown_serial."""
+    name = "serial_deployer_fast"
+    reads_chain = False
+    unavailable_reason = "unknown_serial"
+
+    def check(self, cand, ctx):
+        if not ctx.creator:
+            return None
+        rj = _serial_check(ctx.creator, ctx.now, ctx.values)
+        if rj is not None:
+            return rj["reason"]
+        return None
+
+
+class CopycatCheck(_cp.PreBuyCheck):
+    """Filter 4: copycat tickers (>=3 others/24h). Free: local
+    saturation tally, DexScreener HTTP fallback when the tally
+    is stale (free API, not the chain). Either source failing
+    leaves the count UNKNOWN -> unknown_copycat (fail-closed);
+    the bar is unchanged."""
+    name = "copycat"
+    reads_chain = False
+    unavailable_reason = "unknown_copycat"
+
+    def check(self, cand, ctx):
+        if _saturation is None and _ds_ticker is None:
+            return "unknown_copycat"
+        try:
+            _norm = (_saturation._norm if _saturation is not None
+                     else _ds_ticker.norm_symbol)
+            sym = _norm(ctx.symbol)
+            if sym == "?":
+                # Unknown-symbol placeholder, not a real ticker:
+                # never consult the tally for it. Literal '?'
+                # coins in the census would otherwise "farm"
+                # every symbol-less candidate once their
+                # rolling-24h count passes the bar. (Fail-open
+                # for unknown tickers only; real tickers are
+                # checked exactly as before.)
+                tally = 0
+                others = 0
+                ctx.values["copycat_source"] = "skipped"
             else:
-                values["canonical_basis"] = "recorder_migration_mismatch"
-                return _reject("noncanonical_pool", values)
-        else:
-            values["canonical_basis"] = "unverifiable"
-            return _reject("unknown_canonical", values)
+                tally = None
+                others = None
+                tally_source = None
+                if _saturation is not None:
+                    state = _saturation._refresh_if_stale()
+                    updated = float((state or {}).get("updated") or 0)
+                    if state and ctx.now - updated <= \
+                            SATURATION_STALE_S:
+                        tally = _saturation.rolling_count(
+                            state, sym, window_s=86400,
+                            now_s=ctx.now)
+                        others = max(0, tally - 1)
+                        tally_source = "saturation"
+                if tally_source is None and _ds_ticker is not None:
+                    ds = _ds_ticker.count_24h(sym, now=ctx.now,
+                                              self_mint=ctx.mint)
+                    if ds is not None:
+                        tally = ds["tally"]
+                        others = ds["others"]
+                        tally_source = "dexscreener"
+                if tally_source is None:
+                    return "unknown_copycat"
+                ctx.values["copycat_source"] = tally_source
+            ctx.values["ticker_tally_24h"] = tally
+            ctx.values["ticker_others_24h"] = others
+            if others >= COPYCAT_MAX_OTHERS_24H:
+                return "copycat_ticker"
+        except Exception:
+            return "unknown_copycat"
+        return None
 
-    creator = (birth or {}).get("trader") or ""
-    if creator:
-        values["creator_source"] = "recorder_birth"
-    values["creator"] = creator
 
-    # -- Filter 1 fast path: creator known from the birth record --
-    if creator:
-        rj = _serial_check(creator, now, values)
-        if rj is not None:
-            return rj
+class CurveStatsCheck(_cp.PreBuyCheck):
+    """Curve stats: creation time + trade count. Chain: exactly
+    one bounded getSignaturesForAddress call (limit 251). The
+    curve-trades count is the one measurement the event cannot
+    supply (DexScreener indexes only the PumpSwap pool for
+    graduated tokens — verified live 2026-11-17 — so there is no
+    free trades source). Unavailable -> unknown_curve."""
+    name = "curve_stats"
+    reads_chain = True
+    unavailable_reason = "unknown_curve"
 
-    # -- Curve stats: creation time + trade count -----------------
-    curve_addr = _curve_address(mint, birth)
-    values["bonding_curve"] = curve_addr or ""
-    stats = _curve_stats(curve_addr)
-    if stats.get("trades") is not None:
-        values["curve_trades"] = stats["trades"]
-        values["curve_trades_capped"] = bool(stats.get("capped"))
-    coin_created = float((birth or {}).get("ts") or 0) or None
-    if stats.get("created_ts"):
-        coin_created = float(stats["created_ts"])
-    values["coin_created_ts"] = coin_created
-    if stats.get("trades") is None:
-        values["curve_stats_reason"] = stats.get("reason") or "unknown"
-        if stats.get("rpc_error"):
-            values["curve_stats_error"] = stats["rpc_error"]
-        return _reject("unknown_curve", values)
-    if stats["trades"] > CURVE_TRADES_MAX:
-        return _reject("many_trades_curve", values)
+    def check(self, cand, ctx):
+        ctx.values["state_from_event"] = bool(
+            cand.get("state_from_event"))
+        curve_addr = _curve_address(ctx.mint, ctx.birth)
+        ctx.values["bonding_curve"] = curve_addr or ""
+        stats = _curve_stats(curve_addr)
+        ctx.stats = stats
+        if stats.get("trades") is not None:
+            ctx.values["curve_trades"] = stats["trades"]
+            ctx.values["curve_trades_capped"] = bool(
+                stats.get("capped"))
+            ctx.values["curve_trades_source"] = "helius"
+        if stats.get("creation_slot") is not None:
+            ctx.values["creation_slot"] = stats["creation_slot"]
+        coin_created = float(
+            (ctx.birth or {}).get("ts") or 0) or None
+        ctx.values["coin_created_source"] = "event_birth" \
+            if coin_created else "unknown"
+        if stats.get("created_ts"):
+            coin_created = float(stats["created_ts"])
+            ctx.values["coin_created_source"] = "curve_rpc"
+        ctx.values["coin_created_ts"] = coin_created
+        ctx.coin_created = coin_created
+        if stats.get("trades") is None:
+            ctx.values["curve_stats_reason"] = \
+                stats.get("reason") or "unknown"
+            if stats.get("rpc_error"):
+                ctx.values["curve_stats_error"] = \
+                    stats["rpc_error"]
+            return "unknown_curve"
+        if stats["trades"] > CURVE_TRADES_MAX:
+            return "many_trades_curve"
+        return None
 
-    # -- Filter 1 fallback: creator from the curve's create tx -----
-    # Only valid now: an uncapped, fully-paginated curve makes
-    # oldest_sig the CREATE transaction (a capped pagination's
-    # oldest sig is just some mid-curve trade — never used).
-    if not creator:
+
+class SerialDeployerFallbackCheck(_cp.PreBuyCheck):
+    """Filter 1 fallback: creator from the curve's create tx.
+    Chain: one getTransaction, only when the birth record has no
+    trader. Only valid on an uncapped, fully-paginated curve:
+    oldest_sig is the CREATE transaction (a capped pagination's
+    oldest sig is just some mid-curve trade — never used).
+    Unavailable -> unknown_serial."""
+    name = "serial_deployer_fallback"
+    reads_chain = True
+    unavailable_reason = "unknown_serial"
+
+    def check(self, cand, ctx):
+        if ctx.creator:
+            return None
+        stats = ctx.stats or {}
         if stats.get("exhausted") and stats.get("oldest_sig"):
-            creator = _creator_from_oldest_tx(
+            ctx.creator = _creator_from_oldest_tx(
                 stats["oldest_sig"]) or ""
-        if not creator:
-            return _reject("unknown_serial", values)
-        values["creator"] = creator
-        values["creator_source"] = "curve_oldest_tx"
-        rj = _serial_check(creator, now, values)
+        if not ctx.creator:
+            return "unknown_serial"
+        ctx.values["creator"] = ctx.creator
+        ctx.values["creator_source"] = "curve_oldest_tx"
+        rj = _serial_check(ctx.creator, ctx.now, ctx.values)
         if rj is not None:
-            return rj
+            return rj["reason"]
+        return None
 
-    # -- Filter 4: copycat tickers ---------------------------------
-    if _saturation is None:
-        return _reject("unknown_copycat", values)
-    try:
-        state = _saturation._refresh_if_stale()
-        updated = float((state or {}).get("updated") or 0)
-        if not state or now - updated > SATURATION_STALE_S:
-            return _reject("unknown_copycat", values)
-        sym = _saturation._norm(symbol)
-        if sym == "?":
-            # Unknown-symbol placeholder, not a real ticker: never
-            # consult the tally for it. Literal '?' coins in the
-            # census would otherwise "farm" every symbol-less
-            # candidate once their rolling-24h count passes the bar.
-            # (Fail-open for unknown tickers only; real tickers are
-            # checked exactly as before.)
-            tally = 0
-            others = 0
-        else:
-            # Exact rolling 24h count over the tally's per-ticker
-            # launch timestamps: (now-24h, now]. The candidate's own
-            # birth is always in-window at graduation evaluation, so
-            # it is subtracted unconditionally (no watermark branch).
-            # Clamped at 0 for the journal: when the tally watermark
-            # has not yet passed the candidate's creation, the tally
-            # holds no self to subtract (others counts OTHER launches
-            # and is never negative). The reject decision is unchanged
-            # (the bar is >= 3).
-            tally = _saturation.rolling_count(
-                state, sym, window_s=86400, now_s=now)
-            others = max(0, tally - 1)
-        values["ticker_tally_24h"] = tally
-        values["ticker_others_24h"] = others
-        if others >= COPYCAT_MAX_OTHERS_24H:
-            return _reject("copycat_ticker", values)
-    except Exception:
-        return _reject("unknown_copycat", values)
 
-    # -- Filter 2 thresholds: fast curve ----------------------------
-    if not coin_created:
-        return _reject("unknown_curve", values)
-    ttg = mig_ts - coin_created
-    values["ttg_s"] = round(ttg, 1)
-    values["avg_sol_per_trade"] = round(
-        GRAD_SOL / stats["trades"], 4) if stats["trades"] > 0 else None
-    if ttg < 0 or ttg > TTG_MAX_S:
-        return _reject("slow_curve", values)
+class FastCurveCheck(_cp.PreBuyCheck):
+    """Filter 2 thresholds: fast curve (ttg <= 3600s). Reads no
+    chain itself; ordered in the chain phase because it needs
+    coin_created + trades from CurveStatsCheck. Unavailable
+    (no creation time) -> unknown_curve."""
+    name = "fast_curve"
+    reads_chain = True
+    unavailable_reason = "unknown_curve"
 
-    # -- Filter 5: entry-speed bar (Rule A, 2026-11-16) ------------
-    # Evidence (last 500 stored grad_select closes, all
-    # pumpportal-migration detected): entries <=30s after
-    # graduation net +$8,235.72 (272 closes); entries >30s net
-    # -$959.75 (228 closes); on the cold-run last 100 it would
-    # have cut 80% of the losses (kept 45 still net -$143.38, so
-    # the bar mitigates the cold run, it does not fix it). Applies
-    # ONLY to stream-detected candidates: GT-backfill candidates
-    # are late by design and stay governed by the 30-min
-    # MAX_GRAD_AGE_S window (backfill stays co-primary; the
-    # 15-min backfill entry is covered by test_grad_raw.py).
-    # Sits on top of the four filters: it only ever sees
-    # candidates that passed them, exactly as backtested.
-    # Fail-closed on unknown or future-dated graduation age.
-    # Forward test: judge on the next 100 closes, not on this
-    # in-sample backtest.
-    if source == "pumpportal-migration":
+    def check(self, cand, ctx):
+        if not ctx.coin_created:
+            return "unknown_curve"
+        ttg = ctx.mig_ts - ctx.coin_created
+        ctx.values["ttg_s"] = round(ttg, 1)
+        trades = (ctx.stats or {}).get("trades")
+        ctx.values["avg_sol_per_trade"] = round(
+            GRAD_SOL / trades, 4) if trades and trades > 0 else None
+        if ttg < 0 or ttg > TTG_MAX_S:
+            return "slow_curve"
+        return None
+
+
+class RuleACheck(_cp.PreBuyCheck):
+    """Filter 5: entry-speed bar (Rule A, 2026-11-16). Reads no
+    chain itself; ordered in the chain phase because it must
+    only ever see candidates that passed the four filters,
+    exactly as backtested. Stream-detected only; GT-backfill
+    exempt. Fail-closed on unknown or future-dated age.
+    The 30s bar is unchanged."""
+    name = "rule_a"
+    reads_chain = True
+    unavailable_reason = "unknown_grad_age"
+
+    def check(self, cand, ctx):
+        if ctx.source != "pumpportal-migration":
+            return None
         if not cand.get("created_ts"):
-            return _reject("unknown_grad_age", values)
-        grad_age = now - mig_ts
-        values["grad_age_s"] = round(grad_age, 1)
+            return "unknown_grad_age"
+        grad_age = ctx.now - ctx.mig_ts
+        ctx.values["grad_age_s"] = round(grad_age, 1)
         if grad_age < -5.0:
-            return _reject("unknown_grad_age", values)
+            return "unknown_grad_age"
         if grad_age > ENTRY_MAX_AGE_S:
-            return _reject("slow_entry", values)
+            return "slow_entry"
+        return None
 
+
+class BearScoreCheck(_cp.PreBuyCheck):
+    """Devil's-advocate scorer, hosted in the pipeline (the
+    bear scorer lives in bear_score.py — this check only calls
+    it, never duplicates it). JOURNAL-ONLY in v1: always passes;
+    the score + contributions + unknowns are stamped into
+    values for the journal. A gate needs a calibration win
+    first (scripts/bear-calibrate): set BEAR_GATE_THRESHOLD to
+    a score and this check returns "bear_score" above it.
+    Best-effort (required=False): a scorer failure must never
+    block an entry. Reads no chain itself; ordered last in the
+    chain phase because it scores the accumulated values."""
+    name = "bear_score"
+    reads_chain = True
+    required_by_default = False
+
+    def check(self, cand, ctx):
+        if _bear is None:
+            return None
+        vals = ctx.values
+        vals["bear_score"] = _bear.score_features({
+            "deployer_launches_24h":
+                vals.get("deployer_launches_24h"),
+            "ticker_others_24h": vals.get("ticker_others_24h"),
+            "ttg_s": vals.get("ttg_s"),
+            "curve_trades": vals.get("curve_trades"),
+            "grad_age_s": vals.get("grad_age_s"),
+        })
+        if BEAR_GATE_THRESHOLD is not None:
+            try:
+                score = int(
+                    vals["bear_score"].get("bear_score") or 0)
+            except Exception:
+                score = 0
+            if score >= BEAR_GATE_THRESHOLD:
+                return "bear_score"
+        return None
+
+
+# The select pipeline, in run order: free phase first
+# (canonical, serial-fast, copycat), then chain phase (curve
+# stats, serial-fallback, fast curve, Rule A, bear). Reasons
+# are verbatim (named=False): the filter reasons already name
+# the gate, and the journal keys must stay byte-identical.
+_SELECT_PIPELINE_CHECKS = [
+    _cp.ConfiguredCheck(CanonicalPoolCheck(), required=True,
+                        budget=2.0, named=False),
+    _cp.ConfiguredCheck(SerialDeployerFastCheck(), required=True,
+                        budget=2.0, named=False),
+    _cp.ConfiguredCheck(CopycatCheck(), required=True,
+                        budget=10.0, named=False),
+    _cp.ConfiguredCheck(CurveStatsCheck(), required=True,
+                        budget=15.0, named=False),
+    _cp.ConfiguredCheck(SerialDeployerFallbackCheck(),
+                        required=True, budget=15.0, named=False),
+    _cp.ConfiguredCheck(FastCurveCheck(), required=True,
+                        budget=2.0, named=False),
+    _cp.ConfiguredCheck(RuleACheck(), required=True,
+                        budget=2.0, named=False),
+    _cp.ConfiguredCheck(BearScoreCheck(), required=False,
+                        budget=2.0, named=False),
+]
+
+
+def _evaluate(engine, cand, now, values):
+    """Run the select filters for one candidate, via the
+    two-phase check pipeline (free phase, then chain phase;
+    first skip wins).
+
+    Returns {"verdict": "pass"|"reject", "reason": <stable key
+    or "">, "values": {...}}. Fail-closed: any input that cannot
+    be measured rejects with an unknown_* key. The pipeline only
+    owns order/budget/policy — every measurement still comes
+    from the same helpers the inline filters called, with the
+    same thresholds (Rule A 30s, curve <=250 trades, ttg
+    <=3600s, serial >=3, copycat >=3). Never raises."""
+    _index_refresh(now)
+    birth = _birth_record(str(cand.get("mint") or ""))
+    ctx = _SelectCheckContext(cand, now, values)
+    ctx.birth = birth
+    ctx.creator = (birth or {}).get("trader") or ""
+    if ctx.creator:
+        values["creator_source"] = "recorder_birth"
+    values["creator"] = ctx.creator
+    try:
+        pipeline = _cp.CheckPipeline(_SELECT_PIPELINE_CHECKS,
+                                     ctx=ctx)
+        reason = pipeline.run_phases(cand)
+    except Exception:
+        return _reject("unknown_error", values)
+    if reason is not None:
+        return _reject(reason, values)
     return {"verdict": "pass", "reason": "", "values": values}
 
 
@@ -821,6 +1201,18 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                 ef["detection"] = source
                 ef["gate"] = "select"
                 ef["select"] = dict(values or {})
+                # A+B forward paper test (2026-11-17): instrument ONLY.
+                # "A+B" when the deployer had >=1 launch in the trailing
+                # 24h, else "A". This stamp NEVER gates an entry — the
+                # filters + Rule A decide alone; the verdict report reads
+                # the arm off closes (entry_features.ab_arm) after 100
+                # forward closes. See tests/test_ab_forward.py.
+                try:
+                    _n24 = int((values or {}).get(
+                        "deployer_launches_24h") or 0)
+                except (TypeError, ValueError):
+                    _n24 = 0
+                ef["ab_arm"] = "A+B" if _n24 >= 1 else "A"
                 if ff:
                     ef["entry_price_source"] = \
                         str(ff.get("source") or "live_quote")
@@ -836,6 +1228,19 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                     if ff.get("fallback"):
                         ef["ff_fallback"] = str(ff["fallback"])[:160]
                 engine._write(d)
+                # Decision memory (2026-11-17): merge the full
+                # select measurements into the pending decision
+                # logged at entry. Journal only; never gates.
+                try:
+                    if _lessons is not None:
+                        _lessons.log_decision(
+                            LANE, mint, pos["entry_ts"],
+                            _lessons.extract_features(ef, pos),
+                            symbol=pos.get("symbol"),
+                            home=os.path.dirname(os.path.abspath(
+                                engine.LEDGER_PATH)))
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -1101,6 +1506,68 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                     ff_ctxs[str(c.get("mint") or "")] = ctx
             except Exception:
                 ff_ctxs = {}
+    # ---- Rule A chain-age gate (2026-11-17, SlotClock) --------
+    # Detection age already passed the filter stage + recheck, but
+    # a stale delivery (backed-up queue, reconnect) can still
+    # present an old migration as fresh: detection time says 0s,
+    # the chain says minutes. The fire-first ctx already fetched
+    # the migration tx for these fresh candidates, so its slot is
+    # free — no extra RPC is spent here. Chain age > 30s rejects
+    # as slow_entry (stage="entry_recheck_chain"); a stale clock
+    # or a missing slot falls back to the detection-age verdict
+    # already earned (never weaker, never a new failure mode).
+    # GT-backfill candidates never reach this gate (they have no
+    # migration tx / ctx). The 30s bar is unchanged.
+    _clock = _slot_clock()
+    if _clock is not None and ff_ctxs:
+        _chain_stale = []
+        for cand in passed:
+            mint = str(cand.get("mint") or "")
+            ctx = ff_ctxs.get(mint)
+            if not ctx:
+                continue
+            slot = ctx.get("migration_slot")
+            if not isinstance(slot, int) or slot <= 0:
+                continue
+            try:
+                cage = _clock.age(slot)
+            except Exception:
+                cage = None
+            if cage is None:
+                continue
+            vals = (cand.get("select") or {}).get("values") or {}
+            vals["grad_age_basis"] = "chain"
+            vals["grad_age_chain_s"] = round(cage, 1)
+            if cage > ENTRY_MAX_AGE_S:
+                _chain_stale.append((cand, round(cage, 1)))
+        if _chain_stale:
+            _stale_mints = {str(c.get("mint") or "")
+                            for c, _ in _chain_stale}
+            with engine._ledger_lock():
+                d = engine._read()
+                for cand, cage in _chain_stale:
+                    mint = str(cand.get("mint") or "")
+                    verdict = {"verdict": "reject",
+                               "reason": "slow_entry",
+                               "values": {"grad_age_s": cage,
+                                          "grad_age_basis": "chain",
+                                          "stage": "entry_recheck_chain"}}
+                    _journal_rejection_in(d, cand, verdict, now)
+                    d["watchlist"].pop(mint, None)
+                    d["dead_mints"][mint] = {
+                        "ts": now, "reason": "select: slow_entry"}
+                    out["select_rejected"] = \
+                        int(out.get("select_rejected") or 0) + 1
+                    out["select_reasons"]["slow_entry"] = \
+                        out["select_reasons"].get("slow_entry", 0) + 1
+                    logger.warning(
+                        "grad_select chain-age gate: %s %s "
+                        "chain age %.1fs — rejected slow_entry",
+                        (cand.get("symbol") or "?")[:16], mint[:12],
+                        cage)
+                engine._write(d)
+            passed = [c for c in passed
+                      if str(c.get("mint") or "") not in _stale_mints]
     for cand in passed:
         mint = str(cand.get("mint") or "")
         if fresh_only and mint not in fresh_mints:

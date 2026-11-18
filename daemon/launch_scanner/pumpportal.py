@@ -87,6 +87,20 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         mint = _mint(payload.get("mint"))
         if not mint:
             return None
+        # Event state (2026-11-17, zero-RPC entry): the create
+        # payload already carries the opening virtual reserves, so
+        # they are plumbed through instead of dropped at parse time.
+        # Units are RAW as sent: vTokensInBondingCurve is raw token
+        # units (6 decimals), vSolInBondingCurve is SOL. Consumers
+        # must not mix the two scales. state_from_event is True
+        # only when the event is complete (mint + curve + both
+        # reserves present and positive) — an incomplete event
+        # never claims trusted state.
+        vtok = _f(payload.get("vTokensInBondingCurve"))
+        vsol = _f(payload.get("vSolInBondingCurve"))
+        curve = _s(payload.get("bondingCurveKey"))
+        state_from_event = bool(mint and curve and vtok > 0
+                                and vsol > 0)
         return {
             "mint": mint,
             "symbol": _s(payload.get("symbol")),
@@ -94,6 +108,7 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "chain": "solana",
             "source": "pumpportal-new",
             "created_ts": time.time(),
+            "state_from_event": state_from_event,
             "usd_market_cap": 0.0,  # WS carries no USD mcap; the judge
             "extra": {              # prices it from DexScreener stats.
                 "signature": _s(payload.get("signature")),
@@ -108,7 +123,9 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 # already arrives in SOL (median ~30) and is untouched.
                 "initial_buy_sol": _f(payload.get("initialBuy")) / 1e9,
                 "trader": _s(payload.get("traderPublicKey")),
-                "bonding_curve": _s(payload.get("bondingCurveKey")),
+                "bonding_curve": curve,
+                "virtual_token_reserves": vtok,
+                "virtual_sol_reserves": vsol,
                 "uri": _s(payload.get("uri")),
             },
             "url": "https://pump.fun/coin/%s" % mint,
@@ -158,6 +175,13 @@ def parse_migration(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if not mint:
             return None
         pool = _venue(payload.get("pool"))  # normalized: pumpswap|raydium
+        # Event state (2026-11-17): the migration event is complete
+        # when it names the mint and the venue. It does NOT claim
+        # price completeness: real migration payloads carry
+        # market_cap_sol == 0 (762 recorded, 2026-10-23), so no
+        # price is ever derived from this event — only the venue,
+        # the pool id, and the migration signature.
+        state_from_event = bool(mint and pool)
         return {
             "mint": mint,
             "symbol": _s(payload.get("symbol")),
@@ -165,11 +189,13 @@ def parse_migration(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "chain": "solana",
             "source": "pumpportal-migration",
             "created_ts": time.time(),
+            "state_from_event": state_from_event,
             "usd_market_cap": 0.0,  # priced by the judge via DexScreener
             "extra": {
                 "signature": _s(payload.get("signature")),
                 "market_cap_sol": _f(payload.get("marketCapSol")),
                 "trader": _s(payload.get("traderPublicKey")),
+                "bonding_curve": _s(payload.get("bondingCurveKey")),
                 "migration_pool": pool,
                 "market_id": _s(payload.get("marketId")),
                 "uri": _s(payload.get("uri")),

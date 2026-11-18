@@ -88,6 +88,41 @@ except Exception:
         _f2 = None  # type: ignore
         _reserves = None  # type: ignore
 
+# Jupiter Price v3 for exit pricing (2026-11-17): fail-soft import —
+# a missing module leaves the pre-Jupiter behavior byte-identical.
+# See jup_price.py: free, no key, batchable; graduated tokens only.
+try:
+    from daemon.launch_scanner import jup_price as _jup
+except Exception:
+    try:
+        import jup_price as _jup  # type: ignore
+    except Exception:
+        _jup = None  # type: ignore
+
+# Decision memory (2026-11-17): fail-soft import — a missing
+# module changes nothing. Lessons are advisory context for CEO
+# auto-tune only: ``lessons_context(lane)`` returns the top
+# lessons as a text block. They NEVER gate entries or exits.
+try:
+    from daemon.launch_scanner import lessons as _lessons
+except Exception:
+    try:
+        import lessons as _lessons  # type: ignore
+    except Exception:
+        _lessons = None  # type: ignore
+
+
+def lessons_context(lane="grad_select", n=5):
+    """Top decision-memory lessons for ``lane`` as a text block,
+    for CEO auto-tune to read. Advisory only — never a filter,
+    never a gate. Never raises."""
+    try:
+        if _lessons is not None:
+            return _lessons.context_block(lane, n=n)
+    except Exception:
+        pass
+    return "Decision-memory lessons for %s: unavailable." % lane
+
 
 def _verdict_event(lane, kind, payload):
     """Append one verdict-ledger record. Never raises. The chain path
@@ -530,6 +565,30 @@ def quote_price(chain, mint, spot_index=None):
         return _quote_detail(chain, mint, spot_index)[0]
     except Exception:
         return 0.0
+
+
+def _is_graduated_solana(pos):
+    """True only for a Solana position known to be a graduated token.
+
+    Jupiter Price v3 lists graduated (Raydium/PumpSwap) tokens; a
+    pre-graduation bonding-curve token has no v3 entry, so v3 must
+    never be tried for it — the Helius curve/reserves path stays
+    the fallback there. Markers, in order: an explicit graduated
+    flag, a graduation block in the entry snapshot (the grad lanes'
+    shape), or a graduation source. Anything else is NOT treated
+    as graduated and keeps the pre-Jupiter path byte-identical.
+    """
+    try:
+        if (pos.get("chain") or "solana") != "solana":
+            return False
+        if pos.get("graduated") is True:
+            return True
+        snap = pos.get("entry_snapshot") or {}
+        if isinstance(snap, dict) and snap.get("graduation"):
+            return True
+        return (pos.get("source") or "") == "graduation"
+    except Exception:
+        return False
 
 
 def _hl_mark_price(spot_index):
@@ -996,6 +1055,11 @@ def _finalize(d, mint, pos, closed_reason):
         # F3/P1 (2026-10-23): quote journal tail + exit liquidity.
         "quote_journal": list(pos.get("quote_journal") or [])[-10:],
         "exit_liquidity": pos.get("last_liquidity"),
+        # Jupiter v3 audit (2026-11-17): which source priced the
+        # exit that closed this position ("jup-v3", "external",
+        # "ds/gt", "hl-mark", "f2-last-real-price", "unquotable",
+        # or "" for legacy closes).
+        "price_source": pos.get("last_price_source") or "",
         "transitions": list(pos.get("transitions") or []),
     }
     rec.update(_peak_fields(pos))
@@ -1045,28 +1109,55 @@ def _poll_exits(price_fn):
         return []
     # Phase 2: fetch quotes (no lock). HL prices reuse mirror's path:
     # one spotMetaAndAssetCtxs fetch per cycle, keyed by spot index.
+    # Jupiter v3 (2026-11-17) is the first exit source for GRADUATED
+    # Solana tokens only — one batched call for the whole open set,
+    # 12s cache in jup_price, no Helius. A caller price_fn still
+    # wins when it prices the mint; a mint v3 does not know (a
+    # pre-graduation curve token) falls through to the pre-Jupiter
+    # path unchanged, including the F2 reserves probe below.
     hl_marks = {}
     if any(p["chain"] == "hyperliquid" for p in snapshot.values()):
         hl_marks = _hl_all_marks()
+    jup_prices = {}
+    if _jup is not None:
+        try:
+            jup_prices = _jup.get_prices(
+                [m for m, p in snapshot.items()
+                 if _is_graduated_solana(p)]) or {}
+        except Exception:
+            jup_prices = {}
     quotes = {}
+    quote_src = {}
     liqs = {}
     for mint, pos in snapshot.items():
         try:
+            src = ""
             if price_fn:
                 px = float(price_fn(pos["chain"], mint,
                                     pos.get("spot_index")) or 0)
+                src = "external"
+                if px <= 0 and mint in jup_prices:
+                    px = jup_prices[mint]
+                    src = _jup.SOURCE
             elif pos["chain"] == "hyperliquid":
                 px = float(hl_marks.get(str(pos.get("spot_index")), 0) or 0)
+                src = "hl-mark"
+            elif mint in jup_prices:
+                px = jup_prices[mint]
+                src = _jup.SOURCE
             else:
                 px = quote_price(pos["chain"], mint)
+                src = "ds/gt"
                 try:  # F5: fresh liquidity for the exit fill model
                     st = _fresh_tape(pos["chain"], mint)
                     if st and float(st.get("usd_liquidity") or 0) > 0:
                         liqs[mint] = float(st["usd_liquidity"])
                 except Exception:
                     pass
+            quote_src[mint] = src
         except Exception:
             px = 0.0
+            quote_src[mint] = ""
         # F2 cross-probe (2026-10-23): aggregator dark on an ARMED
         # Solana position — before anyone may call it unquotable,
         # the direct pool reserves get their say (the same source
@@ -1107,6 +1198,7 @@ def _poll_exits(price_fn):
                         if _f2 is not None else None
                     if _f2_stamp is not None:
                         pos["_f2"] = _f2_stamp
+                        pos["last_price_source"] = "f2-last-real-price"
                         _close_remaining(
                             pos, _f2_stamp["last_real_price"],
                             _f2.F2_REASON)
@@ -1117,6 +1209,7 @@ def _poll_exits(price_fn):
                     # backstop an unquotable token is dead, so finalize
                     # at 0 (same rule mirror.py adopted 2026-10-19).
                     if now - pos["entry_ts"] > TIME_STOP_H * 3600:
+                        pos["last_price_source"] = "unquotable"
                         _close_remaining(pos, 0.0,
                                          "time_stop_24h_unquotable")
                         closes.append(_finalize(
@@ -1140,8 +1233,10 @@ def _poll_exits(price_fn):
                     pos["last_liquidity"] = liqs[mint]  # F5
                 # F3: per-eval quote journal (compact, capped).
                 jq = pos.setdefault("quote_journal", [])
-                jq.append({"ts": now, "px": px, "src": "poll"})
+                jq.append({"ts": now, "px": px,
+                           "src": quote_src.get(mint) or "poll"})
                 del jq[:-40]
+                pos["last_price_source"] = quote_src.get(mint) or ""
 
                 # Hard stop first: -50% closes everything immediately.
                 if mult <= HARD_STOP_MULT:

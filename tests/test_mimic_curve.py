@@ -152,53 +152,60 @@ def _raise_429(*a, **k):
 
 
 try:
-    # Cooled guard skips Helius without touching the network.
+    # Pacer cooldown skips Helius without touching the network.
+    # The file already sets a temp FOREX_AGENT_HOME at import time;
+    # fake key "x" so the pacer bucket matches the rpc_urls lambda.
+    import helius_ratelimit as _rlmod
+    os.environ["HELIUS_API_KEY_DISCOVERY"] = "x"
+    _rlmod._PACER = None
+    _rlmod._SHARED_GUARD = None
+    _bkt = _rlmod.bucket_id_for_key("x")
     calls = []
 
     def _counting_urlopen(*a, **k):
         calls.append(1)
         raise AssertionError("network touched while cooled")
 
-    class _Cooled:
-        def cooldown_remaining(self):
-            return 999.0
-
-        def report_ratelimited(self):
-            return 999.0
-
-        def report_success(self):
-            pass
-
     C.rpc_urls = lambda: ["https://mainnet.helius-rpc.com/?api-key=x"]
-    C._GUARD = _Cooled()
+    _rlmod.pacer_report(_bkt, False)  # engage pacer cooldown (~30s)
     _urlreq.urlopen = _counting_urlopen
-    check("curve: cooled guard skips Helius with zero network calls",
+    check("curve: cooled pacer skips Helius with zero network calls",
           C.rpc("getAccountInfo", ["X"]) is None and calls == [])
 finally:
     _urlreq.urlopen = _real_urlopen
     C.rpc_urls = _real_rpc_urls
-    C._GUARD = _real_guard
 
 try:
-    # A 429 engages the guard (a cooled guard cannot succeed until
-    # its cooldown lapses, so success is tested on a fresh guard).
+    # A 429 engages the pacer backoff; a success on a fresh pacer
+    # returns the result and leaves no cooldown.
     import helius_ratelimit as _rlmod
-    guard = _rlmod.RateGuard()
+    import time as _time
+    guard = _rlmod.RateGuard()  # legacy class, unchanged
     C.rpc_urls = lambda: ["https://mainnet.helius-rpc.com/?api-key=x"]
-    C._GUARD = guard
+    _bkt = _rlmod.bucket_id_for_key("x")
+
+    def _expire():
+        _home = os.environ["FOREX_AGENT_HOME"]
+        _p = os.path.join(_home, "helius_pacer.json")
+        with open(_p) as _fh:
+            _d = _json.load(_fh)
+        _d["buckets"][_bkt]["cooldown_until"] = _time.time() - 1.0
+        with open(_p, "w") as _fh:
+            _json.dump(_d, _fh)
+
+    _expire()  # let block 1's cooldown lapse so the 429 is really attempted
     _urlreq.urlopen = _raise_429
     check("curve: 429 returns None",
           C.rpc("getAccountInfo", ["X"]) is None)
-    check("curve: 429 engages cooldown",
-          guard.cooldown_remaining() > 0)
-    guard2 = _rlmod.RateGuard()
-    C._GUARD = guard2
+    check("curve: probe 429 doubles pacer backoff to 60",
+          _rlmod.pacer()._read_state()[_bkt]["backoff_s"] == 60.0)
+    _expire()
     _urlreq.urlopen = lambda *a, **k: _FakeResp(
         {"jsonrpc": "2.0", "id": 1, "result": {"value": 7}})
     check("curve: success returns result",
           C.rpc("getAccountInfo", ["X"]) == {"value": 7})
     check("curve: success leaves no cooldown",
-          guard2.cooldown_remaining() == 0)
+          _rlmod.pacer()._read_state()[_bkt]["cooldown_until"] == 0.0)
     g = _rlmod.RateGuard()
     check("curve: backoff ladder 60 then 120",
           g.report_ratelimited() == 60.0
@@ -209,7 +216,6 @@ try:
 finally:
     _urlreq.urlopen = _real_urlopen
     C.rpc_urls = _real_rpc_urls
-    C._GUARD = _real_guard
 
 # ---- wiring (file text, no side effects) --------------------------------------
 with open(os.path.join(_LS, "mimic.py")) as f:

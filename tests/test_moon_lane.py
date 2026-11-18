@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(REPO, "daemon", "launch_scanner"))
 sys.path.insert(0, REPO)
 
 from daemon.launch_scanner import grad as GATED
+from daemon.launch_scanner import grad_select as GS
 from daemon.launch_scanner import grad_raw as GR_RAW
 from daemon.launch_scanner import moon_lane as ML
 from daemon.launch_scanner import killswitch as KS
@@ -137,6 +138,18 @@ def _mig(mint, sym):
                       "market_id": "Pool" + sym}}
 
 
+def _birth(mint, sym):
+    # Birth 60s before the migration: the select filter's serial
+    # + fast-curve checks read the creator and the creation time
+    # from this record (the live feed always births before it
+    # migrates). Trader is a fresh fake deployer (0 launches).
+    return {"mint": mint, "symbol": sym, "source": "pumpportal-new",
+            "created_ts": NOW - 60,
+            "extra": {"trader": "DeplM33333333333333333333333333333333333",
+                      "bonding_curve": "CurveM333333333333333333333333333333333",
+                      "state_from_event": True}}
+
+
 # ---------------- ungated entry + dedupe ----------------
 res = ML.scan_once(eng, feed=FakeFeed([_mig(MINT1, "M1")]), now=NOW)
 check("scan: stream candidate opened with NO safety gate",
@@ -206,8 +219,36 @@ reng._fresh_tape = lambda mint: {"usd_liquidity": 5000.0,
                                  "usd_market_cap": 60000.0,
                                  "tape_source": "test"}
 reng._safety = _ExplodingSafety()
-res = GR_RAW.scan_once(reng, feed=FakeFeed([_mig(MINT3, "M3")]),
-                       now=NOW)
+# The raw lane runs grad_select's evidence filters (since the
+# 2026-11-10 filter port), and every filter's data source is
+# dark in this test process: the saturation tally is stale (the
+# pump.fun frontend API 403s), DexScreener has no pairs for the
+# fake "M3" ticker, and Helius is quota-spent. The filters fail
+# closed, so the control stubs the DATA layer the way it already
+# stubs the price layer — the exit behavior under test is
+# unchanged. Birth first (creator + creation time for the serial
+# and fast-curve checks), then the migration.
+_orig_curve_stats = GS._curve_stats
+_orig_count_24h = GS._ds_ticker.count_24h if GS._ds_ticker else None
+_orig_saturation = GS._saturation
+GS._curve_stats = lambda curve_addr: {
+    "trades": 10, "created_ts": NOW - 60,
+    "oldest_sig": "FakeCreateSig333333333333333333333333333",
+    "creation_slot": 300000100, "capped": False, "exhausted": True}
+GS._saturation = None  # force the DexScreener path, deterministically
+if GS._ds_ticker is not None:
+    GS._ds_ticker.count_24h = lambda symbol, now=None, self_mint=None: {
+        "tally": 1, "others": 0, "top_mint": MINT3,
+        "self_seen": True, "pairs_seen": 1}
+try:
+    res = GR_RAW.scan_once(
+        reng, feed=FakeFeed([_birth(MINT3, "M3"), _mig(MINT3, "M3")]),
+        now=NOW)
+finally:
+    GS._curve_stats = _orig_curve_stats
+    GS._saturation = _orig_saturation
+    if GS._ds_ticker is not None and _orig_count_24h is not None:
+        GS._ds_ticker.count_24h = _orig_count_24h
 check("control setup: grad_raw position opened", res["opened"] == 1)
 with reng._ledger_lock():
     d = reng._read()

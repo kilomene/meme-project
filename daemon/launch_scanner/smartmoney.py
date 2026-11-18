@@ -105,11 +105,17 @@ def reset_key_caches() -> None:
 
 
 def _rpc(method: str, params: List[Any]) -> Any:
+    """One Helius call through the fleet-wide pacer (2026-11-17
+    pacing fix). The old in-process-only guard let the scanner
+    daemon poll wallets on its own private cooldown while the
+    traders hammered the same key; now every attempt first takes
+    a pacer token for the main-key bucket. Never raises."""
     key = api_key()
     if not key:
         return None
-    if helius_ratelimit.cooldown_remaining() > 0:
-        return None  # shared Helius cooldown: fail-soft like any miss
+    bucket = helius_ratelimit.bucket_id_for_key(key)
+    if not helius_ratelimit.pacer_acquire(bucket):
+        return None  # pacer: no token — fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
@@ -124,16 +130,16 @@ def _rpc(method: str, params: List[Any]) -> Any:
                 resp.read().decode("utf-8", "replace")).get("result")
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            wait = helius_ratelimit.report_ratelimited()
-            logger.warning("helius %s rate-limited (429); shared "
-                           "cooldown %.0fs", method, wait)
+            helius_ratelimit.pacer_report(bucket, False)
+            logger.warning("helius %s rate-limited (429); pacer "
+                           "backoff engaged", method)
         else:
             logger.warning("helius %s failed: HTTP %s", method, exc.code)
         return None
     except Exception as exc:
         logger.warning("helius %s failed: %s", method, exc)
         return None
-    helius_ratelimit.report_success()
+    helius_ratelimit.pacer_report(bucket, True)
     return result
 
 
@@ -151,8 +157,9 @@ def discovery_rpc(method: str, params: List[Any]) -> Any:
         logger.warning("discovery_rpc: no research key configured; "
                        "falling back to the main key (contention risk)")
         return _rpc(method, params)
-    if _discovery_guard.cooldown_remaining() > 0:
-        return None  # own bucket's cooldown: fail-soft like any miss
+    bucket = helius_ratelimit.bucket_id_for_key(key)
+    if not helius_ratelimit.pacer_acquire(bucket):
+        return None  # pacer: no token — fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
@@ -167,9 +174,9 @@ def discovery_rpc(method: str, params: List[Any]) -> Any:
                 resp.read().decode("utf-8", "replace")).get("result")
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            wait = _discovery_guard.report_ratelimited()
+            helius_ratelimit.pacer_report(bucket, False)
             logger.warning("discovery helius %s rate-limited (429); "
-                           "own cooldown %.0fs", method, wait)
+                           "pacer backoff engaged", method)
         else:
             logger.warning("discovery helius %s failed: HTTP %s",
                            method, exc.code)
@@ -177,7 +184,7 @@ def discovery_rpc(method: str, params: List[Any]) -> Any:
     except Exception as exc:
         logger.warning("discovery helius %s failed: %s", method, exc)
         return None
-    _discovery_guard.report_success()
+    helius_ratelimit.pacer_report(bucket, True)
     return result
 
 

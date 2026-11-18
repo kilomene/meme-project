@@ -27,6 +27,30 @@ Every send is confirmed before returning: methods return only after
 the network reports confirmed/finalized (or raise BROKER_UNAVAILABLE
 on timeout/failure). An unconfirmed send is UNKNOWN, never failed —
 callers must reconcile (signature status / balances) before retrying.
+
+Phase 2 (optional): with a fee policy + Jito client configured,
+execute_swap(..., use_bundle=True) prices the fee from the policy,
+checks Jito-tip economics, signs the swap once into a template,
+and sends via Jito bundles instead of rpc.send_transaction. Default
+(None/False) is today's behavior, unchanged. Phase 1 is UNPROVEN
+(one post-fix close, Helius quota spent, zero new entries); this
+build is on the user's direct order, not because a gate passed.
+
+Compute-unit sizing (Phase 2 item 5): after the simulation that
+already runs in execute_swap, the sim's unitsConsumed feeds
+sized_compute_units() — simulate-then-pad (max(estimate + 100k,
+estimate * 1.2), else the 200k default) — and the sized value is
+recorded on the result ("compute_units", "compute_units_source",
+"units_consumed"). It is recorded, NOT applied: Jupiter builds the
+swap transaction today, so the executor cannot inject a
+setComputeUnitLimit instruction into the already-built (and then
+signed) tx. The plug-in point for applying it is a future step
+that builds the tx locally: build unsigned -> simulate ->
+sized_compute_units() -> setComputeUnitLimit(compute_units) ->
+sign -> send. A missing or unparseable unitsConsumed falls back
+to the default and never fails a trade; a simulation that itself
+errors still fails the trade exactly as before (that is the
+pre-existing on-chain-error safety behavior, unchanged).
 """
 
 import json
@@ -37,8 +61,11 @@ import urllib.request
 from typing import Any, Dict, Optional
 
 from broker import BROKER_UNAVAILABLE, CONFIG_INVALID, BrokerError
+from broker.memecoin.execution import fee_policy as fee_policy_mod
 from broker.memecoin.execution import rpc as rpc_mod
 from broker.memecoin.execution import signer as signer_mod
+from broker.memecoin.execution import tx_templates as tx_templates_mod
+from broker.memecoin.execution.jito import DEFAULT_TIP_LAMPORTS
 from broker.memecoin.execution.jupiter import JupiterClient
 from broker.memecoin.wallet import WalletKeyProvider
 
@@ -122,7 +149,14 @@ class MainnetExecutor:
                  expected_pubkey: str = "",
                  live_home: Optional[str] = None,
                  dry_run: bool = True,
-                 sol_price_fn=None):
+                 sol_price_fn=None,
+                 fee_policy=None,
+                 jito=None):
+        # Phase 2 (optional, default None = today's behavior):
+        # fee_policy is a fee_policy.PriorityFeePolicy and jito is a
+        # jito.JitoClient. Both must be set for use_bundle=True in
+        # execute_swap; without them the executor runs exactly as
+        # before (same fee, same send path).
         if key_provider is None:
             raise BrokerError(
                 CONFIG_INVALID,
@@ -145,6 +179,8 @@ class MainnetExecutor:
         self._live_home = live_home
         self._dry_run = bool(dry_run)
         self._sol_price_fn = sol_price_fn
+        self._fee_policy = fee_policy
+        self._jito = jito
         self._wallet_pubkey: Optional[str] = None
         self._sol_price_cache: Dict[str, Any] = {"ts": 0.0, "price": None}
         self._decimals_cache: Dict[str, int] = {}
@@ -178,6 +214,29 @@ class MainnetExecutor:
     def disarm(self) -> None:
         self._dry_run = True
         logger.warning("mainnet executor disarmed (dry-run)")
+
+    @staticmethod
+    def sized_compute_units(sim_result) -> Dict[str, Any]:
+        """Simulate-then-pad CU sizing for an already-run simulation.
+
+        Delegates to fee_policy.sized_compute_units_from_sim: the
+        sim's unitsConsumed padded to max(estimate + 100_000,
+        estimate * 1.2), else the 200_000 default. Never raises —
+        any failure (no sim, failed sim, unparseable units) returns
+        the default with source "default", so sizing can never fail
+        a trade on a missing estimate. The returned compute_units
+        is the value a future local-tx build would pass to
+        setComputeUnitLimit before signing (see module docstring);
+        today Jupiter builds the tx, so execute_swap records it
+        on the result instead of applying it.
+        """
+        try:
+            return fee_policy_mod.sized_compute_units_from_sim(
+                sim_result)
+        except Exception:
+            return {"compute_units":
+                    fee_policy_mod.DEFAULT_COMPUTE_UNITS,
+                    "source": "default", "units_consumed": None}
 
     # -- connection ----------------------------------------------------
     def connect(self) -> str:
@@ -252,7 +311,9 @@ class MainnetExecutor:
                      amount: int, slippage_bps: int = 100,
                      price_impact_cap_pct: float = 2.0,
                      priority_fee_lamports: int = None,
-                     confirm_timeout: float = 60.0
+                     confirm_timeout: float = 60.0,
+                     use_bundle: bool = False,
+                     jito_tip_lamports: int = None
                      ) -> Dict[str, Any]:
         """One Jupiter swap, end to end.
 
@@ -270,14 +331,45 @@ class MainnetExecutor:
         not count these toward the fail-streak halt) raise
         BrokerError with detail reason in {"no_route",
         "price_impact_over_cap", "fee_over_cap",
-        "price_impact_unknown"}. Anything else is a failure.
+        "price_impact_unknown", "fee_uneconomic"}. Anything else is
+        a failure.
         An unconfirmed send raises reason "confirm_timeout" WITH
         the signature attached — the send is UNKNOWN, never failed;
         the caller must reconcile from on-chain balances before
         retrying anything.
+
+        Phase 2 bundle mode (use_bundle=True): requires a fee policy
+        AND a Jito client on the constructor (else BrokerError
+        "jito_not_configured" / "fee_policy_required"). The priority
+        fee then comes from the policy (skip "fee_over_cap" when it
+        says so), the Jito tip is checked for economics (skip
+        "fee_uneconomic" when the tip eats the stake — a 0.001 SOL
+        tip on a $1 stake always skips), the swap is built via a
+        SignedTxTemplate (sign once), and the send goes through
+        jito.send_bundle instead of rpc.send_transaction. In
+        dry-run mode a bundle is simulated only and NEVER posted —
+        the would-be bundle payload is returned in the result dict
+        under "bundle" for inspection. A bundle id is acceptance,
+        not landing: an unlanded bundle is UNKNOWN, same rule as
+        confirm_timeout. With use_bundle=False (the default) the
+        existing path runs exactly as before.
         """
         self._require_connected()
         self.require_deployment()
+        bundle_mode = bool(use_bundle)
+        if bundle_mode:
+            if self._jito is None:
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "use_bundle=True but no Jito client configured — "
+                    "refusing to bundle",
+                    detail={"reason": "jito_not_configured"})
+            if self._fee_policy is None:
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "use_bundle=True but no fee policy configured — "
+                    "refusing to bundle blind",
+                    detail={"reason": "fee_policy_required"})
         if int(amount or 0) <= 0:
             raise BrokerError(BROKER_UNAVAILABLE,
                               "swap amount must be positive")
@@ -341,6 +433,55 @@ class MainnetExecutor:
         # -- priority-fee cap (5% of the trade's SOL value) ------------
         trade_sol = int(amount) if in_is_sol else (
             out_expected if out_is_sol else None)
+        # -- Phase 2 bundle mode: fee + tip from the policy -----------
+        fee_tier = None
+        tip = None
+        if bundle_mode:
+            if trade_sol is None:
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "bundle mode needs a SOL-denominated stake to "
+                    "price the fee and tip — token-to-token swaps "
+                    "cannot be bundled",
+                    detail={"reason": "bundle_stake_unknown"})
+            decision = self._fee_policy.choose_fee(trade_sol)
+            if decision.get("verdict") != "ok":
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "priority fee %d lamports rejected by fee policy "
+                    "(%s) — skipped"
+                    % (int(decision.get("fee_lamports") or 0),
+                       decision.get("detail") or decision.get("reason")),
+                    detail={"reason": decision.get("reason")
+                            or "fee_over_cap",
+                            "priority_fee_lamports":
+                                int(decision.get("fee_lamports") or 0)})
+            fee = int(decision["fee_lamports"])
+            fee_tier = decision.get("tier")
+            tip = (int(jito_tip_lamports)
+                   if jito_tip_lamports is not None
+                   else int(getattr(self._fee_policy,
+                                    "default_tip_lamports",
+                                    DEFAULT_TIP_LAMPORTS)))
+            if tip <= 0:
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "bundle mode needs a positive Jito tip — skipped",
+                    detail={"reason": "fee_uneconomic"})
+            tip_check = self._fee_policy.check_jito_tip(
+                trade_sol / LAMPORTS_PER_SOL, tip / LAMPORTS_PER_SOL)
+            if tip_check.get("verdict") != "economic":
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "jito tip %d lamports (%.1f%% of stake) eats the "
+                    "trade — skipped; sizing is decided by the "
+                    "shakedown test"
+                    % (tip, tip_check.get("tip_frac", 0) * 100),
+                    detail={"reason": "fee_uneconomic",
+                            "tip_lamports": tip,
+                            "tip_sol": tip_check.get("tip_sol"),
+                            "stake_sol": tip_check.get("stake_sol"),
+                            "tip_frac": tip_check.get("tip_frac")})
         if trade_sol is not None and fee > \
                 PRIORITY_FEE_MAX_FRAC_OF_STAKE * trade_sol:
             raise BrokerError(
@@ -365,18 +506,51 @@ class MainnetExecutor:
                 BROKER_UNAVAILABLE,
                 "jupiter swap response has no swapTransaction")
         from broker.memecoin.execution import tx as tx_mod
-        vtx = tx_mod.deserialize_versioned_tx(swap_b64)
-        tx_mod.check_swap_tx(vtx, self._wallet_pubkey,
-                             input_mint, output_mint)
-        kp = self._signer.keypair()
-        try:
-            signed_vtx, _sig = tx_mod.sign_versioned_tx(vtx, kp)
-            b64 = tx_mod.versioned_tx_to_base64(signed_vtx)
-            sig = tx_mod.versioned_signature_str(signed_vtx)
-        finally:
-            del kp
+        tip_b64 = None
+        bundle_payload = None
+        if bundle_mode:
+            # Sign ONCE into a template; the tip transfer is a
+            # separate legacy tx in the same bundle. The template
+            # refuses reuse after expiry — it is consumed here,
+            # immediately, while fresh.
+            try:
+                current_slot = self._rpc.get_slot()
+            except Exception:
+                current_slot = None
+            kp = self._signer.keypair()
+            try:
+                template = tx_templates_mod.SignedTxTemplate.build(
+                    swap_b64, kp, self._wallet_pubkey, input_mint,
+                    output_mint, int(amount), slippage_bps,
+                    slot=current_slot)
+                b64 = template.signed_base64
+                sig = template.signature
+                tip_tx = self._jito.build_tip_tx(
+                    self._wallet_pubkey, tip, template.blockhash)
+                signer_mod.DevnetSigner.sign_transaction(
+                    tip_tx, kp, template.blockhash)
+                tip_b64 = tx_mod.tx_to_base64(tip_tx)
+                bundle_payload = self._jito.build_bundle_payload(
+                    [b64, tip_b64], tip)
+            finally:
+                del kp
+        else:
+            vtx = tx_mod.deserialize_versioned_tx(swap_b64)
+            tx_mod.check_swap_tx(vtx, self._wallet_pubkey,
+                                 input_mint, output_mint)
+            kp = self._signer.keypair()
+            try:
+                signed_vtx, _sig = tx_mod.sign_versioned_tx(vtx, kp)
+                b64 = tx_mod.versioned_tx_to_base64(signed_vtx)
+                sig = tx_mod.versioned_signature_str(signed_vtx)
+            finally:
+                del kp
 
         # -- simulate (always, dry-run and live) ------------------------
+        # The sim is also the CU estimate source: its unitsConsumed
+        # feeds simulate-then-pad sizing (recorded on the result;
+        # see module docstring — Jupiter builds the tx, so the sized
+        # value cannot be injected into this already-built tx).
         sim = self._rpc.simulate_transaction(b64)
         if isinstance(sim, dict) and sim.get("err"):
             raise BrokerError(
@@ -384,12 +558,13 @@ class MainnetExecutor:
                 "swap simulation failed on-chain: "
                 f"{str(sim['err'])[:160]}",
                 detail={"reason": "simulate_failed"})
+        sized_cu = self.sized_compute_units(sim)
         if self._dry_run:
             logger.info("dry-run swap simulated OK (no send): %s -> "
                         "%s amount=%d expected_out=%d sig=%s",
                         input_mint[:12], output_mint[:12],
                         int(amount), out_expected, sig)
-            return {
+            result = {
                 "signature": None, "simulated": True,
                 "input_mint": input_mint, "output_mint": output_mint,
                 "in_amount": int(amount),
@@ -400,13 +575,36 @@ class MainnetExecutor:
                 "priority_fee_lamports": fee,
                 "price_impact_pct": impact,
                 "quote_out_amount": out_expected,
+                "compute_units": sized_cu["compute_units"],
+                "compute_units_source": sized_cu["source"],
+                "units_consumed": sized_cu["units_consumed"],
             }
+            if bundle_mode:
+                # Simulated only — the bundle is NEVER posted in
+                # dry-run; the payload is returned for inspection.
+                result["bundle"] = {
+                    "dry_run": True, "bundle_id": None,
+                    "payload": bundle_payload,
+                    "tip_lamports": tip, "fee_tier": fee_tier,
+                }
+                result["bundle_id"] = None
+                result["jito_tip_lamports"] = tip
+                result["fee_tier"] = fee_tier
+            return result
 
         # -- send + confirm ----------------------------------------------
-        sent = self._rpc.send_transaction(b64)
-        if sent != sig:
-            logger.warning("RPC echoed signature %s != local %s",
-                           sent, sig)
+        bundle_id = None
+        if bundle_mode:
+            sent_bundle = self._jito.send_bundle([b64, tip_b64], tip)
+            bundle_id = sent_bundle.get("bundle_id")
+            # A bundle id is acceptance, not landing: confirmation
+            # below still polls the swap signature, and an unlanded
+            # bundle stays UNKNOWN (see confirm_timeout handling).
+        else:
+            sent = self._rpc.send_transaction(b64)
+            if sent != sig:
+                logger.warning("RPC echoed signature %s != local %s",
+                               sent, sig)
         try:
             self._await_confirmation(sig, confirm_timeout)
         except BrokerError as exc:
@@ -445,7 +643,7 @@ class MainnetExecutor:
         logger.info("swap confirmed: %s -> %s in=%d out=%d fee=%d "
                     "sig=%s", input_mint[:12], output_mint[:12],
                     int(amount), out_amount, fee_paid, sig)
-        return {
+        result = {
             "signature": sig, "simulated": False,
             "input_mint": input_mint, "output_mint": output_mint,
             "in_amount": int(amount), "out_amount": out_amount,
@@ -455,7 +653,15 @@ class MainnetExecutor:
             "priority_fee_lamports": fee_paid,
             "price_impact_pct": impact,
             "quote_out_amount": out_expected,
+            "compute_units": sized_cu["compute_units"],
+            "compute_units_source": sized_cu["source"],
+            "units_consumed": sized_cu["units_consumed"],
         }
+        if bundle_mode:
+            result["bundle_id"] = bundle_id
+            result["jito_tip_lamports"] = tip
+            result["fee_tier"] = fee_tier
+        return result
 
     def _balance_of(self, mint: str) -> int:
         """Balance of mint for the wallet: lamports for SOL, base

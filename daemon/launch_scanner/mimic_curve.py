@@ -45,6 +45,7 @@ try:
     import helius_ratelimit as _rl
     _GUARD = _rl.RateGuard()
 except Exception:
+    _rl = None  # type: ignore
     _GUARD = None
 
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -145,15 +146,28 @@ def rpc_urls():
 def rpc(method, params, timeout=12):
     """One JSON-RPC call with endpoint failover. None on failure.
     Only hostnames are ever logged, never URLs (the Helius URL
-    carries an api-key query parameter)."""
+    carries an api-key query parameter).
+
+    Pacing (2026-11-17): the Helius leg takes a pacer token for
+    its key's bucket first; no token -> the public leg carries
+    the read. A 429 reports to the pacer (progressive backoff +
+    single probe); a success clears the cooldown. (The mimic lanes
+    are killed; this path is kept paced so any future caller
+    cannot reintroduce an unguarded Helius leg.)"""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                        "params": params}).encode()
+    bucket = ""
+    if _rl is not None:
+        try:
+            bucket = _rl.bucket_id_for_key(_helius_key())
+        except Exception:
+            bucket = ""
     for url in rpc_urls():
         host = urllib.parse.urlparse(url).hostname or "unknown"
         is_helius = "helius" in host
-        if is_helius and _GUARD is not None \
-                and _GUARD.cooldown_remaining() > 0:
-            continue  # cooled: skip silently, public fallback carries it
+        if is_helius and _rl is not None and bucket:
+            if not _rl.pacer_acquire(bucket):
+                continue  # pacer: no token — public leg carries it
         try:
             req = urllib.request.Request(
                 url, data=body,
@@ -161,8 +175,8 @@ def rpc(method, params, timeout=12):
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 d = json.loads(r.read())
             if isinstance(d, dict) and d.get("result") is not None:
-                if is_helius and _GUARD is not None:
-                    _GUARD.report_success()
+                if is_helius and _rl is not None and bucket:
+                    _rl.pacer_report(bucket, True)
                 return d["result"]
             if isinstance(d, dict) and d.get("error") is not None:
                 logger.warning("mimic_curve rpc %s: %s returned "
@@ -173,8 +187,8 @@ def rpc(method, params, timeout=12):
             logger.warning("mimic_curve rpc %s: %s failed (%s%s)",
                            method, host, type(e).__name__,
                            (" HTTP %s" % code) if code else "")
-            if code == 429 and is_helius and _GUARD is not None:
-                _GUARD.report_ratelimited()
+            if code == 429 and is_helius and _rl is not None and bucket:
+                _rl.pacer_report(bucket, False)
             continue
     return None
 

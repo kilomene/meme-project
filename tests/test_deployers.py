@@ -193,13 +193,30 @@ class ResolutionCacheTest(unittest.TestCase):
 
     def test_rpc_fallback_first_signer(self):
         sigs = [{"signature": "sig_new"}, {"signature": "sig_old"}]
-        tx = {"transaction": {"message": {"accountKeys": [
-            {"pubkey": DEP2}, {"pubkey": "other"}]}}}
+        # Real getTransaction responses always carry meta; the
+        # Batch 3 meta.err gate fails closed without it, so the
+        # fixture must carry a success meta (err None).
+        tx = {"meta": {"err": None},
+              "transaction": {"message": {"accountKeys": [
+                  {"pubkey": DEP2}, {"pubkey": "other"}]}}}
         with patch.object(deployers, "_rpc",
                            side_effect=[sigs, tx]) as rpc, \
              patch.object(deployers, "api_key", return_value="k"):
             dep = deployers.resolve_deployer("mintPool", "solana", {})
         self.assertEqual(dep, DEP2)
+
+    def test_rpc_fallback_reverted_tx_names_no_deployer(self):
+        # Batch 3 meta.err gate: a reverted oldest tx never names
+        # a deployer — the launch never happened.
+        sigs = [{"signature": "sig_new"}, {"signature": "sig_old"}]
+        tx = {"meta": {"err": {"InstructionError": [0, "Custom"]}},
+              "transaction": {"message": {"accountKeys": [
+                  {"pubkey": DEP2}, {"pubkey": "other"}]}}}
+        with patch.object(deployers, "_rpc",
+                           side_effect=[sigs, tx]) as rpc, \
+             patch.object(deployers, "api_key", return_value="k"):
+            dep = deployers.resolve_deployer("mintPool", "solana", {})
+        self.assertIsNone(dep)
         rpc.assert_called()
 
     def test_rpc_fallback_aborts_when_too_much_history(self):

@@ -207,6 +207,138 @@ def versioned_tx_account_keys(vtx):
     return [str(k) for k in vtx.message.account_keys]
 
 
+def tx_version_from_bytes(raw: bytes):
+    """Transaction version from serialized bytes, no solders.
+
+    Versioned transactions prefix the message with 0x80|version
+    (v0 -> 0x80, v1 -> 0x81, SIMD-0385); legacy transactions have
+    no prefix — the first message byte is the legacy header
+    (num_required_signatures). Returns {"version": 0|1|None,
+    "is_versioned": bool, "is_v1": bool, "has_config": bool}.
+    A v1 message carries its compute budget inline on the message
+    (Message.config) by definition — that is what makes it v1 —
+    so has_config is True exactly when version == 1. None when
+    the bytes are too short or the prefix is unrecognized (never
+    guess a version). Never raises."""
+    try:
+        if not isinstance(raw, (bytes, bytearray)) or len(raw) < 2:
+            return {"version": None, "is_versioned": False,
+                    "is_v1": False, "has_config": False}
+        n_sigs = raw[0]
+        # Signatures are a compact array: 1 byte here for <128.
+        # (A count >= 128 uses multi-byte compact-u16; our txs
+        # never have that many signers — refuse to guess.)
+        if n_sigs >= 128:
+            return {"version": None, "is_versioned": False,
+                    "is_v1": False, "has_config": False}
+        off = 1 + 64 * n_sigs
+        if off >= len(raw):
+            return {"version": None, "is_versioned": False,
+                    "is_v1": False, "has_config": False}
+        prefix = raw[off]
+        if prefix & 0x80:
+            version = prefix & 0x7F
+            if version not in (0, 1):
+                return {"version": None, "is_versioned": True,
+                        "is_v1": False, "has_config": False}
+            return {"version": version, "is_versioned": True,
+                    "is_v1": version == 1,
+                    "has_config": version == 1}
+        return {"version": None, "is_versioned": False,
+                "is_v1": False, "has_config": False}
+    except Exception:
+        return {"version": None, "is_versioned": False,
+                "is_v1": False, "has_config": False}
+
+
+def tx_version(vtx):
+    """Version of a deserialized transaction (solders object).
+
+    Re-serializes and reads the version prefix (see
+    tx_version_from_bytes) — the solders message object itself
+    does not expose the v1 config. Returns the same dict.
+    Never raises."""
+    try:
+        return tx_version_from_bytes(bytes(vtx))
+    except Exception:
+        return {"version": None, "is_versioned": False,
+                "is_v1": False, "has_config": False}
+
+
+def compute_budget_summary(vtx):
+    """ComputeBudget instructions of a versioned tx, decoded.
+
+    Returns {"cu_limit": int|None, "cu_price_micro_lamports":
+    int|None, "total_fee_lamports": int|None,
+    "instruction_count": int, "account_count": int,
+    "is_v1": bool}.
+
+    The v0 model (what Jupiter builds): setComputeUnitLimit
+    (discriminator 0x02, u32 LE) and setComputeUnitPrice
+    (0x03, u64 LE, MICRO-lamports per CU). The TOTAL fee a v0
+    tx pays is price x limit / 1e6 — the policy fee and
+    Jupiter's prioritizationFeeLamports are TOTAL lamports, and
+    the two must never be confused: writing a total-lamports
+    figure into setComputeUnitPrice overpays by the CU limit,
+    and writing a per-CU figure into a v1 Message.config
+    (which takes a TOTAL, SIMD-0385) underpays by it. Our send
+    path never hand-builds v1 messages — Jupiter builds v0 swap
+    txs and the tip tx is legacy — so this reader exists to make
+    the model explicit and to feed the simulation harness, not
+    to patch a live bug. Never raises."""
+    out = {"cu_limit": None, "cu_price_micro_lamports": None,
+           "total_fee_lamports": None, "instruction_count": 0,
+           "account_count": 0, "is_v1": False}
+    try:
+        _require_solders()
+        msg = vtx.message
+        try:
+            out["instruction_count"] = len(msg.instructions)
+        except Exception:
+            out["instruction_count"] = 0
+        try:
+            out["account_count"] = len(msg.account_keys)
+        except Exception:
+            out["account_count"] = 0
+        try:
+            out["is_v1"] = bool(
+                tx_version(vtx).get("is_v1"))
+        except Exception:
+            out["is_v1"] = False
+        for ix in msg.instructions:
+            try:
+                pid = ix.program_id()
+            except Exception:
+                try:
+                    pid = msg.account_keys[ix.program_id_index]
+                except Exception:
+                    continue
+            if str(pid) != _COMPUTE_BUDGET_PROGRAM_ID:
+                continue
+            try:
+                data = bytes(ix.data)
+            except Exception:
+                continue
+            if len(data) < 1:
+                continue
+            disc = data[0]
+            if disc == 2 and len(data) >= 5:
+                # setComputeUnitLimit: u32 LE.
+                out["cu_limit"] = int.from_bytes(
+                    data[1:5], "little")
+            elif disc == 3 and len(data) >= 9:
+                # setComputeUnitPrice: u64 LE micro-lamports/CU.
+                out["cu_price_micro_lamports"] = int.from_bytes(
+                    data[1:9], "little")
+        limit = out["cu_limit"]
+        price = out["cu_price_micro_lamports"]
+        if limit is not None and price is not None:
+            out["total_fee_lamports"] = (price * limit) // 1_000_000
+        return out
+    except Exception:
+        return out
+
+
 def check_swap_tx(vtx, payer: str, input_mint: str,
                   output_mint: str) -> None:
     """Sanity-check a Jupiter swap transaction BEFORE signing.

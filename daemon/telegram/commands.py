@@ -639,7 +639,28 @@ def _write_helius_key(key: str) -> None:
 
 
 def _verify_helius_key(key: str, timeout: float = 15.0) -> Tuple[bool, str]:
-    """Cheap getSlot through the key. Error strings never carry the key."""
+    """Cheap getSlot through the key. Error strings never carry the key.
+
+    Paced (2026-11-17): takes a pacer token for the key's bucket
+    first, so a key check never fires into a rate-limited fleet.
+    No token -> fail fast with a clear message (the operator can
+    retry shortly)."""
+    try:
+        from daemon.launch_scanner import helius_ratelimit \
+            as _hrl
+    except Exception:
+        try:
+            import helius_ratelimit as _hrl  # type: ignore
+        except Exception:
+            _hrl = None  # type: ignore
+    bucket = ""
+    if _hrl is not None:
+        try:
+            bucket = _hrl.bucket_id_for_key(key or "")
+        except Exception:
+            bucket = ""
+    if bucket and _hrl is not None and not _hrl.pacer_acquire(bucket):
+        return False, "Helius throttled — try again shortly"
     body = json.dumps({"jsonrpc": "2.0", "id": 1,
                        "method": "getSlot"}).encode("utf-8")
     req = urllib.request.Request(
@@ -652,10 +673,14 @@ def _verify_helius_key(key: str, timeout: float = 15.0) -> Tuple[bool, str]:
             payload = json.loads(resp.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         # Surface the status: 401 = bad/inactive key, 429 = throttled.
+        if bucket and _hrl is not None and exc.code == 429:
+            _hrl.pacer_report(bucket, False)
         return False, "HTTP %s from Helius" % exc.code
     except Exception as exc:  # never str(exc): it may embed the URL
         return False, "request failed (%s)" % type(exc).__name__
     if isinstance(payload, dict) and "result" in payload:
+        if bucket and _hrl is not None:
+            _hrl.pacer_report(bucket, True)
         return True, str(payload["result"])
     err = payload.get("error", {}) if isinstance(payload, dict) else {}
     msg = err.get("message", "unexpected response") if isinstance(err, dict) else "unexpected response"

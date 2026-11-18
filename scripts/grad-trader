@@ -79,7 +79,10 @@ def main():
             if fetch_gt:
                 last_gt = now
             res = _grad.scan_once(feed=feed, fetch_gt=fetch_gt)
-            closes = _grad.poll_exits()
+            # Time-only exit FIRST: the 24h stop fires on the last
+            # known price with no price read at all, so it works
+            # even when every pricing source is down.
+            closes = _grad.poll_time_exits() + _grad.poll_exits()
             if res.get("opened") or closes:
                 st = _grad.account_state()
                 logger.warning(

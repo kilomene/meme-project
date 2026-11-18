@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from . import helius_ratelimit
+from . import tx_guards as _txg
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.deployers")
 
@@ -102,15 +103,23 @@ def api_key() -> Optional[str]:
 
 
 def _rpc(method: str, params: List[Any]) -> Any:
-    if not api_key():
+    """One Helius call through the fleet-wide pacer (2026-11-17
+    pacing fix). The old in-process-only guard let every trader
+    process hammer the same key with its own private cooldown;
+    now every attempt first takes a pacer token for the main-key
+    bucket, and a 429 engages progressive backoff + the single
+    probe instead of a 600s lockout. Never raises."""
+    key = api_key()
+    if not key:
         return None
-    if helius_ratelimit.cooldown_remaining() > 0:
-        return None  # shared Helius cooldown: fail-soft like any miss
+    bucket = helius_ratelimit.bucket_id_for_key(key)
+    if not helius_ratelimit.pacer_acquire(bucket):
+        return None  # pacer: no token — fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
     req = urllib.request.Request(
-        _RPC_URL.format(key=api_key()), data=payload,
+        _RPC_URL.format(key=key), data=payload,
         headers={"Content-Type": "application/json",
                  "User-Agent": "Mozilla/5.0",
                  "Connection": "close"})
@@ -120,9 +129,9 @@ def _rpc(method: str, params: List[Any]) -> Any:
                 resp.read().decode("utf-8", "replace")).get("result")
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            wait = helius_ratelimit.report_ratelimited()
-            logger.warning("deployer rpc %s rate-limited (429); shared "
-                           "cooldown %.0fs", method, wait)
+            helius_ratelimit.pacer_report(bucket, False)
+            logger.warning("deployer rpc %s rate-limited (429); "
+                           "pacer backoff engaged", method)
         else:
             logger.warning("deployer rpc %s failed: HTTP %s",
                            method, exc.code)
@@ -130,7 +139,7 @@ def _rpc(method: str, params: List[Any]) -> Any:
     except Exception as exc:
         logger.warning("deployer rpc %s failed: %s", method, exc)
         return None
-    helius_ratelimit.report_success()
+    helius_ratelimit.pacer_report(bucket, True)
     return result
 
 
@@ -189,6 +198,10 @@ def resolve_deployer(mint: str, chain: str,
         tx = _rpc("getTransaction",
                   [oldest, {"encoding": "jsonParsed",
                             "maxSupportedTransactionVersion": 0}]) or {}
+        # meta.err gate (2026-11-17, Batch 3): a reverted oldest
+        # tx names no deployer — the launch never happened.
+        if not _txg.tx_succeeded(tx):
+            return None
         return _first_signer(tx)
     except Exception as exc:
         logger.warning("resolve_deployer failed for %s: %s", mint, exc)
@@ -670,7 +683,10 @@ def funder_for(deployer: str,
         if sig:
             tx = rpc("getTransaction",
                      [sig, {"maxSupportedTransactionVersion": 0}])
-            funder = _extract_funder(tx, deployer)
+            # meta.err gate (2026-11-17, Batch 3): a reverted tx
+            # funds nothing — its balances never moved.
+            if _txg.tx_succeeded(tx):
+                funder = _extract_funder(tx, deployer)
         funders[deployer] = {"funder": funder, "ts": now}
         _save_json_0600(_FUNDERS_FILE, funders)
         return funder

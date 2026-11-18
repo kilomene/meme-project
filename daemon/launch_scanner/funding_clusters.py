@@ -61,6 +61,27 @@ import os
 import time
 import urllib.request
 
+# Transaction-outcome guards (2026-11-17, Batch 3): meta.err
+# gating (tx_guards.py). A reverted tx funds nothing.
+try:
+    import tx_guards as _txg
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import tx_guards as _txg
+    except Exception:
+        raise
+
+# Helius pacer (2026-11-17 pacing fix): every Helius URL takes a
+# pacer token first (see helius_ratelimit.SharedPacer).
+try:
+    import helius_ratelimit as _helius_ratelimit
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import helius_ratelimit \
+            as _helius_ratelimit
+    except Exception:
+        _helius_ratelimit = None  # type: ignore
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.funding_clusters")
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
@@ -428,15 +449,27 @@ def _helius_key():
 def _rpc(method, params, timeout=_RPC_TIMEOUT):
     """One JSON-RPC call: Helius (keyed) first, public endpoint as
     fallback. Result or None. Never raises. Module-level so tests
-    can monkeypatch the transport wholesale."""
+    can monkeypatch the transport wholesale.
+
+    Pacing (2026-11-17): the Helius leg takes a pacer token for
+    its key's bucket first; no token -> the public leg carries the
+    read. A 429 reports to the pacer (progressive backoff + single
+    probe); a success clears the cooldown."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                        "params": params}).encode()
     urls = []
     k = _helius_key()
+    bucket = ""
     if k:
         urls.append("https://mainnet.helius-rpc.com/?api-key=" + k)
+        if _helius_ratelimit is not None:
+            bucket = _helius_ratelimit.bucket_id_for_key(k)
     urls.append("https://api.mainnet-beta.solana.com")
     for url in urls:
+        is_helius = "helius-rpc.com" in url
+        if is_helius and bucket and _helius_ratelimit is not None:
+            if not _helius_ratelimit.pacer_acquire(bucket):
+                continue  # pacer: no token — public leg carries it
         try:
             req = urllib.request.Request(
                 url, data=body,
@@ -446,8 +479,15 @@ def _rpc(method, params, timeout=_RPC_TIMEOUT):
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 d = json.loads(r.read())
             if isinstance(d, dict) and d.get("result") is not None:
+                if is_helius and bucket \
+                        and _helius_ratelimit is not None:
+                    _helius_ratelimit.pacer_report(bucket, True)
                 return d["result"]
-        except Exception:
+        except Exception as exc:
+            if is_helius and bucket \
+                    and _helius_ratelimit is not None \
+                    and getattr(exc, "code", None) == 429:
+                _helius_ratelimit.pacer_report(bucket, False)
             continue
     return None
 
@@ -463,6 +503,10 @@ def parse_funder_from_tx(tx, wallet):
     Never raises."""
     try:
         if not isinstance(tx, dict) or not wallet:
+            return None
+        # meta.err gate (2026-11-17, Batch 3): a reverted tx
+        # funds nothing — its transfers never landed.
+        if not _txg.tx_succeeded(tx):
             return None
         msg = ((tx.get("transaction") or {}).get("message") or {})
         ixs = list(msg.get("instructions") or [])

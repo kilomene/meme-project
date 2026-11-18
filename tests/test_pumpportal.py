@@ -322,5 +322,55 @@ class ThreadModelTest(unittest.TestCase):
             feed.stop()
 
 
+class EventStateTest(unittest.TestCase):
+    """Zero-RPC event state (2026-11-17): the create payload's
+    opening virtual reserves ride through the parser, and the
+    state_from_event flag says whether the event is complete.
+    The repo's bug lesson, locked in: the LISTENER must delegate
+    to the parser — inlining instruction parsing in the listener
+    silently drops the flag and every buy re-reads the curve."""
+
+    def test_new_token_carries_virtual_reserves_and_flag(self):
+        c = parse_new_token(_new_token_payload())
+        self.assertEqual(c["extra"]["virtual_token_reserves"],
+                         1000000)
+        self.assertEqual(c["extra"]["virtual_sol_reserves"], 30)
+        self.assertTrue(c["state_from_event"])
+
+    def test_new_token_incomplete_event_flag_false(self):
+        # No bonding curve key: still normalizes, but never
+        # claims trusted event state.
+        c = parse_new_token(_new_token_payload(bondingCurveKey=""))
+        self.assertIsNotNone(c)
+        self.assertFalse(c["state_from_event"])
+        c2 = parse_new_token(
+            _new_token_payload(vTokensInBondingCurve=0))
+        self.assertFalse(c2["state_from_event"])
+
+    def test_migration_flag(self):
+        c = parse_migration(_migration_payload())
+        self.assertTrue(c["state_from_event"])
+        self.assertEqual(c["extra"]["bonding_curve"], "")
+        c2 = parse_migration(_migration_payload(pool=""))
+        self.assertFalse(c2["state_from_event"])
+
+    def test_feed_delegates_to_parser(self):
+        # A raw message through _handle_message must come out
+        # with the parser's flag + reserves — if the listener
+        # ever inlines its own parsing, this fails.
+        feed, _ = _feed_with()
+        feed._handle_message(json.dumps(_new_token_payload()))
+        out = feed.drain()
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["state_from_event"])
+        self.assertEqual(out[0]["extra"]["virtual_token_reserves"],
+                         1000000)
+        self.assertEqual(out[0]["extra"]["virtual_sol_reserves"], 30)
+        feed._handle_message(json.dumps(_migration_payload()))
+        out = feed.drain()
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["state_from_event"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -120,6 +120,41 @@ except Exception:
     except Exception:
         _f2 = None  # type: ignore
 
+# Jupiter Price v3 for exit pricing (2026-11-17): fail-soft import —
+# a missing module leaves the pre-Jupiter behavior byte-identical.
+# See jup_price.py: free, no key, batchable; graduated tokens only.
+try:
+    from daemon.launch_scanner import jup_price as _jup
+except Exception:
+    try:
+        import jup_price as _jup  # type: ignore
+    except Exception:
+        _jup = None  # type: ignore
+
+# Decision memory (2026-11-17): fail-soft import — a missing
+# module leaves entry/close behaviour byte-identical. See
+# lessons.py: per-lane decision log (pending at entry, settled
+# at close, idempotent) + templated lessons. Advisory only in
+# v1: lessons are context, never a filter — nothing here gates,
+# rejects, or sizes an entry.
+try:
+    from daemon.launch_scanner import lessons as _lessons
+except Exception:
+    try:
+        import lessons as _lessons  # type: ignore
+    except Exception:
+        _lessons = None  # type: ignore
+
+
+def _lessons_home():
+    """Home dir for this engine instance's decision log: the
+    ledger's directory (== HOME in production; a temp ledger in
+    tests isolates the log with it)."""
+    try:
+        return os.path.dirname(os.path.abspath(LEDGER_PATH))
+    except Exception:
+        return HOME
+
 
 def _verdict_event(lane, kind, payload):
     """Append one verdict-ledger record. Never raises. The chain path
@@ -949,6 +984,19 @@ def _consider_candidate(cand, now):
         d["positions"][mint] = pos
         d["watchlist"].pop(mint, None)
         _write(d)
+    # Decision memory (2026-11-17): log a PENDING decision at
+    # entry — pool age / mcap / liq / entry price now; the lane's
+    # _stamp_detection merges the select measurements in after.
+    # Journal only; never gates anything.
+    try:
+        if _lessons is not None:
+            _lessons.log_decision(
+                LANE, mint, pos["entry_ts"],
+                _lessons.extract_features(
+                    pos.get("entry_features") or {}, pos),
+                symbol=symbol, home=_lessons_home())
+    except Exception:
+        pass
     logger.warning("grad OPEN %s %s @ %s ($1, pool age %.0fs, liq $%.0f, "
                    "mcap $%.0f, cash now $%.2f)",
                    symbol, mint[:12], filled, age, liquidity, mcap,
@@ -1316,6 +1364,11 @@ def _finalize(d, mint, pos, closed_reason):
         # graduation/pair transitions observed while held.
         "quote_journal": list(pos.get("quote_journal") or [])[-10:],
         "exit_liquidity": pos.get("last_liquidity"),
+        # Jupiter v3 audit (2026-11-17): which source priced the
+        # exit that closed this position ("jup-v3", "external",
+        # "ds/gt", "reserves:...", "f2-last-real-price",
+        # "unquotable", or "" for legacy closes).
+        "price_source": pos.get("last_price_source") or "",
         "transitions": list(pos.get("transitions") or []),
     }
     if pos.get("twap") is not None:
@@ -1338,6 +1391,16 @@ def _finalize(d, mint, pos, closed_reason):
     had_verdict = bool(d.get("verdict"))
     halt_verdict = _verdict_check(d)
     _write(d)  # lock held by caller
+    # Decision memory (2026-11-17): settle the pending decision
+    # for this close — idempotent, and a close with no pending
+    # record is recorded once from the close record itself.
+    # Journal only; never affects the close.
+    try:
+        if _lessons is not None:
+            _lessons.settle_from_close(LANE, rec,
+                                       home=_lessons_home())
+    except Exception:
+        pass
     try:
         _ks.record_trade(LANE, pnl)
         _ks.check_lane(LANE)
@@ -1374,6 +1437,110 @@ def _finalize(d, mint, pos, closed_reason):
     return rec
 
 
+def should_exit_on_time(pos, now):
+    """(fire, reason): the max-hold stop, price-independent.
+
+    Pure predicate — no price read, no RPC, no ledger. TWAP
+    positions use the TWAP max hold (twap_time_stop_60min),
+    everything else the 24h hygiene backstop (time_stop_24h).
+    Same thresholds _poll_exits Phase 3 applies, so the two
+    paths never disagree about WHEN a position expires — only
+    about what price it exits at. Never raises."""
+    try:
+        entry_ts = float(pos.get("entry_ts") or 0)
+        if entry_ts <= 0:
+            return (False, None)
+        if TWAP_SLICES is not None and TWAP_MAX_HOLD_S is not None:
+            hold = TWAP_MAX_HOLD_S
+            reason = "twap_time_stop_60min"
+        else:
+            hold = TIME_STOP_H * 3600
+            reason = "time_stop_24h"
+        if float(now) - entry_ts > hold:
+            return (True, reason)
+        return (False, None)
+    except Exception:
+        return (False, None)
+
+
+def last_known_price(pos):
+    """Last real observed price, or 0.0 when none is on record.
+
+    Reads the quote journal (px > 0 entries only — a 0.0 read is
+    never stored there, so it can never floor an exit) and
+    returns the latest real quote. 0.0 means "no real price on
+    record", never a measured price: the caller closes such a
+    position as unquotable at 0, exactly like the unpriced branch
+    of _poll_exits. The peak is deliberately NOT a fallback — the
+    peak is the best price ever seen, not the last known one,
+    and exiting an expired position at its peak would bank an
+    unrealized high. Never raises."""
+    try:
+        best_px = 0.0
+        best_ts = 0.0
+        for entry in pos.get("quote_journal") or []:
+            try:
+                px = float((entry or {}).get("px") or 0)
+                ts = float((entry or {}).get("ts") or 0)
+            except Exception:
+                continue
+            if px > 0 and ts >= best_ts:
+                best_px, best_ts = px, ts
+        return best_px
+    except Exception:
+        return 0.0
+
+
+def poll_time_exits():
+    """Close max-hold positions with NO price read at all.
+
+    The time-only exit split (2026-11-17, Batch 3): the 24h stop
+    fires against the LAST KNOWN price even when every pricing
+    source is down (Helius spent, Jupiter dark) — exactly the
+    situation the bot is in today. This function never fetches a
+    quote, never touches Jupiter/reserves/DexScreener, and never
+    waits on Phase 2: it scans the open positions under one lock
+    and closes whatever should_exit_on_time fires on, at
+    last_known_price (0.0 when no real price is on record — the
+    unquotable variant of the reason, same as _poll_exits'
+    unpriced branch). Trader loops call this BEFORE poll_exits
+    so the stop fires even if the pricing path then stalls.
+    Returns close records. Never raises."""
+    try:
+        with _ledger_lock():
+            d = _read()
+            closes = []
+            now = time.time()
+            for mint, pos in list(d["positions"].items()):
+                try:
+                    # TWAP positions must carry their slice
+                    # journal BEFORE any exit path runs (same
+                    # rule as _poll_exits Phase 3).
+                    if TWAP_SLICES is not None:
+                        pos.setdefault("twap", {
+                            "slices": TWAP_SLICES, "done": 0,
+                            "sold_tokens": 0.0, "sold_usd": 0.0})
+                    fire, reason = should_exit_on_time(pos, now)
+                    if not fire:
+                        continue
+                    px = last_known_price(pos)
+                    if px <= 0:
+                        reason = ("twap_time_stop_60min_unquotable"
+                                  if reason.startswith("twap")
+                                  else "time_stop_24h_unquotable")
+                        pos["last_price_source"] = "unquotable"
+                    _close_remaining(pos, px, reason)
+                    closes.append(_finalize(d, mint, pos, reason))
+                except Exception as e:
+                    logger.warning("grad poll_time_exits %s failed: "
+                                   "%s", mint, e)
+                    continue
+            return closes
+    except Exception as e:
+        logger.warning("grad poll_time_exits failed: %s", e)
+        return []
+
+
 def poll_exits(price_fn=None):
     """Evaluate exits for all open grad positions. price_fn(chain,
     mint, spot_index) -> float override for tests / rt_sync. Returns
@@ -1391,12 +1558,30 @@ def _poll_exits(price_fn):
         snapshot = {m: p for m, p in _read()["positions"].items()}
     if not snapshot:
         return []
-    # Phase 2: fetch quotes (no lock). P1 quote hierarchy for ARMED
-    # positions (peak >= 1.5x): DIRECT pool/curve reserves first —
-    # current as of the last slot, no republisher in between — with
-    # the DS/GT path as fallback. Unarmed positions keep the
-    # existing path (a caller price_fn always wins: rt_sync's tape
-    # and the armed watcher's pushed prices arrive that way).
+    # Phase 2: fetch quotes (no lock). Quote hierarchy for exits
+    # (2026-11-17, Jupiter v3 first for graduated tokens):
+    #   1. a caller price_fn always wins when it prices the mint:
+    #      rt_sync's tape and the armed watcher's pushed prices.
+    #   2. Jupiter Price v3 (one batched call for the whole open
+    #      set, 12s cache in jup_price): free, no key, no Helius.
+    #      Every position here is a graduated token by construction
+    #      (source "graduation"), so v3 has an entry for it; a mint
+    #      v3 does not know is simply absent and falls through.
+    #   3. the pre-Jupiter path: ARMED positions (peak >= 1.5x)
+    #      probe DIRECT pool/curve reserves first (Helius, exempt
+    #      from the SharedGuard), unarmed positions read DS/GT.
+    #      That path is unchanged — it is the fallback when v3 is
+    #      dark, errors, or has no entry for the mint.
+    # Entry quotes are NOT touched: quote_price() below is shared
+    # with entry, and this hierarchy lives only in _poll_exits.
+    jup_prices = {}
+    if _jup is not None:
+        try:
+            jup_prices = _jup.get_prices(
+                [m for m, p in snapshot.items()
+                 if (p.get("chain") or "solana") == "solana"]) or {}
+        except Exception:
+            jup_prices = {}
     quotes = {}
     for mint, pos in snapshot.items():
         q = {"px": 0.0, "src": "", "liq": 0.0, "pair": ""}
@@ -1408,6 +1593,12 @@ def _poll_exits(price_fn):
                 q["px"] = float(price_fn(pos["chain"], mint,
                                          pos.get("spot_index")) or 0)
                 q["src"] = "external"
+                if q["px"] <= 0 and mint in jup_prices:
+                    q["px"] = jup_prices[mint]
+                    q["src"] = _jup.SOURCE
+            elif mint in jup_prices:
+                q["px"] = jup_prices[mint]
+                q["src"] = _jup.SOURCE
             elif armed and _reserves is not None:
                 rpx, rsrc = _reserves.price_for_position(pos)
                 if rpx > 0:
@@ -1471,6 +1662,7 @@ def _poll_exits(price_fn):
                     pos["pair"] = qpair
                 # F3: per-eval quote journal (compact, capped).
                 if px > 0:
+                    pos["last_price_source"] = q.get("src") or ""
                     jq = pos.setdefault("quote_journal", [])
                     jq.append({"ts": now, "px": px,
                                "src": q.get("src") or ""})
@@ -1489,6 +1681,7 @@ def _poll_exits(price_fn):
                         if _f2 is not None else None
                     if _f2_stamp is not None:
                         pos["_f2"] = _f2_stamp
+                        pos["last_price_source"] = "f2-last-real-price"
                         _close_remaining(
                             pos, _f2_stamp["last_real_price"],
                             _f2.F2_REASON)
@@ -1506,6 +1699,7 @@ def _poll_exits(price_fn):
                         if TWAP_SLICES is not None else \
                         "time_stop_24h_unquotable"
                     if now - pos["entry_ts"] > _hold_s:
+                        pos["last_price_source"] = "unquotable"
                         _close_remaining(pos, 0.0, _uq_reason)
                         closes.append(_finalize(
                             d, mint, pos, _uq_reason))

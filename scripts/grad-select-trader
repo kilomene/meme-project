@@ -193,7 +193,10 @@ def main():
                 gt_rows = engine.fetch_candidates(GT_BACKFILL_PAGES)
             res = _sel.scan_once(engine, feed=feed, gt_rows=gt_rows,
                                  on_items=_observe)
-            closes = engine.poll_exits(_armed_price_fn)
+            # Time-only exit FIRST: the 24h stop fires on the last
+            # known price with no price read at all, so it works
+            # even when every pricing source is down.
+            closes = engine.poll_time_exits() + engine.poll_exits(_armed_price_fn)
             try:
                 _sel.maybe_confirmation_cards(engine)
             except Exception:

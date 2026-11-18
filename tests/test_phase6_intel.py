@@ -182,8 +182,9 @@ class FunderClusterTest(unittest.TestCase):
             if method == "getSignaturesForAddress":
                 return [{"signature": oldest_sig}]
             if method == "getTransaction":
-                return {"transaction": {"message": {
-                    "accountKeys": [payer, DEP1]}}}
+                return {"meta": {"err": None},
+                        "transaction": {"message": {
+                            "accountKeys": [payer, DEP1]}}}
             return None
 
         rpc.calls = calls
@@ -224,13 +225,14 @@ class FunderClusterTest(unittest.TestCase):
         def rpc(method, params):
             if method == "getSignaturesForAddress":
                 return [{"signature": "s1"}]
-            return {"transaction": {"message": {
-                "accountKeys": [DEP1],
-                "instructions": [{
-                    "program": "system",
-                    "parsed": {"type": "transfer",
-                               "info": {"source": "BACKER9",
-                                        "destination": DEP1}}}]}}}
+            return {"meta": {"err": None},
+                    "transaction": {"message": {
+                        "accountKeys": [DEP1],
+                        "instructions": [{
+                            "program": "system",
+                            "parsed": {"type": "transfer",
+                                       "info": {"source": "BACKER9",
+                                                "destination": DEP1}}}]}}}
         self.assertEqual(deployers.funder_for(DEP1, rpc), "BACKER9")
 
 

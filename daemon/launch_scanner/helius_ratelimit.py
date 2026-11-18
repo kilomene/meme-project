@@ -24,6 +24,7 @@ import fcntl
 import hashlib
 import json
 import os
+import random
 import time
 from typing import Any, Dict, Optional
 
@@ -326,3 +327,394 @@ def report_ratelimited_for(bucket: str,
 def report_success_for(bucket: str) -> None:
     """A call on this key got through — reset its fleet-wide ladder."""
     shared_guard().report_success(bucket)
+
+
+# ------------------------------------------------- cross-process pacer
+# 2026-11-17 (pacing fix): the Helius block is HTTP 429 rate limiting
+# that FLAPS, not a spent monthly cap. Measured 2026-11-17 ~17:17-17:23
+# UTC with timed sequential getSlot probes (direct curl, both keys,
+# guard-hot window so the bot's own reserves.rpc traffic was silent):
+#   discovery: 1 req/5s -> 2/6 ok; 1/2s -> 2/10; 1/1s -> 0/10;
+#              2/s -> 0/10; 4/s -> 0/10
+#   primary:   1 req/5s -> 0/6; 1/2s -> 1/10; 1/1s -> 1/10; 2/s, 4/s -> 0/10
+#   slow probe 1 req/15s (discovery, forced-quiet window): 1/8 ok.
+#   sparse probe 1 req/30s/key during a 10-min forced-quiet window
+#   (reserves silenced fleet-wide): 0/40 ok on both keys. The window
+#   was never fully quiet — smartmoney's wallet poll (~11 calls per
+#   ~132s burst) and the logstream mint resolutions bypass the shared
+#   guard on their own in-process guards — which is exactly the hole
+#   the pacer closes: after this change every caller is serialized
+#   through one token bucket per key.
+# A spent monthly allowance never answers; these keys answer ~5-10%
+# of gentle probes and 0% of anything faster. The bot's bursts (4
+# evaluation workers x 2-3 calls each, across ~6 trader processes)
+# trip the limit, and the old SharedGuard then locked the fleet out
+# for up to 600s with no way to test recovery — while Helius was
+# actually answering single probes. A fresh key would NOT fix it:
+# the same hammering trips the new key too.
+#
+# The pacer below is the ONE admission path for every Helius call
+# (reserves.rpc, deployers, logstream, instant_safety,
+# funding_clusters, smartmoney, mimic_curve, telegram key verify):
+# a cross-process token bucket (leaky bucket) per key, stored in
+# helius_pacer.json with the same flock + atomic-replace pattern as
+# the guard, plus progressive backoff with a SINGLE probe call to
+# test recovery. One token per _PACER_REFILL_S per key, capacity
+# _PACER_CAPACITY (so at most 2 calls back-to-back per key, ever).
+# Tokens refill during cooldowns too, so a recovered key has a
+# token waiting. Priority (exit pricing) may borrow one token of
+# debt and waits longer — it never bypasses the pacer.
+# The pacer mirrors every outcome into the SharedGuard file, so
+# armed_watch's WSS gate and instant_safety's hot-bucket skip keep
+# working off the same cooldowns. The pacer is the only writer to
+# the guard file after this change; nothing else calls
+# SharedGuard.report_ratelimited anymore.
+#
+# Starting values are deliberately conservative (slower than the
+# measured 1/5s knee) and are tuned by scripts/helius-load-test:
+# the load test finds the fastest refill with 0 429s over 10 min.
+
+_PACER_REFILL_S = 20.0        # one token per 20s per key (3/min/key)
+_PACER_CAPACITY = 2.0         # burst allowance per key
+_PACER_MAX_DEBT = 1.0         # priority may borrow one token
+_PACER_WAIT_S = 5.0           # normal acquire waits at most this long
+_PACER_PRIORITY_WAIT_S = 20.0  # priority (exit pricing) waits longer
+_PACER_BACKOFF_BASE_S = 30.0
+_PACER_BACKOFF_MAX_S = 300.0
+_PACER_PROBE_DEADLINE_S = 15.0  # a claimed probe must report or lapse
+
+
+def _pacer_default_bucket(now: float) -> Dict[str, float]:
+    return {"tokens": _PACER_CAPACITY, "updated_ts": now,
+            "cooldown_until": 0.0, "backoff_s": _PACER_BACKOFF_BASE_S,
+            "probe_claimed_until": 0.0}
+
+
+class SharedPacer:
+    """Cross-process token bucket + progressive backoff, one per key.
+
+    State lives in helius_pacer.json (bucket ids + floats only, never
+    key material). Every mutation is a flock-protected atomic
+    read-modify-write. Never raises: on any file/lock error the
+    caller degrades to a per-process in-memory bucket (same
+    constants), never to nothing, never to a block."""
+
+    def __init__(self, home: Optional[str] = None) -> None:
+        self._home = _guard_home(home)
+        self._state_file = os.path.join(self._home, "helius_pacer.json")
+        self._lock_file = os.path.join(self._home, "helius_pacer.lock")
+        self._local: Dict[str, Dict[str, float]] = {}
+
+    # -- file layer (fail-soft) -------------------------------------
+    def _read_state(self) -> Dict[str, Any]:
+        try:
+            with open(self._state_file, "r") as fh:
+                data = json.load(fh)
+            buckets = (data or {}).get("buckets") or {}
+            return buckets if isinstance(buckets, dict) else {}
+        except Exception:
+            return {}
+
+    def _write_state(self, buckets: Dict[str, Any]) -> bool:
+        try:
+            os.makedirs(self._home, exist_ok=True)
+            lock_fh = open(self._lock_file, "a+")
+        except Exception:
+            return False
+        try:
+            locked = False
+            for _ in range(5):
+                try:
+                    fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except Exception:
+                    time.sleep(0.01)
+            if not locked:
+                return False
+            try:
+                tmp = "%s.tmp.%d" % (self._state_file, os.getpid())
+                with open(tmp, "w") as fh:
+                    json.dump({"buckets": buckets}, fh)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, self._state_file)
+                return True
+            finally:
+                try:
+                    fcntl.flock(lock_fh, fcntl.LOCK_UN)
+                except Exception:
+                    pass
+        except Exception:
+            return False
+        finally:
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
+
+    def _transact(self, bucket: str, fn) -> Any:
+        """Atomic read-modify-write for one bucket.
+
+        fn(state_dict, now) -> (result, new_state_dict_or_None).
+        The write is skipped when fn returns None as the new state.
+        Returns fn's result, or None when the file layer failed
+        (caller falls back to the local bucket)."""
+        try:
+            os.makedirs(self._home, exist_ok=True)
+            lock_fh = open(self._lock_file, "a+")
+        except Exception:
+            return None
+        try:
+            locked = False
+            for _ in range(5):
+                try:
+                    fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except Exception:
+                    time.sleep(0.01)
+            if not locked:
+                return None
+            try:
+                now = time.time()
+                buckets = self._read_state()
+                raw = buckets.get(bucket) or {}
+                state = dict(_pacer_default_bucket(now))
+                try:
+                    for k, v in (raw or {}).items():
+                        state[k] = float(v)
+                except Exception:
+                    pass
+                result, new_state = fn(state, now)
+                if new_state is not None:
+                    buckets[bucket] = new_state
+                    tmp = "%s.tmp.%d" % (self._state_file, os.getpid())
+                    with open(tmp, "w") as fh:
+                        json.dump({"buckets": buckets}, fh)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    os.replace(tmp, self._state_file)
+                return result
+            finally:
+                try:
+                    fcntl.flock(lock_fh, fcntl.LOCK_UN)
+                except Exception:
+                    pass
+        except Exception:
+            return None
+        finally:
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
+
+    # -- local fallback (same constants, in-process only) ------------
+    def _local_acquire(self, bucket: str, priority: bool) -> bool:
+        now = time.time()
+        st = self._local.get(bucket)
+        if st is None:
+            st = dict(_pacer_default_bucket(now))
+            self._local[bucket] = st
+        st["tokens"] = min(_PACER_CAPACITY,
+                           st["tokens"] + (now - st["updated_ts"])
+                           / _PACER_REFILL_S)
+        st["updated_ts"] = now
+        if now < st["cooldown_until"]:
+            return False
+        if st["tokens"] >= 1.0 or (priority and
+                                   st["tokens"] - 1.0
+                                   >= -_PACER_MAX_DEBT):
+            st["tokens"] -= 1.0
+            return True
+        return False
+
+    def _local_report(self, bucket: str, ok: bool) -> None:
+        now = time.time()
+        st = self._local.get(bucket)
+        if st is None:
+            st = dict(_pacer_default_bucket(now))
+            self._local[bucket] = st
+        if ok:
+            st["cooldown_until"] = 0.0
+            st["backoff_s"] = _PACER_BACKOFF_BASE_S
+            st["probe_claimed_until"] = 0.0
+        else:
+            nb = _PACER_BACKOFF_BASE_S if st["cooldown_until"] <= 0 \
+                else min(st["backoff_s"] * 2.0, _PACER_BACKOFF_MAX_S)
+            st["cooldown_until"] = now + nb
+            st["backoff_s"] = nb
+            st["probe_claimed_until"] = 0.0
+
+    # -- public API ----------------------------------------------------
+    def acquire(self, bucket: str, priority: bool = False,
+                wait_s: Optional[float] = None) -> bool:
+        """Take one token for a Helius call. False = do not call.
+
+        Waits (with jitter, so processes do not wake in lockstep)
+        until `wait_s` for a token or for a probe claim after a
+        cooldown. A cooldown that is still active returns False
+        at once — there is nothing to wait for until it expires,
+        and the probe claim at expiry is granted to exactly one
+        caller. Never raises; never blocks past the wait budget."""
+        if not bucket:
+            return False
+        if wait_s is None:
+            wait_s = _PACER_PRIORITY_WAIT_S if priority \
+                else _PACER_WAIT_S
+        deadline = time.time() + max(0.0, wait_s)
+        while True:
+            now = time.time()
+            outcome = self._transact(bucket,
+                                     lambda st, t: self._try_take(
+                                         st, t, priority))
+            if outcome is None:
+                # Shared file unusable: local bucket, one shot.
+                return self._local_acquire(bucket, priority)
+            if outcome == "ok":
+                return True
+            if outcome == "cooldown":
+                return False
+            # outcome is seconds until a token refills (or a probe
+            # claim lapses): sleep that long (jittered), unless the
+            # wait budget is gone.
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return False
+            sleep_s = min(float(outcome), remaining)
+            time.sleep(sleep_s + random.random() * 0.25)
+
+    def _try_take(self, st: Dict[str, float], now: float,
+                  priority: bool):
+        """One atomic take attempt. Returns (outcome, new_state).
+
+        outcome: "ok" (token taken), "cooldown" (do not call),
+        or float seconds to sleep before retrying. The refill
+        keeps running during cooldowns, so a recovered key has a
+        token waiting; the probe claim after a cooldown is granted
+        to exactly one caller."""
+        st["tokens"] = min(
+            _PACER_CAPACITY,
+            st["tokens"] + (now - st["updated_ts"]) / _PACER_REFILL_S)
+        st["updated_ts"] = now
+        if now < st["cooldown_until"]:
+            return "cooldown", st
+        if st["cooldown_until"] > 0.0:
+            # Cooldown just expired: single-probe rule. The first
+            # caller claims the probe; everyone else waits for its
+            # verdict (or the claim lapsing).
+            if st["probe_claimed_until"] > now:
+                return (max(0.05, st["probe_claimed_until"] - now), st)
+            st["probe_claimed_until"] = now + _PACER_PROBE_DEADLINE_S
+            if st["tokens"] >= 1.0:
+                st["tokens"] -= 1.0
+            elif st["tokens"] - 1.0 >= -_PACER_MAX_DEBT:
+                st["tokens"] -= 1.0
+            return "ok", st
+        if st["tokens"] >= 1.0:
+            st["tokens"] -= 1.0
+            return "ok", st
+        if priority and st["tokens"] - 1.0 >= -_PACER_MAX_DEBT:
+            st["tokens"] -= 1.0
+            return "ok", st
+        # No token: sleep until the next refill lands.
+        deficit = 1.0 - st["tokens"]
+        return deficit * _PACER_REFILL_S, st
+
+    def report(self, bucket: str, ok: bool) -> None:
+        """Record a Helius outcome. A success clears the cooldown
+        fleet-wide (and resets the backoff ladder); a 429 engages
+        progressive backoff (30s, doubling to 300s) with the probe
+        claim as the only way back in. Mirrors the outcome into
+        the SharedGuard file so the WSS gate and the hot-bucket
+        skip keep working off the same cooldowns. Never raises."""
+        if not bucket:
+            return
+
+        def _apply(st: Dict[str, float], t: float):
+            st["tokens"] = min(
+                _PACER_CAPACITY,
+                st["tokens"] + (t - st["updated_ts"])
+                / _PACER_REFILL_S)
+            st["updated_ts"] = t
+            if ok:
+                st["cooldown_until"] = 0.0
+                st["backoff_s"] = _PACER_BACKOFF_BASE_S
+                st["probe_claimed_until"] = 0.0
+            else:
+                nb = _PACER_BACKOFF_BASE_S \
+                    if st["cooldown_until"] <= 0 \
+                    else min(st["backoff_s"] * 2.0,
+                             _PACER_BACKOFF_MAX_S)
+                st["cooldown_until"] = t + nb
+                st["backoff_s"] = nb
+                st["probe_claimed_until"] = 0.0
+            return (st["cooldown_until"], st["backoff_s"]), st
+
+        done = self._transact(bucket, _apply)
+        if done is None:
+            self._local_report(bucket, ok)
+            return
+        try:
+            guard = shared_guard()
+            if ok:
+                guard.report_success(bucket)
+            else:
+                guard.set_cooldown(bucket, done[0], done[1])
+        except Exception:
+            pass
+
+    def reset(self) -> None:
+        """Clear local + shared pacer state (tests only)."""
+        self._local = {}
+        try:
+            os.remove(self._state_file)
+        except Exception:
+            pass
+
+
+def _set_shared_cooldown(self, bucket: str, until: float,
+                         backoff: float) -> bool:
+    """Overwrite one bucket's cooldown with exact values (the
+    pacer's mirror). Unlike _write_shared's max-merge, this
+    REPLACES the entry, so a shorter pacer cooldown is never
+    stuck behind a stale 600s guard value. Returns False on
+    failure; never raises."""
+    if not bucket:
+        return False
+    return self._write_shared(
+        {bucket: {"until": float(until), "backoff": float(backoff)}},
+        clear=True)
+
+
+SharedGuard.set_cooldown = _set_shared_cooldown
+
+
+_PACER: Optional["SharedPacer"] = None
+
+
+def pacer() -> "SharedPacer":
+    """The fleet-wide pacer singleton (lazy; home from the env)."""
+    global _PACER
+    if _PACER is None:
+        _PACER = SharedPacer()
+    return _PACER
+
+
+def pacer_acquire(bucket: str, priority: bool = False,
+                  wait_s: Optional[float] = None) -> bool:
+    """Take one pacer token for a Helius call on `bucket`."""
+    return pacer().acquire(bucket, priority, wait_s)
+
+
+def pacer_report(bucket: str, ok: bool) -> None:
+    """Record a Helius outcome (True = success, False = 429)."""
+    pacer().report(bucket, ok)
+
+
+def reset_pacer_for_tests() -> None:
+    """Test hook: clear pacer state (local + shared file)."""
+    global _PACER
+    if _PACER is not None:
+        _PACER.reset()
+    _PACER = None

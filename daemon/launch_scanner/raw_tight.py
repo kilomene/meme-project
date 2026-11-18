@@ -64,6 +64,17 @@ import time
 import urllib.parse
 import urllib.request
 
+# Transaction-outcome guards (2026-11-17, Batch 3): meta.err
+# gating (tx_guards.py). REQUIRED: the migration tx price
+# refuses reverted txs through it.
+try:
+    import tx_guards as _txg
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import tx_guards as _txg
+    except Exception:
+        raise
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.raw_tight")
 
 try:
@@ -354,6 +365,13 @@ def _ff_parse_tx_price(res, mint, sol_usd=0.0):
     bounds, else the payload is garbage and the caller falls back.
     Never raises."""
     try:
+        # meta.err gate (2026-11-17, Batch 3): a reverted
+        # migration tx still carries token balances — pricing it
+        # would invent a phantom entry price. Refuse reverted
+        # AND unknown (missing meta) txs alike.
+        if not _txg.tx_succeeded(res):
+            return None, "migration tx %s" % (
+                _txg.tx_reverted_reason(res) or "tx_unknown")
         meta = (res or {}).get("meta") or {}
         bals = meta.get("postTokenBalances") or []
         by_owner = {}

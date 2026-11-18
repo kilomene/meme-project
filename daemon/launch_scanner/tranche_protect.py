@@ -102,6 +102,17 @@ except Exception:  # pragma: no cover
     except Exception:  # pragma: no cover
         _trials = None  # type: ignore
 
+# Decision memory (2026-11-17): fail-soft import — a missing
+# module leaves entry behaviour byte-identical. Lessons are
+# context only, never a filter.
+try:
+    import lessons as _lessons
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import lessons as _lessons
+    except Exception:
+        _lessons = None  # type: ignore
+
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "tranche_protect_ledger.json")
 GRAD_SELECT_LEDGER_PATH = os.path.join(HOME, "grad_select_ledger.json")
@@ -335,6 +346,19 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                     if ff.get("fallback"):
                         ef["ff_fallback"] = str(ff["fallback"])[:160]
                 engine._write(d)
+                # Decision memory (2026-11-17): merge the filter
+                # measurements into the pending decision logged at
+                # entry. Journal only; never gates.
+                try:
+                    if _lessons is not None:
+                        _lessons.log_decision(
+                            LANE, mint, pos["entry_ts"],
+                            _lessons.extract_features(ef, pos),
+                            symbol=pos.get("symbol"),
+                            home=os.path.dirname(os.path.abspath(
+                                engine.LEDGER_PATH)))
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -446,7 +470,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             continue
         if not isinstance(verdict, dict) or \
                 verdict.get("verdict") not in ("pass", "reject"):
-            verdict = _sel.evaluate_candidate(engine, cand, now)
+            verdict = _sel.evaluate_candidate(engine, cand, now, lane=LANE)
             with engine._ledger_lock():
                 d = engine._read()
                 row = d["watchlist"].get(mint)

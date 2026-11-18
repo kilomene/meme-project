@@ -32,6 +32,50 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+# Transaction-outcome guards (2026-11-17, Batch 3): meta.err
+# gating (tx_guards.py). The logs-notification envelope already
+# gates on value.err; the fetched tx is gated here too — the tx
+# itself is the authority, and a reverted create must never
+# yield a mint.
+try:
+    import tx_guards as _txg
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import tx_guards as _txg
+    except Exception:
+        raise
+
+# Helius pacer (2026-11-17 pacing fix): every Helius URL in the
+# failover pool takes a pacer token first. Public URLs are unpaced.
+try:
+    import helius_ratelimit as _helius_ratelimit
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import helius_ratelimit \
+            as _helius_ratelimit
+    except Exception:
+        _helius_ratelimit = None  # type: ignore
+
+
+def _helius_bucket(url: str) -> str:
+    """Shared-guard bucket id for a Helius URL's key, "" otherwise.
+
+    The key value is parsed in memory only and never logged or
+    returned. Public URLs (no api-key param) get ""."""
+    try:
+        if "helius-rpc.com" not in (url or ""):
+            return ""
+        qs = urlsplit(url).query
+        for part in qs.split("&"):
+            if part.startswith("api-key="):
+                key = part[len("api-key="):]
+                if _helius_ratelimit is not None and key:
+                    return _helius_ratelimit.bucket_id_for_key(key)
+                return ""
+        return ""
+    except Exception:
+        return ""
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.logstream")
 
 PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
@@ -447,6 +491,11 @@ class LogStream:
                                     "maxSupportedTransactionVersion": 0}])
         if not isinstance(tx, dict):
             return None
+        # meta.err gate (2026-11-17, Batch 3): the envelope
+        # already refused failed txs, but the fetched tx is the
+        # authority — a reverted create names no mint.
+        if not _txg.tx_succeeded(tx):
+            return None
         return extract_mint(tx)
 
     def _note_rpc_failure(self, method: str, exc: Any) -> None:
@@ -466,6 +515,13 @@ class LogStream:
         Tries endpoints healthiest-first, two attempts each. A dead
         endpoint is skipped next time; the first success re-arms it.
         Returns the result, or None when every endpoint failed.
+
+        Pacing (2026-11-17): a Helius URL is attempted only with a
+        pacer token for its key's bucket (one token per logical
+        call; both attempts share it). No token -> that URL is
+        skipped and the chain fails over to the next URL (usually
+        a public endpoint). A 429 reports to the pacer (progressive
+        backoff + single probe); a success clears the cooldown.
         """
         payload = json.dumps({"jsonrpc": "2.0", "id": 1,
                               "method": method, "params": params}).encode()
@@ -475,6 +531,10 @@ class LogStream:
                      urllib.error.URLError, ConnectionError)
         last_exc: Optional[BaseException] = None
         for url in self.rpc_urls:
+            bucket = _helius_bucket(url)
+            if bucket and _helius_ratelimit is not None:
+                if not _helius_ratelimit.pacer_acquire(bucket):
+                    continue  # pacer: no token — fail over, no HTTP
             req = urllib.request.Request(
                 url, data=payload,
                 headers={"Content-Type": "application/json",
@@ -486,6 +546,8 @@ class LogStream:
                         data = json.loads(
                             resp.read().decode("utf-8", "replace"))
                     self._bump_rpc_health(url, True)
+                    if bucket and _helius_ratelimit is not None:
+                        _helius_ratelimit.pacer_report(bucket, True)
                     return data.get("result")
                 except transient as exc:
                     last_exc = exc
@@ -495,6 +557,9 @@ class LogStream:
                     # key): mark this URL down and FAIL OVER to the next URL
                     # instead of abandoning the whole chain. Only when every
                     # URL is exhausted do we return None.
+                    if bucket and _helius_ratelimit is not None \
+                            and getattr(exc, "code", None) == 429:
+                        _helius_ratelimit.pacer_report(bucket, False)
                     self._note_rpc_failure(method, exc)
                     break
             self._bump_rpc_health(url, False)

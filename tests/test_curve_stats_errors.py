@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 import urllib.error
 from unittest.mock import patch
 
@@ -108,19 +109,44 @@ check("curve: None reply -> non_list_result",
 check("curve: None reply -> rpc_returned_none marker",
       out2.get("rpc_error") == "rpc_returned_none")
 
-# 5. Guarded transport (2026-11-16, RPC-burn fix, Lever 2).
-# rpc() now routes through rpc_url_pairs() + the shared guard:
-# at most ONE Helius attempt per logical call, fail fast while the
-# guard is hot, no retry/failover on a 429, exit pricing exempt.
+# 5. Guarded transport (2026-11-17, pacing fix).
+# rpc() now routes through rpc_url_pairs() + the cross-process
+# pacer (helius_ratelimit.SharedPacer): at most ONE Helius
+# attempt per logical call, one token per 20s per key, no token
+# -> no HTTP attempt. A 429 engages progressive pacer backoff
+# (30s, doubling to 300s) with a single probe at expiry, and is
+# mirrored into the shared guard file. Exit pricing (exempt)
+# takes a PRIORITY token but NEVER bypasses the pacer — during
+# an active cooldown it waits like everyone else (the old
+# exempt-bypasses-the-guard leak is closed by design).
 # These tests patch rpc_url_pairs (returning (url, bucket) tuples)
-# and _shared_guard (a real SharedGuard on a temp home — never the
-# live guard file). Each test uses its own bucket tag so cooldowns
-# from one test cannot leak into the next.
+# and _shared_guard (a real SharedGuard on a temp home — never
+# the live guard file). Guard + pacer share one temp home per
+# file so the mirror lands where the assertions read it. Each
+# test uses its own bucket tag so cooldowns from one test cannot
+# leak into the next.
 _TMP = tempfile.TemporaryDirectory()
+os.environ["FOREX_AGENT_HOME"] = _TMP.name
+rl._PACER = None
+rl._SHARED_GUARD = None
 
 
 def _guard():
     return rl.SharedGuard(home=_TMP.name)
+
+
+def _pacer_backoff(bucket):
+    st = rl.pacer()._read_state().get(bucket) or {}
+    return st.get("backoff_s")
+
+
+def _expire_pacer_cooldown(bucket):
+    path = os.path.join(_TMP.name, "helius_pacer.json")
+    with open(path) as fh:
+        data = json.load(fh)
+    data["buckets"][bucket]["cooldown_until"] = time.time() - 1.0
+    with open(path, "w") as fh:
+        json.dump(data, fh)
 
 
 def _pairs(tag):
@@ -134,8 +160,9 @@ def _http429(url):
 
 
 # Helius 429 on the first key -> stop at once: no same-URL retry,
-# no failover to the other key, no public endpoint. The guard for
-# that key engages; the other key stays clear.
+# no failover to the other key, no public endpoint. The pacer
+# backoff for that key engages (mirrored into the guard file);
+# the other key stays clear.
 _calls = []
 _g1 = _guard()
 with patch.object(R, "rpc_url_pairs", return_value=_pairs("t1")), \
@@ -148,9 +175,10 @@ with patch.object(R, "rpc_url_pairs", return_value=_pairs("t1")), \
 check("rpc: Helius 429 stops at once, no retry/failover/public",
       res429 is None and len(_calls) == 1
       and "api-key=K1" in _calls[0])
-check("rpc: 429 engages the guard for that key only",
-      _g1.cooldown_remaining("t1k1") > 50.0
-      and _g1.cooldown_remaining("t1k2") == 0.0)
+check("rpc: 429 engages the pacer for that key only",
+      _g1.cooldown_remaining("t1k1") > 20.0
+      and _g1.cooldown_remaining("t1k2") == 0.0
+      and _pacer_backoff("t1k1") == 30.0)
 
 class _Resp:
     def __init__(self, payload):
@@ -171,11 +199,11 @@ def _ok_resp(result):
                              "result": result}).encode())
 
 
-# Guard hot for every key at call time -> zero HTTP attempts.
+# Pacer hot for every key at call time -> zero HTTP attempts.
 _calls2 = []
 _g2 = _guard()
-_g2.report_ratelimited("t2k1")
-_g2.report_ratelimited("t2k2")
+rl.pacer_report("t2k1", False)
+rl.pacer_report("t2k2", False)
 with patch.object(R, "rpc_url_pairs", return_value=_pairs("t2")), \
         patch.object(R, "_shared_guard", return_value=_g2):
     def _never(req, timeout=None):
@@ -183,27 +211,37 @@ with patch.object(R, "rpc_url_pairs", return_value=_pairs("t2")), \
         return _ok_resp({"ok": 1})
     with patch("urllib.request.urlopen", side_effect=_never):
         res429b = R.rpc("getSignaturesForAddress", ["addr", {}])
-check("rpc: guard hot for all keys -> zero HTTP attempts",
+check("rpc: pacer hot for all keys -> zero HTTP attempts",
       res429b is None and len(_calls2) == 0)
 
-# Exempt (exit pricing) -> attempts even while the guard is hot,
-# and a success on the exempt call clears the fleet cooldown.
+# Exempt (exit pricing) respects the pacer too: during an active
+# cooldown it does NOT attempt (the old bypass leak is closed),
+# but once the cooldown lapses the priority probe lets it through
+# and a success clears that key's cooldown (the other key stays
+# hot).
 _calls3 = []
 _g3 = _guard()
-_g3.report_ratelimited("t3k1")
-_g3.report_ratelimited("t3k2")
+rl.pacer_report("t3k1", False)
+rl.pacer_report("t3k2", False)
 with patch.object(R, "rpc_url_pairs", return_value=_pairs("t3")), \
         patch.object(R, "_shared_guard", return_value=_g3):
     def _exempt_ok(req, timeout=None):
         _calls3.append(req.full_url)
         return _ok_resp({"price": 7})
     with patch("urllib.request.urlopen", side_effect=_exempt_ok):
+        res_hot = R.rpc("getAccountInfo", ["mint", {}], exempt=True)
+        n_hot = len(_calls3)  # calls made while the cooldown was active
+    _expire_pacer_cooldown("t3k1")
+    with patch("urllib.request.urlopen", side_effect=_exempt_ok):
         res429c = R.rpc("getAccountInfo", ["mint", {}], exempt=True)
-check("rpc: exempt call served while the guard is hot",
+check("rpc: exempt call waits out the active cooldown",
+      res_hot is None and n_hot == 0)
+check("rpc: exempt call served once the cooldown lapses",
       res429c == {"price": 7} and len(_calls3) == 1)
 check("rpc: exempt success clears that key's cooldown",
       _g3.cooldown_remaining("t3k1") == 0.0
-      and _g3.cooldown_remaining("t3k2") > 50.0)
+      and _g3.cooldown_remaining("t3k2") > 20.0
+      and _pacer_backoff("t3k1") == 30.0)
 
 # Non-429 failure -> fail over to the next key, then public (a real
 # outage, not a quota problem); the guard stays clear for both keys.

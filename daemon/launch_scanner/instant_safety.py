@@ -239,16 +239,28 @@ def _rpc(method: str, params: List[Any], timeout: float) -> Any:
     is cooling down fleet-wide are SKIPPED (the guard is hot — the
     keys are already dead, so attempting them only burns the quota
     further). The public mainnet-beta leg is still tried — it is not
-    Helius quota. Outcomes are reported to the shared guard: a 429
-    engages the fleet-wide cooldown for that key, a success clears
-    it. Screening outcomes when RPC is healthy are unchanged — only
-    which legs are attempted during exhaustion changes."""
+    Helius quota. Outcomes are reported to the pacer: a 429 engages
+    progressive backoff + the single probe for that key, a success
+    clears it (the pacer mirrors both into the shared guard, so the
+    hot-bucket skip above keeps working off pacer state).
+    Screening outcomes when RPC is healthy are unchanged — only
+    which legs are attempted during exhaustion changes.
+
+    2026-11-17 (pacing fix): a Helius leg is attempted only with a
+    pacer token for its key's bucket. No token -> that leg is
+    skipped (fail over to the next leg). Helius also spells rate
+    limits as a JSON-RPC error (code -32005) with HTTP 200 — those
+    report to the pacer as 429s too."""
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                           "params": params}).encode()
     guard = _shared_guard()
     for url, bucket in _rpc_endpoint_pairs():
         if bucket and guard.cooldown_remaining(bucket) > 0:
             logger.debug("instant_safety skipping hot Helius leg %s",
+                         method)
+            continue
+        if bucket and not _helius_ratelimit.pacer_acquire(bucket):
+            logger.debug("instant_safety skipping unpaced Helius leg %s",
                          method)
             continue
         req = urllib.request.Request(url, data=payload, headers=_UA)
@@ -263,15 +275,15 @@ def _rpc(method: str, params: List[Any], timeout: float) -> Any:
                 err = data.get("error") or {}
                 if isinstance(err, dict) and err.get("code") in (
                         -32005, -32029) and bucket:
-                    guard.report_ratelimited(bucket)
+                    _helius_ratelimit.pacer_report(bucket, False)
                 continue
             if bucket:
-                guard.report_success(bucket)
+                _helius_ratelimit.pacer_report(bucket, True)
             return data.get("result") if isinstance(data, dict) \
                 else None
         except urllib.error.HTTPError as exc:
             if exc.code == 429 and bucket:
-                guard.report_ratelimited(bucket)
+                _helius_ratelimit.pacer_report(bucket, False)
             continue
         except Exception:
             continue

@@ -141,8 +141,18 @@ _RETRY_FAST_S = 5.0
 
 
 def _shared_guard():
-    """Fleet-wide Helius guard (patchable in tests)."""
+    """Fleet-wide Helius guard (patchable in tests).
+
+    Still consulted by armed_watch (WSS gate) and instant_safety
+    (hot-bucket skip); the pacer mirrors every outcome into it,
+    so those readers see pacer cooldowns. reserves.rpc itself no
+    longer gates on it — the pacer is the admission path."""
     return _helius_ratelimit.shared_guard()
+
+
+def _pacer():
+    """Fleet-wide Helius pacer (patchable in tests)."""
+    return _helius_ratelimit.pacer()
 
 
 def rpc_url_pairs():
@@ -183,69 +193,92 @@ def rpc(method, params, timeout=12, exempt=False):
     hostname is ever logged, never the URL: the Helius URL carries
     an api-key query parameter.
 
-    2026-11-16 (RPC-burn fix, Lever 2) — the Helius legs are guarded
-    by the fleet-wide shared guard (helius_ratelimit) and make AT MOST
-    ONE attempt per logical call:
-    * guard hot for every Helius key -> return None immediately, zero
-      HTTP attempts (fail fast; the fleet is already rate-limited).
-    * otherwise attempt each cold key at most once, in rotation order.
-      On HTTP 429 the key's bucket engages the shared cooldown and the
-      call stops at once — no same-URL retry, no failover to the other
-      key (its turn comes on the next call via rotation). The retry
-      existed to convert transient per-second 429s; under a sustained
-      exhaustion it tripled the burn (key 1, retry, key 2), and the
-      guard now handles rate limiting fleet-wide instead.
-    * a non-429 failure still fails over to the next key / the public
-      endpoint (a real outage, not a quota problem).
-    When EVERY Helius key 429s, the public mainnet-beta endpoint is
-    NOT tried: measured 0/4 (IncompleteRead, 1.5-5.3s each) while
-    Helius 429s, so the leg costs seconds for ~zero successes. It
-    still runs when Helius fails with a non-429 error (a real outage).
-    Callers fail closed on None either way; the verdict is identical,
-    only faster.
+    2026-11-17 (pacing fix) — the Helius block is HTTP 429 rate
+    limiting that FLAPS, not a spent monthly cap (measured: even
+    1 req/5s/key succeeds only ~17%/8% under live load; 1 req/15s
+    ~1/8 in a forced-quiet window). The old SharedGuard's 600s
+    all-or-nothing lockout is REPLACED as the admission gate by
+    the cross-process pacer (helius_ratelimit.SharedPacer): one
+    token per 20s per key, capacity 2, so the fleet can never
+    burst. Every Helius attempt first takes a pacer token for its
+    key (rotation order); no token -> no HTTP attempt, and the
+    next key is tried. A 429 engages progressive backoff (30s,
+    doubling to 300s) with a SINGLE probe call at expiry to test
+    recovery — one 429 no longer silences the bot for 10 minutes
+    while Helius is actually answering. A success clears the
+    cooldown fleet-wide at once. Non-429 failures still fail over
+    to the next key / the public endpoint (a real outage, not a
+    quota problem). When EVERY Helius key 429s, the public
+    mainnet-beta endpoint is NOT tried: measured 0/4
+    (IncompleteRead, 1.5-5.3s each) while Helius 429s, so the leg
+    costs seconds for ~zero successes. It still runs when Helius
+    fails with a non-429 error (a real outage). Callers fail
+    closed on None either way; the verdict is identical, only
+    faster.
 
-    ``exempt`` (exit pricing only — see price_for_position): the call
-    skips the guard's fail-fast gate and attempts even while the
-    bucket is hot, because a delayed armed-position exit is the one
-    place throttling costs money. Exempt calls still REPORT their
-    outcome to the guard (a 429 engages it, a success clears it), and
-    still make at most one Helius attempt. Exit-pricing volume is
-    tiny (armed positions only, and only when the watcher push is
-    stale), so the exemption cannot reintroduce meaningful burn.
+    ``exempt`` (exit pricing only — see price_for_position): the
+    call takes a PRIORITY pacer token (longer wait, may borrow
+    one token of debt) — it never bypasses the pacer. A delayed
+    armed-position exit is the one place throttling costs money,
+    and exit-pricing volume is tiny (armed positions only, and
+    only when the watcher push is stale), so the priority lane
+    cannot reintroduce meaningful burn.
     """
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                        "params": params}).encode()
     pairs = rpc_url_pairs()
     helius_pairs = [(u, b) for (u, b) in pairs if "helius-rpc.com" in u]
     public_urls = [u for (u, _b) in pairs if "helius-rpc.com" not in u]
-    guard = _shared_guard()
-    if exempt:
-        candidates = list(helius_pairs)
-    else:
-        candidates = [(u, b) for (u, b) in helius_pairs
-                      if guard.cooldown_remaining(b) <= 0]
-        if helius_pairs and not candidates:
-            # Every Helius key is cooling down fleet-wide: fail fast
-            # with zero HTTP attempts.
-            return None
-    helius_all_429 = True
-    for url, bucket in candidates:
+    pacer = _pacer()
+    # Take ONE pacer token per logical call, first key (in rotation
+    # order) that has one. No token anywhere -> fail fast, zero
+    # HTTP attempts, and do NOT fall through to the public
+    # endpoint: public is unpaced, so routing there when Helius
+    # is rate-limited would bypass the pacing, and while Helius
+    # 429s the public leg costs seconds for ~zero successes
+    # (measured 0/4, 2026-11-16). (When no Helius keys are
+    # configured at all, helius_pairs is empty and public is
+    # still tried — the keyless fallback is unchanged.)
+    acquired = None
+    for url, bucket in helius_pairs:
+        if not bucket:
+            continue
+        if pacer.acquire(bucket, priority=exempt):
+            acquired = (url, bucket)
+            break
+    if acquired is None and helius_pairs:
+        return None
+    if acquired is not None:
+        url, bucket = acquired
         host = urllib.parse.urlparse(url).hostname or "unknown"
         result, kind, elapsed = _rpc_attempt(url, body, method,
                                              host, timeout)
         if kind == "ok":
-            if bucket:
-                guard.report_success(bucket)
+            pacer.report(bucket, True)
             return result
         if kind == "429":
-            if bucket:
-                guard.report_ratelimited(bucket)
-            if helius_all_429:
-                # Every Helius leg so far 429d: skip the public
-                # endpoint (see above) and fail fast.
+            pacer.report(bucket, False)
+            # A 429 means the fleet is hot: skip the public
+            # endpoint (see above) and fail fast.
+            return None
+        # Non-429 failure: fall through to the next key below.
+        # (The token for the failed key is spent; the next key
+        # needs its own token.)
+        for url2, bucket2 in helius_pairs:
+            if url2 == url or not bucket2:
+                continue
+            if not pacer.acquire(bucket2, priority=exempt):
+                continue
+            host2 = urllib.parse.urlparse(url2).hostname or "unknown"
+            result, kind, elapsed = _rpc_attempt(
+                url2, body, method, host2, timeout)
+            if kind == "ok":
+                pacer.report(bucket2, True)
+                return result
+            if kind == "429":
+                pacer.report(bucket2, False)
                 return None
             break
-        helius_all_429 = False
     for url in public_urls:
         host = urllib.parse.urlparse(url).hostname or "unknown"
         result, kind, elapsed = _rpc_attempt(url, body, method,
@@ -277,9 +310,17 @@ def _rpc_attempt(url, body, method, host, timeout):
         if isinstance(d, dict) and d.get("result") is not None:
             return d["result"], "ok", time.time() - t0
         if isinstance(d, dict) and d.get("error") is not None:
+            err = d["error"] or {}
+            code = err.get("code") if isinstance(err, dict) else None
             logger.warning("reserves rpc %s: %s returned JSON-RPC "
                            "error %s", method, host,
                            str(d["error"])[:160])
+            # Helius also spells rate limits as a JSON-RPC error
+            # (code -32005/-32029) with HTTP 200 — treat those as
+            # 429s so the pacer backs off instead of failing over
+            # and re-burning the next key (2026-11-17 pacing fix).
+            if code in (-32005, -32029):
+                return None, "429", time.time() - t0
         return None, "fail", time.time() - t0
     except Exception as e:
         code = getattr(e, "code", None)
@@ -293,8 +334,8 @@ def _rpc_attempt(url, body, method, host, timeout):
 def get_account(pubkey, exempt=False):
     """(owner, data_bytes) or (None, None). Never raises.
 
-    ``exempt`` bypasses the shared guard's fail-fast gate (exit
-    pricing only) — see rpc()."""
+    ``exempt`` takes a PRIORITY pacer token (exit pricing only)
+    — it never bypasses the pacer; see rpc()."""
     try:
         res = rpc("getAccountInfo", [pubkey, {"encoding": "base64"}],
                   exempt=exempt)
@@ -633,11 +674,15 @@ def price_for_position(pos):
     positions). (0.0, why) when neither reads — callers fall back
     to DexScreener/GT. Never raises.
 
-    Exit pricing is ALWAYS exempt from the shared guard's fail-fast
-    gate (exempt=True below): a delayed armed-position exit is the
-    one place throttling costs money, and exit-pricing volume is
-    tiny (armed positions only, only when the watcher push is stale).
-    Every other caller of the pricing chain stays guarded."""
+    Exit pricing takes a PRIORITY pacer token (exempt=True below):
+    it waits longer and may borrow one token of debt, but it never
+    bypasses the pacer — the old guard exemption that let exit
+    pricing fire while the fleet was rate-limited (and re-trip the
+    limit) is closed (2026-11-17 pacing fix). A delayed
+    armed-position exit is the one place throttling costs money,
+    and exit-pricing volume is tiny (armed positions only, only
+    when the watcher push is stale). Every other caller of the
+    pricing chain takes a normal token."""
     try:
         mint = str((pos or {}).get("mint") or "")
         if not mint:

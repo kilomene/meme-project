@@ -1,4 +1,13 @@
-"""Tests for the shared Helius rate-limit guard."""
+"""Tests for the shared Helius rate-limit guard.
+
+2026-11-17 (pacing fix): the legacy in-process guard below is
+unchanged, but smartmoney/deployers no longer gate on it — they
+take tokens from the fleet-wide pacer (helius_ratelimit.SharedPacer),
+which also mirrors outcomes into the shared guard file. The four
+RPC tests at the bottom drive the pacer (temp home per test, so no
+live state file is touched)."""
+import os
+import tempfile
 import time
 import urllib.error
 
@@ -7,6 +16,23 @@ from daemon.launch_scanner import helius_ratelimit as rl
 
 def setup_function(_):
     rl.reset_for_tests()
+    home = tempfile.mkdtemp(prefix="rl-test-")
+    os.environ["FOREX_AGENT_HOME"] = home
+    rl._PACER = None
+    rl._SHARED_GUARD = None
+
+
+def _expire_pacer_cooldown(bucket):
+    """Set one pacer bucket's cooldown into the past (simulates the
+    backoff lapsing without waiting 30s+ of wall time)."""
+    import json
+    home = os.environ["FOREX_AGENT_HOME"]
+    path = os.path.join(home, "helius_pacer.json")
+    with open(path) as fh:
+        data = json.load(fh)
+    data["buckets"][bucket]["cooldown_until"] = time.time() - 1.0
+    with open(path, "w") as fh:
+        json.dump(data, fh)
 
 
 def test_clear_by_default():
@@ -49,47 +75,56 @@ def _fake_ok(*a, **k):
     return R()
 
 
-def test_smartmoney_rpc_respects_cooldown(monkeypatch):
+def test_smartmoney_rpc_respects_pacer_cooldown(monkeypatch):
     import daemon.launch_scanner.smartmoney as sm
     monkeypatch.setattr(sm, "api_key", lambda: "k")
-    rl.report_ratelimited()  # engage cooldown
+    bucket = rl.bucket_id_for_key("k")
+    rl.pacer_report(bucket, False)  # engage pacer cooldown (~30s)
     calls = []
     monkeypatch.setattr(sm.urllib.request, "urlopen",
                         lambda *a, **k: calls.append(1) or _fake_ok())
     assert sm._rpc("getSignaturesForAddress", []) is None
-    assert calls == []  # no HTTP during cooldown
+    assert calls == []  # no HTTP during pacer cooldown
 
 
-def test_smartmoney_rpc_429_engages_shared_cooldown(monkeypatch):
+def test_smartmoney_rpc_429_engages_pacer_cooldown(monkeypatch):
     import daemon.launch_scanner.smartmoney as sm
     monkeypatch.setattr(sm, "api_key", lambda: "k")
     monkeypatch.setattr(sm.urllib.request, "urlopen", _fake_429)
     assert sm._rpc("getSignaturesForAddress", []) is None
-    assert rl.cooldown_remaining() > 50.0
+    bucket = rl.bucket_id_for_key("k")
+    st = rl.pacer()._read_state()[bucket]
+    assert st["cooldown_until"] > time.time()  # pacer backoff engaged
+    assert rl.cooldown_remaining_for(bucket) > 20.0  # mirrored to guard
 
 
-def test_smartmoney_rpc_success_clears_backoff(monkeypatch):
+def test_smartmoney_rpc_success_clears_pacer_backoff(monkeypatch):
     import daemon.launch_scanner.smartmoney as sm
     monkeypatch.setattr(sm, "api_key", lambda: "k")
-    rl.report_ratelimited()  # 60s ladder
-    rl.report_ratelimited()  # 120s ladder
-    rl._SHARED._cooldown_until = time.time() - 1  # let the cooldown lapse
+    bucket = rl.bucket_id_for_key("k")
+    rl.pacer_report(bucket, False)  # 30s ladder
+    _expire_pacer_cooldown(bucket)
+    rl.pacer_report(bucket, False)  # doubles to 60s (probe 429)
+    assert rl.pacer()._read_state()[bucket]["backoff_s"] == 60.0
+    _expire_pacer_cooldown(bucket)
     monkeypatch.setattr(sm.urllib.request, "urlopen",
                         lambda *a, **k: _fake_ok())
     assert sm._rpc("getSignaturesForAddress", []) == {"ok": True}
-    assert rl.report_ratelimited() == 60.0  # ladder was reset by success
+    # ladder was reset by success: the next 429 engages base 30s again
+    rl.pacer_report(bucket, False)
+    assert rl.pacer()._read_state()[bucket]["backoff_s"] == 30.0
 
 
-def test_deployer_rpc_shares_cooldown(monkeypatch):
+def test_deployer_rpc_shares_pacer_bucket(monkeypatch):
     import daemon.launch_scanner.deployers as dp
     import daemon.launch_scanner.smartmoney as sm
     monkeypatch.setattr(dp, "api_key", lambda: "k")
     monkeypatch.setattr(sm, "api_key", lambda: "k")
-    # 429 via smartmoney engages the cooldown deployers must respect
+    # 429 via smartmoney engages the pacer cooldown deployers must respect
     monkeypatch.setattr(sm.urllib.request, "urlopen", _fake_429)
     assert sm._rpc("getSignaturesForAddress", []) is None
     calls = []
     monkeypatch.setattr(dp.urllib.request, "urlopen",
                         lambda *a, **k: calls.append(1) or _fake_ok())
     assert dp._rpc("getSignaturesForAddress", []) is None
-    assert calls == []  # deployer skipped: shared cooldown
+    assert calls == []  # deployer skipped: pacer cooldown, shared bucket

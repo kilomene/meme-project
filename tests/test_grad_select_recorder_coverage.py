@@ -48,9 +48,21 @@ def check(name, cond):
 
 
 NOW = time.time()
-CANNED_TX = {"transaction": {"message": {"accountKeys": [
-    {"pubkey": "DEPLOYER1", "signer": True, "writable": True},
-    {"pubkey": "OTHER1", "signer": False, "writable": True}]}}}
+# Real getTransaction responses always carry meta; the Batch 3
+# meta.err gate fails closed without it, so the fixture carries
+# a success meta (err None).
+CANNED_TX = {"meta": {"err": None},
+             "transaction": {"message": {"accountKeys": [
+                 {"pubkey": "DEPLOYER1", "signer": True,
+                  "writable": True},
+                 {"pubkey": "OTHER1", "signer": False,
+                  "writable": True}]}}}
+REVERTED_TX = {"meta": {"err": {"InstructionError": [0, "Custom"]}},
+               "transaction": {"message": {"accountKeys": [
+                   {"pubkey": "DEPLOYER1", "signer": True,
+                    "writable": True},
+                   {"pubkey": "OTHER1", "signer": False,
+                    "writable": True}]}}}
 
 
 class FakeReserves:
@@ -110,6 +122,13 @@ try:
           sel._creator_from_oldest_tx("SIG1") is None)
 finally:
     sel._reserves, sel._deployers = saved_res, saved_dep
+fake_reverted = FakeReserves(tx=REVERTED_TX)
+sel._reserves, sel._deployers = fake_reverted, real_dep
+try:
+    check("fallback fail-closed: reverted tx -> None (Batch 3 gate)",
+          sel._creator_from_oldest_tx("SIG1") is None)
+finally:
+    sel._reserves, sel._deployers = saved_res, saved_dep
 sel._deployers = None
 try:
     check("fallback fail-closed: _deployers None -> None",
@@ -145,6 +164,20 @@ finally:
 #      reason must NOT be unknown_serial).
 tmp_home = tempfile.mkdtemp(prefix="gs-cov-test-")
 os.environ["FOREX_AGENT_HOME"] = tmp_home
+# The copycat check runs before the chain phase (Batch 2
+# free-first order), and the candidate's "TEST" ticker has 29
+# real launches in the recorder tally — so without a stub the
+# evaluation never reaches the serial fallback this section is
+# testing. Stub the copycat DATA source (saturation off, canned
+# DexScreener count), the way the price layer is stubbed
+# elsewhere: the fallback behavior under test is unchanged.
+_orig_sat5 = sel._saturation
+_orig_c24_5 = sel._ds_ticker.count_24h if sel._ds_ticker else None
+sel._saturation = None
+if sel._ds_ticker is not None:
+    sel._ds_ticker.count_24h = lambda symbol, now=None, self_mint=None: {
+        "tally": 1, "others": 0, "top_mint": None,
+        "self_seen": True, "pairs_seen": 1}
 try:
     sel._INDEX["available"] = True
     sel._INDEX["by_mint"] = {}
@@ -170,6 +203,9 @@ try:
     check("evaluate fallback resolves: creator is DEPLOYER1",
           (v.get("values") or {}).get("creator") == "DEPLOYER1")
 finally:
+    sel._saturation = _orig_sat5
+    if sel._ds_ticker is not None and _orig_c24_5 is not None:
+        sel._ds_ticker.count_24h = _orig_c24_5
     sel._reserves, sel._deployers = saved_res, saved_dep
     sel._INDEX.clear()
     sel._INDEX.update(saved_index)

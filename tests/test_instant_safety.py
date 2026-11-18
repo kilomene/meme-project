@@ -213,14 +213,19 @@ rep = run("t22 extensions not a list", make_rpc(
 check("non-list extensions ignored (score 95)",
       rep["passed"] and rep["score"] == 95)
 
-# --- Guard-aware _rpc (2026-11-16, RPC-burn fix, Lever 1) ---
+# --- Pacer-aware _rpc (2026-11-17, pacing fix) ---
 # _rpc skips Helius legs whose bucket is cooling down fleet-wide
-# (no dead-key attempts), still tries mainnet-beta, reports a 429
-# (HTTP or JSON-RPC -32005) to the shared guard, and clears the
-# cooldown on a success. The guard is a real SharedGuard on a temp
-# home — never the live guard file.
+# (no dead-key attempts), still tries mainnet-beta, takes a pacer
+# token per Helius leg, reports a 429 (HTTP or JSON-RPC -32005) to
+# the pacer (progressive backoff + single probe), and clears the
+# cooldown on a success. The pacer mirrors outcomes into the
+# shared guard file, so the hot-bucket skip keeps working off
+# pacer state. Guard + pacer both live on a temp home per test —
+# never the live state files (an earlier version of these tests
+# polluted the live pacer/guard files with fake buckets).
 import json as _json
 import tempfile as _tempfile
+import time as _time
 import urllib.error as _urlerr
 import urllib.request as _urlreq
 from unittest.mock import patch as _patch
@@ -257,20 +262,50 @@ _PAIRS = [("https://mainnet.helius-rpc.com/?api-key=K1", "gk1"),
           ("https://mainnet.helius-rpc.com/?api-key=K2", "gk2"),
           ("https://api.mainnet-beta.solana.com", None)]
 
-# One temp home per test: the guard state file is shared by design,
-# so tests must not share a home or one test's cooldown leaks into
-# the next.
+# One temp home per test: the guard + pacer state files are shared
+# by design, so tests must not share a home or one test's cooldown
+# leaks into the next (and must never touch the live files).
 _TMPS = []
 
 
-def _mk_guard():
+def _mk_home():
+    """Temp home for guard + pacer; singletons reset to it."""
     tmp = _tempfile.TemporaryDirectory()
     _TMPS.append(tmp)  # keep alive for the life of the test file
+    os.environ["FOREX_AGENT_HOME"] = tmp.name
+    _rl._PACER = None
+    _rl._SHARED_GUARD = None
     return _rl.SharedGuard(home=tmp.name)
 
 
+def _pacer_backoff(bucket):
+    st = _rl.pacer()._read_state().get(bucket) or {}
+    return st.get("backoff_s")
+
+
+def _guard_file_until(bucket):
+    """Shared-file cooldown for a bucket (the pacer mirror writes
+    here; a patched guard instance's in-memory ladder is its own)."""
+    path = os.path.join(os.environ["FOREX_AGENT_HOME"],
+                        "helius_guard.json")
+    with open(path) as fh:
+        data = _json.load(fh)
+    return (data.get("buckets") or {}).get(bucket, {}).get("until", 0.0)
+
+
+def _expire_pacer_cooldown(bucket):
+    """Set one pacer bucket's cooldown into the past."""
+    home = os.environ["FOREX_AGENT_HOME"]
+    path = os.path.join(home, "helius_pacer.json")
+    with open(path) as fh:
+        data = _json.load(fh)
+    data["buckets"][bucket]["cooldown_until"] = _time.time() - 1.0
+    with open(path, "w") as fh:
+        _json.dump(data, fh)
+
+
 # Guard hot for both keys: Helius legs skipped, public still tried.
-_g = _mk_guard()
+_g = _mk_home()
 _g.report_ratelimited("gk1")
 _g.report_ratelimited("gk2")
 _calls = []
@@ -285,9 +320,9 @@ check("rpc: hot guard skips Helius legs, public still tried",
       _r == {"value": "PUBLIC"} and len(_calls) == 1
       and "mainnet-beta" in _calls[0])
 
-# HTTP 429 on a Helius leg engages that key's guard; the public
-# leg still serves the call.
-_g = _mk_guard()
+# HTTP 429 on a Helius leg engages that key's pacer backoff (mirrored
+# into the shared guard); the public leg still serves the call.
+_g = _mk_home()
 _calls = []
 with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
         _patch.object(ins, "_shared_guard", return_value=_g):
@@ -302,16 +337,19 @@ with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
 check("rpc: 429 leg skipped to public, result still served",
       _r == {"value": "PUBLIC"} and len(_calls) == 2
       and "api-key=K1" in _calls[0])
-check("rpc: HTTP 429 engages that key's guard",
-      _g.cooldown_remaining("gk1") > 50.0
-      and _g.cooldown_remaining("gk2") == 0.0)
+check("rpc: HTTP 429 engages that key's pacer backoff",
+      _g.cooldown_remaining("gk1") > 20.0
+      and _g.cooldown_remaining("gk2") == 0.0
+      and _pacer_backoff("gk1") == 30.0)
 
 # Success on a Helius leg clears that key's fleet cooldown — once
 # the cooldown has expired (a hot leg is skipped, so the success can
-# only land after expiry) — and resets the backoff ladder.
-import time as _time
-_g = _mk_guard()
-_g.report_ratelimited("gk1")
+# only land after expiry) — and resets the pacer backoff ladder.
+_g = _mk_home()
+_rl.pacer_report("gk1", False)  # pacer backoff 30s
+_expire_pacer_cooldown("gk1")
+_rl.pacer_report("gk1", False)  # probe 429 doubles it to 60s
+_g.report_ratelimited("gk1")  # guard file hot too (60s ladder)
 _t0 = _time.time()
 with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
         _patch.object(ins, "_shared_guard", return_value=_g), \
@@ -323,12 +361,12 @@ with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
 check("rpc: Helius success returns the result",
       _r == {"value": "H1"})
 check("rpc: Helius success after expiry clears the cooldown",
-      _g.cooldown_remaining("gk1") == 0.0)
-check("rpc: Helius success resets the backoff ladder",
-      _g.report_ratelimited("gk1") == 60.0)
+      _guard_file_until("gk1") == 0.0)
+check("rpc: Helius success resets the pacer backoff ladder",
+      _pacer_backoff("gk1") == 30.0)
 
-# JSON-RPC rate-limit error (-32005, HTTP 200) engages the guard.
-_g = _mk_guard()
+# JSON-RPC rate-limit error (-32005, HTTP 200) engages the pacer.
+_g = _mk_home()
 _calls = []
 with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
         _patch.object(ins, "_shared_guard", return_value=_g):
@@ -341,8 +379,9 @@ with _patch.object(ins, "_rpc_endpoint_pairs", return_value=_PAIRS), \
         _r = ins._rpc("getAccountInfo", [MINT], 2)
 check("rpc: JSON-RPC -32005 still serves via public",
       _r == {"value": "PUBLIC"})
-check("rpc: JSON-RPC -32005 engages that key's guard",
-      _g.cooldown_remaining("gk1") > 50.0)
+check("rpc: JSON-RPC -32005 engages that key's pacer backoff",
+      _g.cooldown_remaining("gk1") > 20.0
+      and _pacer_backoff("gk1") == 30.0)
 
 print("\n%d failures" % len(FAILS))
 sys.exit(1 if FAILS else 0)
