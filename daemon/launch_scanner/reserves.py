@@ -32,11 +32,11 @@ public mainnet-beta). SOL/USD from DexScreener's SOL pairs (cached
 and the cache is older than the TTL). Never raises.
 """
 import base64
+import fcntl
 import hashlib
 import json
 import logging
 import os
-import random
 import struct
 import threading
 import time
@@ -126,18 +126,14 @@ def _helius_keys():
 _URL_LOCK = threading.Lock()
 _URL_SEQ = [0]
 
-# 429 retry policy (patchable in tests). 2026-11-16 (RPC-burn fix,
-# Lever 2): the Helius legs NO LONGER retry — a 429 now engages the
-# fleet-wide shared guard (helius_ratelimit) and the call fails fast,
-# so a retry would only re-burn an exhausted bucket. These constants
-# now serve the public mainnet-beta leg only, where a single retry
-# after a short jittered backoff still converts transient failures.
-# Only retry when the failed attempt returned fast: a 12s timeout
-# means the endpoint is wedged, not rate-limited, and retrying would
-# only add latency.
-_RETRY_BACKOFF_S = 0.75
-_RETRY_JITTER_S = 0.5
-_RETRY_FAST_S = 5.0
+# 429 retry policy. 2026-11-16 (RPC-burn fix, Lever 2): the Helius
+# legs NO LONGER retry — a 429 now engages the fleet-wide pacer
+# backoff and the call fails fast, so a retry would only re-burn an
+# exhausted bucket. 2026-11-18 (resilience build): the public leg
+# does not retry either — _try_public is a single budgeted attempt
+# with a hard stop on 429, never a retry into a 429. (The old
+# _RETRY_* constants and the public fast-429 retry were removed
+# with that change.)
 
 
 def _shared_guard():
@@ -181,6 +177,128 @@ def rpc_urls():
     return [url for url, _bucket in rpc_url_pairs()]
 
 
+# ---- public-RPC fallback budget (2026-11-18, resilience build) --------
+# When Helius fails closed (429, or no pacer token on any key), the
+# entry-critical reads fall through to the public mainnet-beta
+# endpoint ONCE — but only under this budget: 1 call per 2s
+# fleet-wide (cross-process, same flock + atomic-replace pattern as
+# the pacer/guard), hard stop on 429. The budget is what keeps the
+# fallback from becoming a second hammering path, and 2s is the
+# 2026-11-18 evening fix for burst-throttling: when a fresh
+# graduation arrives, 4 lanes evaluate it within seconds, but at
+# 7s only the first got the budget and the rest failed fast
+# ("budget spent") instead of trying — so a coin got one public
+# attempt instead of up to four. At our demand (~60-100 calls/hr)
+# the absolute load stays far below the public endpoint's
+# documented limit (40 req/10s), so 2s is safe. Live probe
+# 2026-11-18:
+# getSignaturesForAddress on the pump program, 3 calls 7s apart,
+# 3x HTTP 200 in ~0.7s — the leg is viable at low volume (it
+# supersedes the 2026-11-16 measurement of 0/4 IncompleteReads
+# while Helius 429d). Fail-soft: on any file/lock error the budget
+# degrades to an in-process throttle, never to unpaced calls.
+_PUBLIC_BUDGET_S = 2.0
+_PUBLIC_BUDGET_FILE = "public_rpc_budget.json"
+_PUBLIC_BUDGET_LOCK = "public_rpc_budget.lock"
+
+
+class PublicRpcBudget:
+    """Cross-process 1-call-per-2s budget for the public RPC leg."""
+
+    def __init__(self, home=None):
+        self._home = home or HOME
+        self._state_file = os.path.join(self._home, _PUBLIC_BUDGET_FILE)
+        self._lock_file = os.path.join(self._home, _PUBLIC_BUDGET_LOCK)
+        self._local_last = 0.0
+
+    def _read_last(self):
+        try:
+            with open(self._state_file, "r") as fh:
+                return float((json.load(fh) or {}).get(
+                    "last_call_ts", 0.0) or 0.0)
+        except Exception:
+            return 0.0
+
+    def acquire(self, now=None):
+        """True when a public-RPC call may proceed now (and record it).
+
+        Never raises; never allows an unpaced call."""
+        t = time.time() if now is None else now
+        try:
+            os.makedirs(self._home, exist_ok=True)
+            lock_fh = open(self._lock_file, "a+")
+        except Exception:
+            return self._local_acquire(t)
+        try:
+            locked = False
+            for _ in range(5):
+                try:
+                    fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except Exception:
+                    time.sleep(0.01)
+            if not locked:
+                return self._local_acquire(t)
+            try:
+                last = self._read_last()
+                if t - last < _PUBLIC_BUDGET_S:
+                    return False
+                tmp = "%s.tmp.%d" % (self._state_file, os.getpid())
+                with open(tmp, "w") as fh:
+                    json.dump({"last_call_ts": t}, fh)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, self._state_file)
+                self._local_last = t
+                return True
+            finally:
+                try:
+                    fcntl.flock(lock_fh, fcntl.LOCK_UN)
+                except Exception:
+                    pass
+        except Exception:
+            return self._local_acquire(t)
+        finally:
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
+
+    def _local_acquire(self, t):
+        if t - self._local_last < _PUBLIC_BUDGET_S:
+            return False
+        self._local_last = t
+        return True
+
+
+_PUBLIC_BUDGET = None
+
+
+def _public_budget():
+    """The fleet-wide public-RPC budget singleton (lazy)."""
+    global _PUBLIC_BUDGET
+    if _PUBLIC_BUDGET is None:
+        _PUBLIC_BUDGET = PublicRpcBudget()
+    return _PUBLIC_BUDGET
+
+
+# ---- per-call source tracking -------------------------------------------
+# rpc() stamps which provider answered the last call in THIS thread
+# (Phase 1 evaluates in a 4-worker pool, so thread-local is the
+# right scope). Grad-select's CurveStatsCheck reads it right after
+# _curve_stats and stamps ctx.values["curve_trades_source"], which
+# lands in the select journal — so the record shows whether Helius,
+# the public fallback, or the shared cache answered each curve read.
+_LAST_SOURCE = threading.local()
+
+
+def last_rpc_source():
+    """Source of the last rpc() call in this thread: "helius",
+    "public-rpc", or None when the call failed / none was made."""
+    return getattr(_LAST_SOURCE, "value", None)
+
+
 def rpc(method, params, timeout=12, exempt=False):
     """One JSON-RPC call with endpoint failover. None on failure.
 
@@ -216,6 +334,25 @@ def rpc(method, params, timeout=12, exempt=False):
     closed on None either way; the verdict is identical, only
     faster.
 
+    2026-11-18 (resilience build) — the public leg is now a REAL
+    fallback, not a dead one: when Helius fails closed (429, or no
+    pacer token on any key) the call tries api.mainnet-beta.solana.com
+    ONCE under its own cross-process budget (1 call / 2s fleet-wide,
+    hard stop on 429; one retry on a transport failure
+    (IncompleteRead/disconnect/timeout), never on a 429 — the
+    2026-11-18 evening probe measured first-try 6/8, with one
+    retry 7/8, and the fleet-wide first-try rate is ~60%). Live
+    probe 2026-11-18:
+    getSignaturesForAddress, 3 calls 7s apart, 3x HTTP 200 in
+    ~0.7s — viable at low volume; it supersedes the 2026-11-16
+    0/4 IncompleteRead measurement that kept public out of the
+    429 path. The vault-surrogate second-Helius-key leg is NOT
+    wired (2026-11-18 probe: HTTP 401, see helius_vault.py) — the
+    fallback order today is Helius disk keys -> public RPC.
+    Every fallback attempt is logged with its source, and
+    last_rpc_source() reports which provider answered, so the
+    select journal records helius / public-rpc per curve read.
+
     ``exempt`` (exit pricing only — see price_for_position): the
     call takes a PRIORITY pacer token (longer wait, may borrow
     one token of debt) — it never bypasses the pacer. A delayed
@@ -230,13 +367,11 @@ def rpc(method, params, timeout=12, exempt=False):
     helius_pairs = [(u, b) for (u, b) in pairs if "helius-rpc.com" in u]
     public_urls = [u for (u, _b) in pairs if "helius-rpc.com" not in u]
     pacer = _pacer()
+    _LAST_SOURCE.value = None
     # Take ONE pacer token per logical call, first key (in rotation
-    # order) that has one. No token anywhere -> fail fast, zero
-    # HTTP attempts, and do NOT fall through to the public
-    # endpoint: public is unpaced, so routing there when Helius
-    # is rate-limited would bypass the pacing, and while Helius
-    # 429s the public leg costs seconds for ~zero successes
-    # (measured 0/4, 2026-11-16). (When no Helius keys are
+    # order) that has one. No token anywhere -> Helius is throttled
+    # or down: fall through to the public leg once (own budget,
+    # _try_public) instead of giving up. (When no Helius keys are
     # configured at all, helius_pairs is empty and public is
     # still tried — the keyless fallback is unchanged.)
     acquired = None
@@ -247,7 +382,7 @@ def rpc(method, params, timeout=12, exempt=False):
             acquired = (url, bucket)
             break
     if acquired is None and helius_pairs:
-        return None
+        return _try_public(body, method, public_urls, timeout)
     if acquired is not None:
         url, bucket = acquired
         host = urllib.parse.urlparse(url).hostname or "unknown"
@@ -255,12 +390,12 @@ def rpc(method, params, timeout=12, exempt=False):
                                              host, timeout)
         if kind == "ok":
             pacer.report(bucket, True)
+            _LAST_SOURCE.value = "helius"
             return result
         if kind == "429":
             pacer.report(bucket, False)
-            # A 429 means the fleet is hot: skip the public
-            # endpoint (see above) and fail fast.
-            return None
+            # Helius failed closed: one budgeted public attempt.
+            return _try_public(body, method, public_urls, timeout)
         # Non-429 failure: fall through to the next key below.
         # (The token for the failed key is spent; the next key
         # needs its own token.)
@@ -274,26 +409,63 @@ def rpc(method, params, timeout=12, exempt=False):
                 url2, body, method, host2, timeout)
             if kind == "ok":
                 pacer.report(bucket2, True)
+                _LAST_SOURCE.value = "helius"
                 return result
             if kind == "429":
                 pacer.report(bucket2, False)
-                return None
+                return _try_public(body, method, public_urls, timeout)
             break
+    return _try_public(body, method, public_urls, timeout)
+
+
+def _try_public(body, method, public_urls, timeout):
+    """One budgeted attempt at the public mainnet-beta endpoint.
+
+    The last-resort leg when Helius fails closed: a single attempt
+    under the cross-process 1-call-per-2s budget, hard stop on 429.
+    A transport failure (IncompleteRead / disconnect / timeout) gets
+    ONE retry on the same URL in the same budget slot — a truncated
+    read is not a rate limit, and the 2026-11-18 probe measured
+    first-try 6/8, with one retry 7/8 (fleet-wide first-try ~60%,
+    so the retry lifts the fallback to ~85% per call). A 429 is
+    never retried. Returns the result or None. Every attempt is
+    logged with source=public-rpc, and a success stamps
+    last_rpc_source() so the journal records which provider
+    answered. Never raises."""
     for url in public_urls:
         host = urllib.parse.urlparse(url).hostname or "unknown"
-        result, kind, elapsed = _rpc_attempt(url, body, method,
-                                             host, timeout)
+        if not _public_budget().acquire():
+            logger.debug("reserves rpc %s: public-rpc budget spent, "
+                         "skipping fallback", method)
+            return None
+        logger.warning("reserves rpc %s: Helius failed closed, "
+                       "trying public-rpc (source=public-rpc)",
+                       method)
+        result, kind, _elapsed = _rpc_attempt(url, body, method,
+                                              host, timeout)
         if kind == "ok":
+            _LAST_SOURCE.value = "public-rpc"
+            logger.warning("reserves rpc %s: public-rpc answered "
+                           "(source=public-rpc)", method)
             return result
-        if kind == "429" and elapsed < _RETRY_FAST_S:
-            logger.warning("reserves rpc %s: %s 429, retrying after "
-                           "backoff", method, host)
-            time.sleep(_RETRY_BACKOFF_S +
-                       random.random() * _RETRY_JITTER_S)
-            result, kind, _elapsed = _rpc_attempt(
-                url, body, method, host, timeout)
-            if kind == "ok":
-                return result
+        if kind == "429":
+            # Rate limit: hard stop, never retry a 429.
+            logger.warning("reserves rpc %s: public-rpc failed (429), "
+                           "no retry", method)
+            return None
+        # Transport failure: one retry, same URL, same budget slot.
+        logger.warning("reserves rpc %s: public-rpc failed (%s), "
+                       "one retry", method, kind)
+        result, kind, _elapsed = _rpc_attempt(url, body, method,
+                                              host, timeout)
+        if kind == "ok":
+            _LAST_SOURCE.value = "public-rpc"
+            logger.warning("reserves rpc %s: public-rpc answered "
+                           "on retry (source=public-rpc)", method)
+            return result
+        logger.warning("reserves rpc %s: public-rpc failed on retry "
+                       "(%s), no further retry", method, kind)
+        return None
     return None
 
 

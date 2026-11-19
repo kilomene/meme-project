@@ -24,7 +24,13 @@ def setup_function(_):
 
 def _expire_pacer_cooldown(bucket):
     """Set one pacer bucket's cooldown into the past (simulates the
-    backoff lapsing without waiting 30s+ of wall time)."""
+    backoff lapsing without waiting 30s+ of wall time).
+
+    Also expires the guard mirror: in production the pacer mirrors
+    the same `until` into helius_guard.json (set_cooldown), so the
+    two lapse together — expiring only the pacer file would leave
+    a stale guard cooldown no real run can produce, and the
+    auto-shed (which reads the guard) would rightly block."""
     import json
     home = os.environ["FOREX_AGENT_HOME"]
     path = os.path.join(home, "helius_pacer.json")
@@ -33,6 +39,16 @@ def _expire_pacer_cooldown(bucket):
     data["buckets"][bucket]["cooldown_until"] = time.time() - 1.0
     with open(path, "w") as fh:
         json.dump(data, fh)
+    gpath = os.path.join(home, "helius_guard.json")
+    try:
+        with open(gpath) as fh:
+            gdata = json.load(fh)
+        if bucket in (gdata.get("buckets") or {}):
+            gdata["buckets"][bucket]["until"] = time.time() - 1.0
+            with open(gpath, "w") as fh:
+                json.dump(gdata, fh)
+    except Exception:
+        pass
 
 
 def test_clear_by_default():

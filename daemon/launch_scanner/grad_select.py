@@ -97,6 +97,14 @@ except Exception:  # pragma: no cover
     _reserves = None
 
 try:
+    import curve_cache as _curve_cache
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import curve_cache as _curve_cache
+    except Exception:  # pragma: no cover
+        _curve_cache = None
+
+try:
     import deployers as _deployers
 except Exception:
     # Flat import fails in the trader: deployers.py uses a relative
@@ -563,6 +571,46 @@ def _rpc_err_text(res):
         return "unprintable"
 
 
+def _curve_cache_store(curve_addr, count, oldest):
+    """Best-effort store of raw curve data in the shared cache.
+    Failures are silent and harmless (the next lane just calls
+    live). Never raises."""
+    if _curve_cache is None:
+        return
+    try:
+        _curve_cache.curve_cache().put(curve_addr, count, oldest)
+    except Exception:
+        pass
+
+
+def _curve_stats_from_cached(cached, out):
+    """Fill the _curve_stats result from cached raw curve data.
+
+    Applies the EXACT same derivation as the live path: a count
+    over CURVE_TRADES_MAX is capped (the oldest sig on a full page
+    is not the create tx — never reported as creation data); a
+    smaller count is exhausted, with creation data from the oldest
+    signature. Only raw data is cached, so the filters re-derive
+    pass/reject identically from a hit or a live read."""
+    count = cached["count"]
+    oldest = cached.get("oldest") or {}
+    out["rpc_source"] = "cache"
+    out["cache"] = "hit"
+    if count > CURVE_TRADES_MAX:
+        out.update({"trades": count, "capped": True,
+                    "created_ts": None, "oldest_sig": None,
+                    "creation_slot": None})
+        return out
+    out.update({"trades": count, "exhausted": True,
+                "created_ts": float(oldest["blockTime"])
+                if oldest.get("blockTime") else None,
+                "oldest_sig": str(oldest.get("signature") or "")
+                or None,
+                "creation_slot": int(oldest["slot"])
+                if isinstance(oldest.get("slot"), int) else None})
+    return out
+
+
 def _curve_stats(curve_addr):
     """One bounded getSignaturesForAddress call on the bonding
     curve (2026-11-17: CURVE_SIG_LIMIT = 251, the whole budget).
@@ -583,16 +631,33 @@ def _curve_stats(curve_addr):
     non_list_result, exception). Never raises."""
     out = {"trades": None, "created_ts": None, "oldest_sig": None,
            "creation_slot": None, "capped": False, "exhausted": False,
-           "reason": None, "rpc_error": None}
+           "reason": None, "rpc_error": None, "rpc_source": None,
+           "cache": "miss"}
     if not curve_addr:
         out["reason"] = "empty_curve_addr"
         return out
     if _reserves is None:
         out["reason"] = "no_reserves"
         return out
+    # Shared curve cache (2026-11-18): a hit reuses the raw curve
+    # data another lane fetched within the TTL instead of spending
+    # a Helius call. Cache errors fail open to a live call;
+    # failures are never cached. Never raises.
+    if _curve_cache is not None:
+        try:
+            cached = _curve_cache.curve_cache().get(curve_addr)
+        except Exception:
+            cached = None
+        if cached is not None:
+            return _curve_stats_from_cached(cached, out)
     try:
         res = _reserves.rpc("getSignaturesForAddress",
                             [curve_addr, {"limit": CURVE_SIG_LIMIT}])
+        # Which provider answered (helius / public-rpc / None):
+        # CurveStatsCheck stamps it into ctx.values so the select
+        # journal records the source of every curve read.
+        _src_fn = getattr(_reserves, "last_rpc_source", None)
+        out["rpc_source"] = _src_fn() if callable(_src_fn) else None
         if not isinstance(res, list):
             out["reason"] = "non_list_result"
             out["rpc_error"] = _rpc_err_text(res)
@@ -600,10 +665,14 @@ def _curve_stats(curve_addr):
         if not res:
             out["exhausted"] = True
             out["trades"] = 0
+            _curve_cache_store(curve_addr, 0, None)
             return out
         count = len(res)
         # Signatures arrive newest first: the LAST is the oldest.
         oldest = res[-1] or {}
+        # Store the raw data for the other lanes (best-effort; a
+        # failed put is harmless — the next lane calls live).
+        _curve_cache_store(curve_addr, count, oldest)
         oldest_ts = oldest.get("blockTime")
         oldest_sig = str(oldest.get("signature") or "")
         oldest_slot = oldest.get("slot")
@@ -628,7 +697,8 @@ def _curve_stats(curve_addr):
                 "oldest_sig": None, "creation_slot": None,
                 "capped": False, "exhausted": False,
                 "reason": "exception",
-                "rpc_error": type(e).__name__}
+                "rpc_error": type(e).__name__, "rpc_source": None,
+                "cache": "miss"}
 
 
 def _creator_from_oldest_tx(oldest_sig):
@@ -926,7 +996,11 @@ class CurveStatsCheck(_cp.PreBuyCheck):
             ctx.values["curve_trades"] = stats["trades"]
             ctx.values["curve_trades_capped"] = bool(
                 stats.get("capped"))
-            ctx.values["curve_trades_source"] = "helius"
+            # Source that answered: helius, public-rpc (fallback),
+            # or cache (shared curve cache) — journaled per read.
+            ctx.values["curve_trades_source"] = (
+                stats.get("rpc_source") or "helius")
+            ctx.values["curve_cache"] = stats.get("cache") or "miss"
         if stats.get("creation_slot") is not None:
             ctx.values["creation_slot"] = stats["creation_slot"]
         coin_created = float(
@@ -1327,6 +1401,87 @@ def recheck_entry_age(passed, engine, out, entry_now=None):
                            mint[:12],
                            ("%.1fs" % age_now) if age_now is not None
                            else "unknown", reason)
+        engine._write(d)
+    return [c for c in passed
+            if str(c.get("mint") or "") not in stale_mints]
+
+
+def recheck_chain_age(passed, engine, out, ff_ctxs, now=None,
+                      clock=None):
+    """Rule A chain-age gate (2026-11-17, SlotClock), shared helper.
+
+    Detection age already passed the filter stage + recheck, but a
+    stale delivery (backed-up queue, reconnect) can still present
+    an old migration as fresh: detection time says 0s, the chain
+    says minutes. The fire-first ctx already fetched the migration
+    tx for these fresh candidates, so its slot is free — no extra
+    RPC is spent here. Chain age > 30s rejects as slow_entry
+    (stage="entry_recheck_chain"); a stale clock or a missing
+    slot falls back to the detection-age verdict already earned
+    (never weaker, never a new failure mode). GT-backfill
+    candidates never reach this gate (they have no migration tx /
+    ctx). The 30s bar is unchanged. Pure gate on already-fetched
+    ctx slots: never raises, never blocks a fresh entry. `clock`
+    is injectable for tests; otherwise the shared SlotClock is
+    used. Same logic as grad_select._scan_once's inline gate —
+    the inline gate stays as-is; tranche/tranche_protect call
+    this helper so all four lanes share one gate."""
+    now = time.time() if now is None else now
+    if clock is None:
+        clock = _slot_clock()
+    if clock is None or not ff_ctxs:
+        return passed
+    chain_stale = []
+    for cand in passed:
+        mint = str(cand.get("mint") or "")
+        ctx = ff_ctxs.get(mint)
+        if not ctx:
+            continue
+        slot = ctx.get("migration_slot")
+        if not isinstance(slot, int) or slot <= 0:
+            continue
+        try:
+            cage = clock.age(slot)
+        except Exception:
+            cage = None
+        if cage is None:
+            continue
+        verdict = cand.get("select") or cand.get("tranche") or \
+            cand.get("tranche_protect") or {}
+        # setdefault (not `or {}`): an empty values dict is falsy,
+        # so `or {}` would stamp a throwaway dict and lose the
+        # chain-age basis. setdefault keeps the stamp on the
+        # candidate's own verdict.
+        vals = verdict.setdefault("values", {})
+        vals["grad_age_basis"] = "chain"
+        vals["grad_age_chain_s"] = round(cage, 1)
+        if cage > ENTRY_MAX_AGE_S:
+            chain_stale.append((cand, round(cage, 1)))
+    if not chain_stale:
+        return passed
+    stale_mints = {str(c.get("mint") or "") for c, _ in chain_stale}
+    with engine._ledger_lock():
+        d = engine._read()
+        for cand, cage in chain_stale:
+            mint = str(cand.get("mint") or "")
+            verdict = {"verdict": "reject",
+                       "reason": "slow_entry",
+                       "values": {"grad_age_s": cage,
+                                  "grad_age_basis": "chain",
+                                  "stage": "entry_recheck_chain"}}
+            _journal_rejection_in(d, cand, verdict, now)
+            d["watchlist"].pop(mint, None)
+            d["dead_mints"][mint] = {
+                "ts": now, "reason": "select: slow_entry"}
+            out["select_rejected"] = \
+                int(out.get("select_rejected") or 0) + 1
+            out["select_reasons"]["slow_entry"] = \
+                out["select_reasons"].get("slow_entry", 0) + 1
+            logger.warning(
+                "grad_select chain-age gate: %s %s "
+                "chain age %.1fs — rejected slow_entry",
+                (cand.get("symbol") or "?")[:16], mint[:12],
+                cage)
         engine._write(d)
     return [c for c in passed
             if str(c.get("mint") or "") not in stale_mints]

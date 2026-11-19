@@ -382,7 +382,8 @@ def scan_once(engine, feed=None, gt_rows=None, now=None,
     entries are made at all."""
     out = {"stream": 0, "pools": 0, "watching": 0, "opened": 0,
            "skipped": 0, "dead": 0, "tranche_rejected": 0,
-           "tranche_reasons": {}}
+           "tranche_reasons": {}, "select_rejected": 0,
+           "select_reasons": {}}
     try:
         return _scan_once(engine, feed, gt_rows, out, now, on_items,
                           fresh_only)
@@ -502,6 +503,15 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             continue
         passed.append(cand)
 
+    # ---- Rule A entry-age re-check (Item 6, shared grad_select
+    # helper): a cached "pass" was earned at evaluation time;
+    # re-check the age at entry time before any entry RPC is spent
+    # (fire-first contexts build next). Without this, tranche
+    # entered 50-115s-old graduations Nov 18 02:16-05:36 UTC that
+    # grad_select's recheck would have blocked. Mirrors grad_raw.
+    if _sel is not None:
+        passed = _sel.recheck_entry_age(passed, engine, out)
+
     # ---- entry stage (fire-first for fresh stream candidates) --
     ff_ready = _raw is not None and \
         getattr(engine, "_ff_installed", False)
@@ -523,6 +533,13 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                     ff_ctxs[str(c.get("mint") or "")] = ctx
             except Exception:
                 ff_ctxs = {}
+    # ---- Rule A chain-age gate (2026-11-17, SlotClock, shared
+    # grad_select helper): detection age can look fresh while the
+    # chain says minutes — the fire-first ctx already fetched the
+    # migration tx, so its slot is free. Mirrors grad_select.
+    if _sel is not None:
+        passed = _sel.recheck_chain_age(passed, engine, out,
+                                        ff_ctxs, now)
     for cand in passed:
         mint = str(cand.get("mint") or "")
         if fresh_only and mint not in fresh_mints:

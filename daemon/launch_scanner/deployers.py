@@ -113,7 +113,17 @@ def _rpc(method: str, params: List[Any]) -> Any:
     if not key:
         return None
     bucket = helius_ratelimit.bucket_id_for_key(key)
-    if not helius_ratelimit.pacer_acquire(bucket):
+    # Auto-shed (2026-11-18): deployer scans are background work —
+    # when the bucket is in backoff they stop attempting entirely
+    # (logged once per episode) instead of competing for the tokens
+    # entry-critical calls need. Never raises.
+    if not helius_ratelimit.background_call_allowed(bucket):
+        helius_ratelimit.log_backoff_episode_once(
+            bucket, "deployers", logger)
+        return None
+    # wait_s=0: take a token only if one is free right now — never
+    # queue for a refilling token an entry call needs.
+    if not helius_ratelimit.pacer_acquire(bucket, wait_s=0):
         return None  # pacer: no token — fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,

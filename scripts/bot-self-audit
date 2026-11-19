@@ -540,6 +540,47 @@ def _check_entry_drought(dead_daemons=None):
     return ok_notes, problems
 
 
+def _check_helius_429_alert():
+    """Helius 429-spike alert (2026-11-18, resilience build).
+
+    scripts/helius-429-watch writes ~/.forex-agent/helius_429_alert.json
+    on its cadence; an active spike is a problem (background callers
+    auto-shed, entries may stall). A missing file means the watch has
+    never run — ok_note, not a problem (the watch cron is deployed
+    separately). A stale file (>30 min) is a problem: the watch may
+    have died. Never raises."""
+    ok_notes, problems = [], []
+    path = os.path.join(HOME, "helius_429_alert.json")
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except Exception:
+        ok_notes.append("helius 429 alert: no alert file yet (watch "
+                        "has not run)")
+        return ok_notes, problems
+    if not isinstance(state, dict):
+        problems.append("helius 429 alert file corrupt: %s" % path)
+        return ok_notes, problems
+    age = time.time() - float(state.get("updated_ts") or 0)
+    if age > 30 * 60:
+        problems.append("helius 429 alert file stale: %.1f min old "
+                        "(watch may have died)" % (age / 60.0))
+        return ok_notes, problems
+    if state.get("active"):
+        problems.append(
+            "HELIUS 429 SPIKE: %d 429s in the last %.0f min "
+            "(threshold %d) — background callers auto-shed; entries "
+            "resume when the flag lifts"
+            % (state.get("count_10m", 0),
+               float(state.get("window_s") or 600.0) / 60.0,
+               state.get("threshold", 5)))
+    else:
+        ok_notes.append("helius 429s quiet (%d in the last %.0f min)"
+                        % (state.get("count_10m", 0),
+                           float(state.get("window_s") or 600.0) / 60.0))
+    return ok_notes, problems
+
+
 def _json_parses(path):
     try:
         with open(path) as f:
@@ -803,6 +844,16 @@ def collect_findings():
         f["problems"].extend(_d_problems)
     except Exception as e:
         f["problems"].append("entry drought check failed: %s" % e)
+
+    # (6d) Helius 429-spike alert (2026-11-18, resilience build):
+    # the watch writes helius_429_alert.json; an active spike is a
+    # problem even before entries stall.
+    try:
+        _a_ok, _a_problems = _check_helius_429_alert()
+        f["ok"].extend(_a_ok)
+        f["problems"].extend(_a_problems)
+    except Exception as e:
+        f["problems"].append("helius 429 alert check failed: %s" % e)
 
     # (3) backup freshness
     try:

@@ -161,6 +161,165 @@ check("wiring: grad_raw _scan_once calls _select.recheck_entry_age",
       "passed = _select.recheck_entry_age(passed, engine, out)"
       in raw_src)
 
+# ---- Chain-age gate (2026-11-18): tranche/tranche_protect port --
+# The same Nov 16 hole lived in the tranche lanes: they shared the
+# filter stage but never ran the entry-stage gates, so Nov 18
+# 02:16-05:36 UTC they entered 50-115s-old graduations. The fix
+# ports both gates (recheck_entry_age + the SlotClock chain-age
+# gate, shared helper recheck_chain_age) into tranche.py and
+# tranche_protect.py _scan_once, mirroring grad_raw, and adds the
+# select_* out keys their _scan_once was missing (the helpers
+# write out["select_reasons"] directly — without the keys the
+# first stale candidate would raise KeyError mid-scan).
+if not hasattr(gs, "recheck_chain_age"):
+    print("FAIL chain-age gate helper missing "
+          "(recheck_chain_age not defined)")
+    FAILURES.append("chain-age helper missing")
+else:
+    class FakeClock:
+        """age(slot) from a preset map; raises for listed slots."""
+
+        def __init__(self, ages, raise_slots=()):
+            self._ages = ages
+            self._raise = set(raise_slots)
+
+        def age(self, slot):
+            if slot in self._raise:
+                raise RuntimeError("clock down")
+            return self._ages.get(slot)
+
+    def _ccand(mint, verdict_key="select"):
+        return {"mint": mint, "symbol": "C" + mint[-2:],
+                "source": "pumpportal-migration",
+                verdict_key: {"verdict": "pass", "values": {}}}
+
+    NOW2 = 2_000_000.0
+    chain_passed = [
+        _ccand("chain10"),              # chain age 10s: keep
+        _ccand("chain30"),              # chain age 30s: keep (==30)
+        _ccand("chain31"),              # chain age 31s: reject
+        _ccand("chain300"),             # chain age 300s: reject
+        _ccand("noslot"),               # no slot in ctx: keep
+        _ccand("badslot"),              # non-int slot: keep
+        _ccand("clockdown"),            # clock raises: keep
+        _ccand("tranche10", "tranche"),  # tranche verdict: keep+stamp
+    ]
+    chain_ctxs = {
+        "chain10": {"migration_slot": 101},
+        "chain30": {"migration_slot": 102},
+        "chain31": {"migration_slot": 103},
+        "chain300": {"migration_slot": 104},
+        "noslot": {},
+        "badslot": {"migration_slot": "x"},
+        "clockdown": {"migration_slot": 105},
+        "tranche10": {"migration_slot": 106},
+    }
+    chain_ledger = {"watchlist": {c["mint"]: dict(c)
+                                  for c in chain_passed},
+                    "dead_mints": {}}
+    eng3 = FakeEngine(chain_ledger)
+    out3 = {"select_rejected": 0, "select_reasons": {}}
+    clock = FakeClock({101: 10.0, 102: 30.0, 103: 31.0,
+                       104: 300.0, 105: 999.0, 106: 10.0},
+                      raise_slots={105})
+    res3 = gs.recheck_chain_age(chain_passed, eng3, out3, chain_ctxs,
+                                now=NOW2, clock=clock)
+    kept3 = {c["mint"] for c in res3}
+    check("chain-age keeps fresh/boundary/no-slot/bad-slot/clock-down",
+          kept3 == {"chain10", "chain30", "noslot", "badslot",
+                    "clockdown", "tranche10"}, str(sorted(kept3)))
+    check("chain-age rejects exactly the two stale",
+          len(res3) == 6, str(len(res3)))
+    d3 = eng3._read()
+    j3 = d3.get("select_journal") or {}
+    counts3 = j3.get("counts") or {}
+    check("chain-age journal counts slow_entry=2",
+          counts3.get("slow_entry") == 2, str(counts3))
+    recent3 = {r["mint"]: r for r in (j3.get("recent") or [])}
+    check("chain-age journal marks stage=entry_recheck_chain",
+          set(recent3) == {"chain31", "chain300"}
+          and all((r.get("values") or {}).get("stage")
+                  == "entry_recheck_chain"
+                  for r in recent3.values()), str(recent3))
+    check("chain-age journal records chain grad_age_s",
+          recent3["chain300"].get("values", {}).get("grad_age_s")
+          == 300.0, str(recent3.get("chain300")))
+    check("chain-age watchlist popped the two stale",
+          set(d3["watchlist"]) == kept3, str(sorted(d3["watchlist"])))
+    check("chain-age dead_mints holds the two stale",
+          set(d3.get("dead_mints") or {}) == {"chain31", "chain300"},
+          str(sorted(d3.get("dead_mints") or {})))
+    check("chain-age out select_rejected == 2",
+          out3.get("select_rejected") == 2, str(out3))
+    check("chain-age out select_reasons match",
+          out3.get("select_reasons") == {"slow_entry": 2}, str(out3))
+    by_val = {c["mint"]: (c.get("select") or c.get("tranche")
+                          or {}).get("values") or {}
+              for c in res3}
+    check("chain-age stamps kept candidates with chain basis",
+          by_val["chain10"].get("grad_age_basis") == "chain"
+          and by_val["chain10"].get("grad_age_chain_s") == 10.0
+          and by_val["tranche10"].get("grad_age_basis") == "chain",
+          str(by_val))
+
+    # No-ctx path: empty ff_ctxs -> same list, no journal, no counts.
+    ledger4 = {"watchlist": {"b": _ccand("b")}, "dead_mints": {}}
+    eng4 = FakeEngine(ledger4)
+    out4 = {"select_rejected": 0, "select_reasons": {}}
+    res4 = gs.recheck_chain_age([ledger4["watchlist"]["b"]], eng4,
+                                out4, {}, now=NOW2, clock=clock)
+    check("chain-age no-ctx: list unchanged, no journal, no counts",
+          len(res4) == 1 and "select_journal" not in eng4._read()
+          and out4 == {"select_rejected": 0, "select_reasons": {}},
+          str(out4))
+
+    # No-clock path: _slot_clock() None -> same list, no counts.
+    _orig_clock_fn = gs._slot_clock
+    try:
+        gs._slot_clock = lambda: None
+        ledger5 = {"watchlist": {"c": _ccand("c")},
+                   "dead_mints": {}}
+        eng5 = FakeEngine(ledger5)
+        out5 = {"select_rejected": 0, "select_reasons": {}}
+        res5 = gs.recheck_chain_age(
+            [ledger5["watchlist"]["c"]], eng5, out5,
+            {"c": {"migration_slot": 101}}, now=NOW2)
+        check("chain-age no-clock: list unchanged, no journal",
+              len(res5) == 1
+              and "select_journal" not in eng5._read()
+              and out5 == {"select_rejected": 0, "select_reasons": {}},
+              str(out5))
+    finally:
+        gs._slot_clock = _orig_clock_fn
+
+# Wiring guard: all four lanes' _scan_once must call both gates.
+tr_src = open(os.path.join(root, "tranche.py")).read()
+tp_src = open(os.path.join(root, "tranche_protect.py")).read()
+check("wiring: tranche _scan_once calls _sel.recheck_entry_age",
+      "passed = _sel.recheck_entry_age(passed, engine, out)"
+      in tr_src)
+check("wiring: tranche_protect _scan_once calls _sel.recheck_entry_age",
+      "passed = _sel.recheck_entry_age(passed, engine, out)"
+      in tp_src)
+check("wiring: tranche _scan_once calls _sel.recheck_chain_age",
+      "passed = _sel.recheck_chain_age(passed, engine, out,"
+      in tr_src)
+check("wiring: tranche_protect _scan_once calls _sel.recheck_chain_age",
+      "passed = _sel.recheck_chain_age(passed, engine, out,"
+      in tp_src)
+check("wiring: tranche recheck runs before the entry stage",
+      tr_src.index("recheck_entry_age")
+      < tr_src.index("# ---- entry stage"))
+check("wiring: tranche_protect recheck runs before the entry stage",
+      tp_src.index("recheck_entry_age")
+      < tp_src.index("# ---- entry stage"))
+check("wiring: tranche out carries select_rejected/select_reasons",
+      '"select_rejected": 0' in tr_src
+      and '"select_reasons": {}' in tr_src)
+check("wiring: tranche_protect out carries select_rejected/select_reasons",
+      '"select_rejected": 0' in tp_src
+      and '"select_reasons": {}' in tp_src)
+
 print()
 if FAILURES:
     print("FAILED: %d check(s): %s" % (len(FAILURES), ", ".join(FAILURES)))

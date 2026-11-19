@@ -114,7 +114,15 @@ def _rpc(method: str, params: List[Any]) -> Any:
     if not key:
         return None
     bucket = helius_ratelimit.bucket_id_for_key(key)
-    if not helius_ratelimit.pacer_acquire(bucket):
+    # Auto-shed (2026-11-18): smart-money background checks stop
+    # attempting while the bucket is in backoff (logged once per
+    # episode) instead of competing for entry-critical tokens.
+    if not helius_ratelimit.background_call_allowed(bucket):
+        helius_ratelimit.log_backoff_episode_once(
+            bucket, "smartmoney", logger)
+        return None
+    # wait_s=0: take a token only if one is free right now.
+    if not helius_ratelimit.pacer_acquire(bucket, wait_s=0):
         return None  # pacer: no token — fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
@@ -158,7 +166,13 @@ def discovery_rpc(method: str, params: List[Any]) -> Any:
                        "falling back to the main key (contention risk)")
         return _rpc(method, params)
     bucket = helius_ratelimit.bucket_id_for_key(key)
-    if not helius_ratelimit.pacer_acquire(bucket):
+    # Auto-shed (2026-11-18): same as _rpc, research key.
+    if not helius_ratelimit.background_call_allowed(bucket):
+        helius_ratelimit.log_backoff_episode_once(
+            bucket, "smartmoney-discovery", logger)
+        return None
+    # wait_s=0: take a token only if one is free right now.
+    if not helius_ratelimit.pacer_acquire(bucket, wait_s=0):
         return None  # pacer: no token — fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,

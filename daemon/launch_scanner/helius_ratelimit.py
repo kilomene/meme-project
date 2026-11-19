@@ -384,10 +384,15 @@ _PACER_BACKOFF_MAX_S = 300.0
 _PACER_PROBE_DEADLINE_S = 15.0  # a claimed probe must report or lapse
 
 
-def _pacer_default_bucket(now: float) -> Dict[str, float]:
+def _pacer_default_bucket(now: float) -> Dict[str, Any]:
     return {"tokens": _PACER_CAPACITY, "updated_ts": now,
             "cooldown_until": 0.0, "backoff_s": _PACER_BACKOFF_BASE_S,
-            "probe_claimed_until": 0.0}
+            "probe_claimed_until": 0.0,
+            # Timestamped 429 events (2026-11-18, resilience build):
+            # the spike monitor counts these; a success does NOT
+            # clear them (a flap is 429-ok-429-ok) — the window
+            # query prunes by time instead.
+            "recent_429": []}
 
 
 class SharedPacer:
@@ -483,7 +488,15 @@ class SharedPacer:
                 state = dict(_pacer_default_bucket(now))
                 try:
                     for k, v in (raw or {}).items():
-                        state[k] = float(v)
+                        if k in ("tokens", "updated_ts",
+                                 "cooldown_until", "backoff_s",
+                                 "probe_claimed_until"):
+                            state[k] = float(v)
+                        elif k == "recent_429" \
+                                and isinstance(v, list):
+                            # Timestamped 429 events (floats only).
+                            state[k] = [float(ts) for ts in v
+                                        if isinstance(ts, (int, float))]
                 except Exception:
                     pass
                 result, new_state = fn(state, now)
@@ -545,6 +558,7 @@ class SharedPacer:
             st["cooldown_until"] = now + nb
             st["backoff_s"] = nb
             st["probe_claimed_until"] = 0.0
+            _record_429_event(st, now)
 
     # -- public API ----------------------------------------------------
     def acquire(self, bucket: str, priority: bool = False,
@@ -631,7 +645,7 @@ class SharedPacer:
         if not bucket:
             return
 
-        def _apply(st: Dict[str, float], t: float):
+        def _apply(st: Dict[str, Any], t: float):
             st["tokens"] = min(
                 _PACER_CAPACITY,
                 st["tokens"] + (t - st["updated_ts"])
@@ -649,6 +663,7 @@ class SharedPacer:
                 st["cooldown_until"] = t + nb
                 st["backoff_s"] = nb
                 st["probe_claimed_until"] = 0.0
+                _record_429_event(st, t)
             return (st["cooldown_until"], st["backoff_s"]), st
 
         done = self._transact(bucket, _apply)
@@ -671,6 +686,142 @@ class SharedPacer:
             os.remove(self._state_file)
         except Exception:
             pass
+
+    # -- 429-event history (2026-11-18, resilience build) ---------------
+    def recent_429_events(self, bucket: Optional[str] = None,
+                          window_s: float = 600.0,
+                          now: Optional[float] = None):
+        """Timestamps of 429s in the window (all buckets, or one).
+
+        Read from the shared file (the fleet truth — every process
+        records into it). Never raises; [] when unreadable."""
+        try:
+            t = time.time() if now is None else now
+            buckets = self._read_state()
+            names = [bucket] if bucket else list(buckets)
+            events = []
+            for name in names:
+                evs = (buckets.get(name) or {}).get("recent_429") or []
+                events.extend(float(ts) for ts in evs
+                              if isinstance(ts, (int, float))
+                              and t - float(ts) <= window_s)
+            return sorted(events)
+        except Exception:
+            return []
+
+    def recent_429_count(self, bucket: Optional[str] = None,
+                         window_s: float = 600.0,
+                         now: Optional[float] = None) -> int:
+        """Number of 429s in the window (all buckets, or one)."""
+        return len(self.recent_429_events(bucket, window_s, now))
+
+
+def _record_429_event(st: Dict[str, Any], t: float) -> None:
+    """Append one 429 timestamp to a bucket's state dict (in place).
+
+    Prunes events older than 24h and caps at the newest 100, so
+    the state file stays small. Never raises."""
+    try:
+        evs = [ts for ts in (st.get("recent_429") or [])
+               if isinstance(ts, (int, float))
+               and t - float(ts) <= 86400.0]
+        evs.append(float(t))
+        st["recent_429"] = evs[-100:]
+    except Exception:
+        pass
+
+
+# ---- 429-spike alert + background shed (2026-11-18) -------------------
+_ALERT_THRESHOLD = 5       # more than 5 429s ...
+_ALERT_WINDOW_S = 600.0    # ... in 10 minutes = a spike
+_SHED_LOGGED: Dict[str, float] = {}  # bucket -> cooldown `until` logged
+
+
+def recent_429_events(bucket: Optional[str] = None,
+                      window_s: float = _ALERT_WINDOW_S,
+                      now: Optional[float] = None):
+    """Timestamps of 429s in the window (all buckets, or one)."""
+    return pacer().recent_429_events(bucket, window_s, now)
+
+
+def recent_429_count(bucket: Optional[str] = None,
+                     window_s: float = _ALERT_WINDOW_S,
+                     now: Optional[float] = None) -> int:
+    """Number of 429s in the window (all buckets, or one)."""
+    return pacer().recent_429_count(bucket, window_s, now)
+
+
+def pacer_429_spike(threshold: int = _ALERT_THRESHOLD,
+                    window_s: float = _ALERT_WINDOW_S,
+                    now: Optional[float] = None) -> bool:
+    """True when more than `threshold` 429s landed in the window.
+
+    The monitor (scripts/helius-429-watch) and the self-audit read
+    this. Never raises; False when the state is unreadable."""
+    try:
+        return recent_429_count(None, window_s, now) > threshold
+    except Exception:
+        return False
+
+
+def background_call_allowed(bucket: str) -> bool:
+    """False when the bucket is in a fleet backoff — background
+    Helius consumers (deployer scans, smartmoney background
+    checks, the nightly grader) must not attempt. Entry-critical
+    callers do NOT use this; they take pacer tokens (priority
+    when exempt). Fail-open to True on any read error, so a
+    broken state file never silences the fleet. Never raises."""
+    if not bucket:
+        return True
+    try:
+        if shared_guard().cooldown_remaining(bucket) > 0:
+            return False
+    except Exception:
+        pass
+    try:
+        st = pacer()._read_state().get(bucket) or {}
+        if float(st.get("cooldown_until", 0.0) or 0.0) > time.time():
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def log_backoff_episode_once(bucket: str, caller: str, logger) -> None:
+    """Log a background shed once per backoff episode (not per call).
+
+    An episode is identified by the cooldown's `until` value: a
+    new (or extended) `until` means a new episode and logs again;
+    repeat calls inside the same episode stay silent. Callers
+    invoke this when background_call_allowed() is False. Never
+    raises."""
+    if not bucket:
+        return
+    try:
+        shared = shared_guard()._read_shared().get(bucket) or {}
+        until = float(shared.get("until", 0.0) or 0.0)
+    except Exception:
+        until = 0.0
+    if until <= time.time():
+        # No active backoff (cleared): forget the episode so the
+        # next one logs again, and stay silent now.
+        _SHED_LOGGED.pop(bucket, None)
+        return
+    if _SHED_LOGGED.get(bucket) == until:
+        return
+    _SHED_LOGGED[bucket] = until
+    try:
+        logger.warning(
+            "background shed: %s paused, Helius bucket %s in backoff "
+            "until %.0f (auto-shed; entry-critical calls keep "
+            "priority tokens)", caller, bucket[:8], until)
+    except Exception:
+        pass
+
+
+def reset_shed_log_for_tests() -> None:
+    """Test hook: clear the once-per-episode shed log."""
+    _SHED_LOGGED.clear()
 
 
 def _set_shared_cooldown(self, bucket: str, until: float,

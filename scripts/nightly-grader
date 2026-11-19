@@ -13,12 +13,28 @@ Logs to nightly-grader.log.
 
 Usage: scripts/nightly-grader [--wallets w1,w2] [--limit N]
 """
-import json, os, sys, time
+import json, logging, os, sys, time
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "..", "daemon", "launch_scanner"))
+
+# Pacing (2026-11-18): every Helius call goes through the fleet-wide
+# SharedPacer — the same 1 call / 20s / key budget the live daemons
+# share. No token -> fail fast (QuotaExhausted), zero HTTP attempts,
+# so a re-enabled grader can never burst the keys back into a
+# penalty box. Fail CLOSED: if the pacer cannot be imported, refuse
+# all Helius calls rather than calling unpaced.
+try:
+    from helius_ratelimit import (  # noqa: E402
+        pacer_acquire, pacer_report, bucket_id_for_key,
+        background_call_allowed, log_backoff_episode_once)
+    _PACER_OK = True
+except Exception:  # pragma: no cover - import failure path
+    pacer_acquire = pacer_report = bucket_id_for_key = None
+    background_call_allowed = log_backoff_episode_once = None
+    _PACER_OK = False
 
 HOME = Path(os.environ.get("FOREX_AGENT_HOME", str(Path.home() / ".forex-agent")))
 
@@ -53,7 +69,30 @@ def _is_quota_error(e):
 def rpc_call(key, method, params, tries=3):
     import urllib.request
     url = RPC + key
+    if not _PACER_OK:
+        raise QuotaExhausted(
+            "helius pacer unavailable — refusing unpaced call")
+    bucket = bucket_id_for_key(key)
+    # Auto-shed (2026-11-18): the grader is background work — when
+    # the bucket is in backoff it stops attempting entirely (the
+    # wallet loop treats QuotaExhausted as "skip this wallet") and
+    # logs once per episode instead of competing for the tokens
+    # entry-critical calls need.
+    if background_call_allowed is not None \
+            and not background_call_allowed(bucket):
+        log_backoff_episode_once(
+            bucket, "nightly-grader",
+            logging.getLogger("nightly-grader"))
+        raise QuotaExhausted("shed: bucket in backoff — try later")
     for i in range(tries):
+        # One pacer token per HTTP attempt, shared with the live
+        # fleet. No token -> fail fast, zero HTTP attempts (the
+        # wallet loop treats this as quota exhaustion and either
+        # tries the fallback key or skips the wallet). wait_s=0:
+        # take a token only if one is free right now — never queue
+        # for a refilling token an entry call needs.
+        if not pacer_acquire(bucket, wait_s=0):
+            raise QuotaExhausted("pacer: no token — try later")
         try:
             payload = json.dumps({
                 "jsonrpc": "2.0", "id": 1,
@@ -66,9 +105,11 @@ def rpc_call(key, method, params, tries=3):
                 d = json.load(r)
             if "error" in d:
                 raise Exception(d["error"])
+            pacer_report(bucket, True)
             return d["result"]
         except Exception as e:
             if _is_quota_error(e):
+                pacer_report(bucket, False)
                 raise QuotaExhausted(str(e))
             if i == tries - 1:
                 raise
