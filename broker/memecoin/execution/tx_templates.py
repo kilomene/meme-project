@@ -71,19 +71,28 @@ class SignedTxTemplate:
               slippage_bps: int = 100, slot: Optional[int] = None,
               ttl_seconds: float = DEFAULT_TEMPLATE_TTL_SECONDS,
               ttl_slots: int = DEFAULT_TEMPLATE_TTL_SLOTS,
-              created_at: Optional[float] = None):
+              created_at: Optional[float] = None,
+              lookup_table_resolver=None):
         """Build + sign a template from a Jupiter swap transaction.
 
         Deserializes, runs the same sanity check as the live path
         (fee payer is our wallet, allowlisted programs only, both
-        mints touched), signs ONCE with the transiently passed
-        keypair, and holds the signed bytes. The keypair reference
-        is local to this call and dropped on return — it is never
-        stored on the template.
+        mints touched — including mints loaded via address lookup
+        tables, resolved through `lookup_table_resolver`), signs
+        ONCE with the transiently passed keypair, and holds the
+        signed bytes. The keypair reference is local to this call
+        and dropped on return — it is never stored on the template.
+
+        `lookup_table_resolver` is a callable taking a table
+        address (base58) and returning its addresses (base58 list)
+        or None — see tx.rpc_lookup_table_resolver. A swap tx that
+        uses lookup tables and gets no resolver is refused
+        (fail-closed), never signed blind.
         """
         from broker.memecoin.execution import tx as tx_mod
         vtx = tx_mod.deserialize_versioned_tx(swap_b64)
-        tx_mod.check_swap_tx(vtx, wallet, input_mint, output_mint)
+        tx_mod.check_swap_tx(vtx, wallet, input_mint, output_mint,
+                             lookup_table_resolver=lookup_table_resolver)
         signed_vtx, _sig = tx_mod.sign_versioned_tx(vtx, keypair)
         try:
             blockhash = str(vtx.message.recent_blockhash)

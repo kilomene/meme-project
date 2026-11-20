@@ -113,8 +113,15 @@ _ASSOCIATED_TOKEN_PROGRAM_ID = \
 _SYSTEM_PROGRAM_ID = "11111111111111111111111111111111"
 _COMPUTE_BUDGET_PROGRAM_ID = \
     "ComputeBudget111111111111111111111111111111"
+# NOTE (2026-11-20): this was previously misspelled with six extra
+# "1"s (49 chars — impossible for a 32-byte pubkey). The wrong value
+# sat harmlessly in the program allowlist (swap txs never invoke
+# the ALT program) but broke the ALT owner check in
+# rpc_lookup_table_resolver, which refused every real table. The
+# correct value is pinned by a test against solders'
+# ADDRESS_LOOKUP_TABLE_ID and the live owner string.
 _ADDRESS_LOOKUP_TABLE_PROGRAM_ID = \
-    "AddressLookupTab1e1111111111111111111111111111111"
+    "AddressLookupTab1e1111111111111111111111111"
 
 _ALLOWED_SWAP_PROGRAM_IDS = frozenset([
     JUPITER_AGGREGATOR_PROGRAM_ID,
@@ -201,10 +208,137 @@ def versioned_tx_program_ids(vtx):
 
 
 def versioned_tx_account_keys(vtx):
-    """All account keys (base58) in a versioned transaction's
-    message, in order. The first is the fee payer."""
+    """All STATIC account keys (base58) in a versioned
+    transaction's message, in order. The first is the fee payer.
+
+    Static only: accounts a v0 tx loads via address lookup
+    tables are NOT in this list — see
+    versioned_tx_loaded_account_keys for the full set."""
     _require_solders()
     return [str(k) for k in vtx.message.account_keys]
+
+
+# Address lookup table (ALT) account data, on-chain format: a
+# 56-byte LookupTableMeta header, then the addresses, 32 bytes
+# each, with NO length prefix (solders exposes the header size
+# as LOOKUP_TABLE_META_SIZE). NOTE: solders'
+# AddressLookupTable.from_bytes expects a borsh encoding and
+# FAILS on real on-chain data ("unexpected end of file") —
+# AddressLookupTable.deserialize is the on-chain-format parser.
+# Verified against a live Jupiter swap tx (2026-11-20):
+# deserialize and the manual 56-byte parse agree exactly
+# (236 addresses, SOL mint present).
+_ALT_META_SIZE = 56
+
+
+def lookup_table_addresses_from_account_data(data: bytes):
+    """Addresses stored in an ALT account (base64-decoded bytes).
+
+    Returns a list of base58 addresses, or None when the data is
+    not a well-formed lookup-table account (short, misaligned, or
+    unparseable). Never raises — callers treat None as
+    "unresolvable" and refuse the tx."""
+    try:
+        if not isinstance(data, (bytes, bytearray)):
+            return None
+        raw = bytes(data)
+        if len(raw) < _ALT_META_SIZE + 32:
+            return None
+        if (len(raw) - _ALT_META_SIZE) % 32 != 0:
+            return None
+        from solders.address_lookup_table_account import \
+            AddressLookupTable
+        tbl = AddressLookupTable.deserialize(raw)
+        return [str(a) for a in tbl.addresses]
+    except Exception:
+        return None
+
+
+def rpc_lookup_table_resolver(rpc):
+    """Build a lookup-table resolver from an RPC client.
+
+    The resolver takes a table address (base58) and returns the
+    addresses stored in that table (base58 list), or None when the
+    table cannot be resolved (missing account, wrong owner, bad
+    data, RPC failure). It never raises — check_swap_tx treats
+    None as unresolvable and refuses the tx (fail-closed).
+
+    `rpc` is any object with a `.call(method, params)` JSON-RPC
+    method (MainnetRPC / DevnetRPC both qualify). One
+    getAccountInfo call per table, no caching: a swap check must
+    see the table as it is now."""
+    def resolve(table_pubkey: str):
+        try:
+            result = rpc.call(
+                "getAccountInfo",
+                [table_pubkey, {"encoding": "base64",
+                                "commitment": "confirmed"}])
+            value = (result or {}).get("value")
+            if not value:
+                return None
+            if value.get("owner") != _ADDRESS_LOOKUP_TABLE_PROGRAM_ID:
+                return None
+            data = value.get("data")
+            if (not isinstance(data, (list, tuple)) or len(data) < 2
+                    or data[1] != "base64"):
+                return None
+            raw = base64.b64decode(data[0], validate=True)
+            return lookup_table_addresses_from_account_data(raw)
+        except Exception:
+            return None
+    return resolve
+
+
+def versioned_tx_loaded_account_keys(vtx, lookup_table_resolver=None):
+    """Every account a versioned tx actually touches (base58).
+
+    Static message keys PLUS the ALT-loaded accounts the tx's
+    instructions reference (by writable/readonly index). Accounts
+    stored in a table but NOT referenced by this tx are NOT
+    included — the mint check must only pass for mints the tx
+    really touches.
+
+    Fail-closed: raises BROKER_UNAVAILABLE when the tx references
+    a lookup table and no resolver was given, when a table cannot
+    be resolved, or when a referenced index is out of range. Never
+    returns a partial set."""
+    _require_solders()
+    keys = list(versioned_tx_account_keys(vtx))
+    lookups = list(getattr(vtx.message, "address_table_lookups", None)
+                   or [])
+    if not lookups:
+        return keys
+    if lookup_table_resolver is None:
+        raise BrokerError(
+            BROKER_UNAVAILABLE,
+            "swap transaction loads accounts via address lookup "
+            "table(s) but no lookup-table resolver was provided — "
+            "refusing to sign")
+    for lk in lookups:
+        table = str(lk.account_key)
+        try:
+            addresses = lookup_table_resolver(table)
+        except Exception as exc:
+            raise BrokerError(
+                BROKER_UNAVAILABLE,
+                "lookup-table resolver failed for %s — refusing "
+                "to sign" % table[:16]) from exc
+        if addresses is None:
+            raise BrokerError(
+                BROKER_UNAVAILABLE,
+                "address lookup table %s cannot be resolved — "
+                "refusing to sign" % table[:16])
+        indexes = (list(lk.writable_indexes)
+                   + list(lk.readonly_indexes))
+        for idx in indexes:
+            if int(idx) < 0 or int(idx) >= len(addresses):
+                raise BrokerError(
+                    BROKER_UNAVAILABLE,
+                    "address lookup table %s index %d out of range "
+                    "(%d addresses) — refusing to sign"
+                    % (table[:16], int(idx), len(addresses)))
+            keys.append(str(addresses[int(idx)]))
+    return keys
 
 
 def tx_version_from_bytes(raw: bytes):
@@ -340,17 +474,27 @@ def compute_budget_summary(vtx):
 
 
 def check_swap_tx(vtx, payer: str, input_mint: str,
-                  output_mint: str) -> None:
+                  output_mint: str, lookup_table_resolver=None) -> None:
     """Sanity-check a Jupiter swap transaction BEFORE signing.
 
     Refuses (raises BROKER_UNAVAILABLE) when:
       * the fee payer is not our wallet,
       * any instruction uses a program outside the allowlist,
       * the expected input/output mints do not appear among the
-        transaction's accounts.
+        transaction's accounts — static keys OR accounts loaded
+        via its address lookup tables,
+      * the tx uses a lookup table that cannot be resolved
+        (no resolver given, table missing/unparseable, or a
+        referenced index out of range) — fail-closed, never sign
+        a tx whose mints cannot be verified.
     Multi-hop routes may touch intermediate mints — those are not
     rejected, only the program allowlist is strict. Never raises on
-    a clean tx."""
+    a clean tx.
+
+    `lookup_table_resolver` is a callable taking a table address
+    (base58) and returning its addresses (base58 list) or None —
+    see rpc_lookup_table_resolver. A tx with no lookup tables
+    never calls it."""
     _require_solders()
     keys = versioned_tx_account_keys(vtx)
     if not keys or keys[0] != payer:
@@ -364,8 +508,13 @@ def check_swap_tx(vtx, payer: str, input_mint: str,
                 BROKER_UNAVAILABLE,
                 "swap transaction uses unexpected program %s — "
                 "refusing to sign" % pid)
+    # Mint check over the FULL loaded account set (static keys +
+    # ALT-loaded accounts the tx references). Resolving the tables
+    # is fail-closed: any unresolvable table refuses the tx.
+    loaded = versioned_tx_loaded_account_keys(vtx,
+                                              lookup_table_resolver)
     for mint in (input_mint, output_mint):
-        if mint and mint not in keys:
+        if mint and mint not in loaded:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
                 "swap transaction does not touch expected mint %s — "

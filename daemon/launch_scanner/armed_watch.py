@@ -67,6 +67,19 @@ def _shared_guard():
         return None
 
 
+def _helius_quiet_active():
+    """True while the fleet Helius quiet period is in force.
+    Fail-open False when the guard module is unavailable (the
+    watcher then behaves as before — guard-gated handshakes).
+    Patchable in tests."""
+    if _guard_mod is None:
+        return False
+    try:
+        return bool(_guard_mod.quiet_active())
+    except Exception:
+        return False
+
+
 def _wss_bucket():
     """Shared-guard bucket for the key the WSS handshake uses, or ""
     when the watcher falls back to the public endpoint (no Helius
@@ -222,7 +235,27 @@ class ArmedWatcher:
     def _run(self):
         backoff = 2.0
         guard_hot_logged = False
+        quiet_logged = False
         while not self._stop.is_set():
+            # Helius quiet period (2026-11-20): pause WSS handshake
+            # attempts entirely — the handshake itself 429s while
+            # the flag is active, and quiet exists to give the flag
+            # a full window without a single Helius attempt of any
+            # kind. Exit pricing is unaffected: while STALE the
+            # lanes fall back to polled quotes
+            # (reserves.price_for_position, public fallback
+            # during quiet).
+            if _helius_quiet_active():
+                if not quiet_logged:
+                    logger.warning(
+                        "armed_watch: Helius quiet active — pausing "
+                        "WSS handshake, exit pricing on polled quotes")
+                    quiet_logged = True
+                self._set_state("STALE")
+                if self._stop.wait(5.0):
+                    break
+                continue
+            quiet_logged = False
             guard = _shared_guard()
             bucket = _wss_bucket() if guard is not None else ""
             if bucket:

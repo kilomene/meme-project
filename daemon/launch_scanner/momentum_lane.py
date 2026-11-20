@@ -111,6 +111,20 @@ except Exception:
         _f2 = None  # type: ignore
         _reserves = None  # type: ignore
 
+# Shadow tighter early stop (2026-11-20, faster-exits item 1c):
+# fail-soft import — a missing module leaves exit behaviour
+# byte-identical. Journal-only: note_quote records the first eval
+# at/below -30% within 15 min of entry into pos["shadow_stop"].
+# NOTHING here gates, rejects, or exits a position; the live stop
+# below is untouched.
+try:
+    from daemon.launch_scanner import shadow_stop as _shadow_stop
+except Exception:
+    try:
+        import shadow_stop as _shadow_stop  # type: ignore
+    except Exception:
+        _shadow_stop = None  # type: ignore
+
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 LEDGER_PATH = os.path.join(HOME, "momentum_ledger.json")
 MAX_CLOSES = 500
@@ -1086,6 +1100,12 @@ def _finalize(d, mint, pos, closed_reason):
     # has no verdict-ledger hook; the close record carries it.)
     if pos.get("_f2"):
         rec["f2"] = dict(pos["_f2"])
+    # SHADOW STOP (2026-11-20, faster-exits item 1c): the first
+    # -30%-within-15-min crossing journaled live by note_quote, if
+    # any. Journal-only — carried so scripts/shadow-stop-report can
+    # compare the shadow counterfactual against this live close.
+    if pos.get("shadow_stop"):
+        rec["shadow_stop"] = dict(pos["shadow_stop"])
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
@@ -1243,6 +1263,15 @@ def _poll_exits(price_fn):
                 jq = pos.setdefault("quote_journal", [])
                 jq.append({"ts": now, "px": px, "src": "poll"})
                 del jq[:-40]
+                # SHADOW STOP (2026-11-20, faster-exits item 1c):
+                # journal-only — records the first eval at/below
+                # -30% within 15 min of entry. Never gates an exit;
+                # the live stop below is untouched.
+                if _shadow_stop is not None:
+                    try:
+                        _shadow_stop.note_quote(pos, px, now)
+                    except Exception:
+                        pass
                 # Hard stop first: -50% closes everything immediately.
                 if mult <= HARD_STOP_MULT:
                     _close_remaining(pos, px, "hard_stop_-50pct")

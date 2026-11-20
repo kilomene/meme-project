@@ -326,6 +326,28 @@ def rejection_breakdown(engine):
 
 # ---- entry stamping -------------------------------------------------------
 
+def _deployer_band(n):
+    """24h launch-count band for the deployer forward test (2026-11-20).
+
+    "0" = brand-new deployer, "1-2" = 1-2 launches, "3+" = 3 or
+    more, "unknown" = the count could not be read (fail-closed:
+    never defaulted to "0", so an unknown never farms the 0 band).
+    Pure function; journal-only, never gates an entry. The count
+    comes from grad_select.evaluate_candidate's values, which the
+    tranche filter stage already computed — no recompute, no RPC."""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return "unknown"
+    if n < 0:
+        return "unknown"
+    if n == 0:
+        return "0"
+    if n <= 2:
+        return "1-2"
+    return "3+"
+
+
 def _stamp_detection(engine, mint, source, values, ff=None):
     """Stamp HOW this entry was detected and its full filter
     measurements onto the open position's entry_features.
@@ -340,6 +362,13 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                 ef["detection"] = source
                 ef["gate"] = "tranche"
                 ef["tranche"] = dict(values or {})
+                # Deployer forward test (2026-11-20): instrument
+                # ONLY. Band off the deployer count already in
+                # values (grad_select filter stage). Never gates
+                # an entry; the report reads
+                # entry_features.deployer_band off closes.
+                ef["deployer_band"] = _deployer_band(
+                    (values or {}).get("deployer_launches_24h"))
                 if ff:
                     ef["entry_price_source"] = \
                         str(ff.get("source") or "live_quote")

@@ -208,6 +208,101 @@ def _load_script(rel, name):
     return mod
 
 
+class _FakeResp:
+    """Minimal urlopen stand-in returning a canned JSON body."""
+
+    def __init__(self, body):
+        self._body = json.dumps(body).encode()
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_notify_telegram_daemon_token_fallback():
+    """notify_telegram: vault send.py first, daemon token fallback.
+
+    The vault send.py path 404s in production (stale token or an
+    unswapped path-segment surrogate); the fallback must deliver
+    through the daemon's own token file, and stay silent (False)
+    when both paths fail. No network: fake subprocess + urlopen.
+    """
+    with _Ctx() as ctx:
+        import subprocess as _sp
+        real_run = _sp.run
+        real_open = urllib.request.urlopen
+        try:
+            calls = {}
+
+            def fake_run_ok(*a, **k):
+                calls["run"] = True
+                return type("P", (), {"returncode": 0, "stdout": ""})()
+
+            def fake_run_fail(*a, **k):
+                calls["run"] = True
+                return type("P", (), {
+                    "returncode": 1,
+                    "stdout": '{"ok": false, "error": "HTTP Error 404"}',
+                })()
+
+            def fake_open_ok(req, *a, **k):
+                calls["url"] = req.full_url
+                calls["data"] = req.data
+                return _FakeResp({"ok": True, "result": {"message_id": 7}})
+
+            def fake_open_boom(req, *a, **k):
+                raise urllib.error.URLError("no route")
+
+            # 1. send.py succeeds: True, fallback never attempted.
+            _sp.run = fake_run_ok
+            urllib.request.urlopen = lambda *a, **k: calls.update(
+                url="SHOULD-NOT-BE-CALLED") or _FakeResp({"ok": True})
+            check("notify: send.py success returns True",
+                  alerts.notify_telegram("hi") is True)
+            check("notify: send.py success skips fallback",
+                  calls.get("url") != "SHOULD-NOT-BE-CALLED")
+
+            # 2. send.py 404s + token file present + urlopen ok:
+            #    True via fallback, token + chat_id in the request.
+            os.makedirs(os.path.join(ctx.home, "telegram"))
+            with open(os.path.join(ctx.home, "telegram",
+                                   "bot_token"), "w") as fh:
+                fh.write("FAKE-TOKEN-123\n")
+            _sp.run = fake_run_fail
+            urllib.request.urlopen = fake_open_ok
+            calls.clear()
+            check("notify: fallback delivers when send.py 404s",
+                  alerts.notify_telegram("spike test") is True)
+            check("notify: fallback posts to api.telegram.org",
+                  (calls.get("url") or "").startswith(
+                      "https://api.telegram.org/botFAKE-TOKEN-123/"))
+            check("notify: fallback carries the chat id",
+                  b"6883056760" in (calls.get("data") or b""))
+
+            # 3. send.py fails + no token file: False.
+            os.remove(os.path.join(ctx.home, "telegram", "bot_token"))
+            calls.clear()
+            check("notify: no token file returns False",
+                  alerts.notify_telegram("spike test") is False)
+
+            # 4. send.py fails + token file present + urlopen down:
+            #    False (never raises).
+            with open(os.path.join(ctx.home, "telegram",
+                                   "bot_token"), "w") as fh:
+                fh.write("FAKE-TOKEN-123\n")
+            urllib.request.urlopen = fake_open_boom
+            check("notify: fallback transport failure returns False",
+                  alerts.notify_telegram("spike test") is False)
+        finally:
+            _sp.run = real_run
+            urllib.request.urlopen = real_open
+
+
 def test_watch_script_transitions_and_audit_reads():
     with _Ctx() as ctx:
         os.environ["FOREX_AGENT_HOME"] = ctx.home
@@ -253,6 +348,7 @@ def main():
     test_deployers_shed_makes_zero_http_attempts()
     test_smartmoney_shed_makes_zero_http_attempts()
     test_alert_file_active_and_quiet()
+    test_notify_telegram_daemon_token_fallback()
     test_watch_script_transitions_and_audit_reads()
     print()
     if FAILS:

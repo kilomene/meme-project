@@ -34,6 +34,8 @@ from broker.memecoin.execution.fee_policy import (
     PriorityFeePolicy, jito_tip_verdict)
 from broker.memecoin.execution.jito import (
     DEFAULT_BLOCK_ENGINE_URL, JitoClient, TIP_ACCOUNTS)
+from broker.memecoin.execution.jupiter import (
+    DEFAULT_JUPITER_BASE, JupiterClient)
 from broker.memecoin.execution.mainnet_executor import (
     MainnetExecutor, SOL_MINT, associated_token_address)
 from broker.memecoin.execution.tx_templates import SignedTxTemplate
@@ -74,6 +76,72 @@ def _canned_swap_b64(kp, input_mint, output_mint):
     return base64.b64encode(bytes(vtx)).decode("ascii")
 
 
+# Address lookup table fixture: the table key every ALT test uses,
+# and the real on-chain ALT meta (56 bytes, captured from mainnet
+# table 6rqx7NGgRAtGiAsBE6RAxWMaNQfSgzRy1tMSNML4GzQm on
+# 2026-11-20). A hand-built zero meta does NOT parse (solders
+# raises UninitializedAccount / InvalidAccountData), so the blob
+# is the real meta + synthetic addresses.
+_ALT_TABLE_KEY = _b58encode(bytes(range(5, 37)))
+_ALT_META_HEX = (
+    "01000000ffffffffffffffffa3c4e11400000000"
+    "58017d0ea3424053053bbbd860f74c32f04bc3dc"
+    "872adf9a4f4ed170c24ee0f43ed30000")
+_ALT_PROGRAM_ID = \
+    "AddressLookupTab1e1111111111111111111111111"
+
+
+def _alt_account_blob(addrs):
+    """Base64 ALT account data: the real meta + synthetic
+    addresses (32 bytes each, no length prefix)."""
+    from solders.pubkey import Pubkey
+    raw = bytes.fromhex(_ALT_META_HEX) + b"".join(
+        bytes(Pubkey.from_string(a)) for a in addrs)
+    return base64.b64encode(raw).decode("ascii")
+
+
+def _canned_alt_swap_b64(kp, input_mint, output_mint):
+    """A v0 tx shaped like a real Jupiter swap: the mints live
+    ONLY in an address lookup table (static keys = payer +
+    program). The table also holds one extra address the tx never
+    references."""
+    from solders.address_lookup_table_account import \
+        AddressLookupTableAccount
+    from solders.hash import Hash
+    from solders.instruction import AccountMeta, Instruction
+    from solders.message import MessageV0
+    from solders.pubkey import Pubkey
+    from solders.transaction import VersionedTransaction
+    extra = _b58encode(bytes(range(9, 41)))
+    table = AddressLookupTableAccount(
+        key=Pubkey.from_string(_ALT_TABLE_KEY),
+        addresses=[Pubkey.from_string(a) for a in
+                   (input_mint, output_mint, extra)])
+    accounts = [AccountMeta(kp.pubkey(), True, True),
+                AccountMeta(Pubkey.from_string(input_mint), False, True),
+                AccountMeta(Pubkey.from_string(output_mint), False, True)]
+    ix = Instruction(
+        Pubkey.from_string(tx_mod.JUPITER_AGGREGATOR_PROGRAM_ID),
+        b"\x00\x01", accounts)
+    msg = MessageV0.try_compile(
+        kp.pubkey(), [ix], [table],
+        Hash.from_string(_fake_blockhash()))
+    vtx = VersionedTransaction(msg, [kp])
+    return base64.b64encode(bytes(vtx)).decode("ascii")
+
+
+def _alt_resolver(input_mint, output_mint):
+    """A resolver for _canned_alt_swap_b64's table: returns the
+    table's addresses, None for any other table."""
+    extra = _b58encode(bytes(range(9, 41)))
+
+    def resolve(table):
+        if table == _ALT_TABLE_KEY:
+            return [input_mint, output_mint, extra]
+        return None
+    return resolve
+
+
 class _StaticProvider:
     def __init__(self, secret):
         self._secret = secret
@@ -86,10 +154,12 @@ class _StaticProvider:
 
 
 class _FakeJupiter:
-    def __init__(self, kp, quote=None):
+    def __init__(self, kp, quote=None, swap_b64=None):
         self._kp = kp
         self._quote = quote or {
             "outAmount": "1000000", "priceImpactPct": "0.5"}
+        # swap_b64 overrides the canned tx (e.g. an ALT-loaded tx).
+        self._swap_b64 = swap_b64
         self.quotes = 0
         self.swaps = 0
         self.last_fee = None
@@ -107,6 +177,8 @@ class _FakeJupiter:
                              prioritization_fee_lamports=None):
         self.swaps += 1
         self.last_fee = prioritization_fee_lamports
+        if self._swap_b64 is not None:
+            return {"swapTransaction": self._swap_b64}
         return {"swapTransaction": _canned_swap_b64(
             self._kp, quote["inputMint"], quote["outputMint"])}
 
@@ -116,14 +188,29 @@ class _FakeRPC:
 
     def __init__(self, sol_before=10_000_000_000,
                  sol_after=None, token_before=0,
-                 token_after=1_000_000, token_ata=None):
+                 token_after=1_000_000, token_ata=None,
+                 alt_tables=None):
         self.sol_before = sol_before
         self.sol_after = sol_before if sol_after is None else sol_after
         self.token_before = token_before
         self.token_after = token_after
         self.token_ata = token_ata
+        # alt_tables: {table_key: base64 account blob} served by
+        # call("getAccountInfo", ...) for the ALT resolver.
+        self.alt_tables = alt_tables or {}
         self.sent = []
         self.landed = False
+
+    def call(self, method, params):
+        if method == "getAccountInfo":
+            blob = self.alt_tables.get(params[0])
+            if blob is None:
+                return {"context": {"slot": 1}, "value": None}
+            return {"context": {"slot": 1},
+                    "value": {"owner": _ALT_PROGRAM_ID,
+                              "data": [blob, "base64"]}}
+        raise BrokerError("rpc_error", "unsupported method",
+                          detail={"reason": "rpc_error"})
 
     def get_health(self):
         return "ok"
@@ -353,6 +440,25 @@ class TestTxTemplate(unittest.TestCase):
                                    SOL_MINT, self.tok, 1_000_000, 100)
         _ = bad  # (kept for clarity: build validates before signing)
 
+    def test_build_with_alt_loaded_mints(self):
+        # Bundle path: the template builder must accept a swap tx
+        # whose mints live only in an ALT, given a resolver.
+        alt_b64 = _canned_alt_swap_b64(self.kp, SOL_MINT, self.tok)
+        t = SignedTxTemplate.build(
+            alt_b64, self.kp, self.wallet, SOL_MINT, self.tok,
+            1_000_000, 100, slot=100,
+            lookup_table_resolver=_alt_resolver(SOL_MINT, self.tok))
+        self.assertTrue(t.signed_base64)
+        self.assertTrue(t.signature)
+
+    def test_build_with_alt_loaded_mints_refuses_without_resolver(self):
+        # Fail-closed: an ALT tx with no resolver is never signed.
+        alt_b64 = _canned_alt_swap_b64(self.kp, SOL_MINT, self.tok)
+        with self.assertRaises(BrokerError):
+            SignedTxTemplate.build(
+                alt_b64, self.kp, self.wallet, SOL_MINT, self.tok,
+                1_000_000, 100, slot=100)
+
 
 class TestJitoClient(unittest.TestCase):
     def setUp(self):
@@ -450,6 +556,52 @@ class TestJitoClient(unittest.TestCase):
         self.assertEqual(
             (ctx.exception.detail or {}).get("reason"),
             "jito_dry_run_no_poll")
+
+
+class TestJupiterClient(unittest.TestCase):
+    def setUp(self):
+        from solders.keypair import Keypair
+        self.kp = Keypair()
+        self.wallet = str(self.kp.pubkey())
+        self.tok = _b58encode(bytes(range(1, 33)))
+
+    def test_default_base_is_reachable_v1_host(self):
+        # The old v6 host (quote-api.jup.ag) is unreachable from
+        # this VM (HTTP 000) and /v6/ 404s on the new host;
+        # api.jup.ag/swap/v1 answered HTTP 200 live on 2026-11-20.
+        # The client must point at the host that was verified
+        # reachable.
+        c = JupiterClient()
+        self.assertEqual(c._base, "https://api.jup.ag")
+        self.assertEqual(DEFAULT_JUPITER_BASE, "https://api.jup.ag")
+
+    def test_quote_and_swap_hit_swap_v1_paths(self):
+        import broker.memecoin.execution.jupiter as jup_mod
+        seen = {}
+        orig_get = jup_mod._get_json
+        orig_post = jup_mod._post_json
+
+        def _fake_get(url, params, timeout):
+            seen["get"] = url
+            return {"outAmount": "1"}
+
+        def _fake_post(url, payload, timeout):
+            seen["post"] = url
+            return {"swapTransaction": "AAAA"}
+
+        try:
+            jup_mod._get_json = _fake_get
+            jup_mod._post_json = _fake_post
+            c = JupiterClient()
+            c.get_quote(SOL_MINT, self.tok, 1_000_000)
+            c.get_swap_transaction({"outAmount": "1"}, self.wallet)
+        finally:
+            jup_mod._get_json = orig_get
+            jup_mod._post_json = orig_post
+        self.assertEqual(seen["get"],
+                         "https://api.jup.ag/swap/v1/quote")
+        self.assertEqual(seen["post"],
+                         "https://api.jup.ag/swap/v1/swap")
 
 
 class TestExecutorBundle(unittest.TestCase):
@@ -563,6 +715,49 @@ class TestExecutorBundle(unittest.TestCase):
         self.assertEqual(res2["priority_fee_lamports"], 10_000)
         self.assertEqual(len(rpc.sent), 1)
         self.assertEqual(jup.last_fee, 10_000)
+
+    def test_dry_run_with_alt_loaded_mints(self):
+        # Non-bundle path: a swap tx whose mints live only in an
+        # ALT passes the check via the executor's RPC resolver.
+        alt_b64 = _canned_alt_swap_b64(self.kp, SOL_MINT, self.tok)
+        blob = _alt_account_blob(
+            [SOL_MINT, self.tok, _b58encode(bytes(range(9, 41)))])
+        rpc = _FakeRPC(token_ata=self.ata,
+                       alt_tables={_ALT_TABLE_KEY: blob})
+        jup = _FakeJupiter(self.kp, swap_b64=alt_b64)
+        ex = _executor(self.tmp.name, self.provider, rpc, jup)
+        res = ex.execute_swap(SOL_MINT, self.tok, self.stake_1sol)
+        self.assertTrue(res["simulated"])
+        self.assertIsNone(res["signature"])
+        self.assertEqual(jup.swaps, 1)
+
+    def test_dry_run_bundle_with_alt_loaded_mints(self):
+        # Bundle path: the template build inside execute_swap gets
+        # the same RPC resolver.
+        alt_b64 = _canned_alt_swap_b64(self.kp, SOL_MINT, self.tok)
+        blob = _alt_account_blob(
+            [SOL_MINT, self.tok, _b58encode(bytes(range(9, 41)))])
+        rpc = _FakeRPC(token_ata=self.ata,
+                       alt_tables={_ALT_TABLE_KEY: blob})
+        jup = _FakeJupiter(self.kp, swap_b64=alt_b64)
+        ex = _executor(self.tmp.name, self.provider, rpc, jup,
+                       fee_policy=self._policy(),
+                       jito=self._jito(dry_run=True))
+        res = ex.execute_swap(SOL_MINT, self.tok, self.stake_1sol,
+                              use_bundle=True)
+        self.assertTrue(res["simulated"])
+        self.assertIsNone(res["bundle_id"])
+        self.assertEqual(len(res["bundle"]["payload"]["params"][0]), 2)
+
+    def test_alt_tx_with_unresolvable_table_refuses(self):
+        # Fail-closed at the executor level: the ALT table is not
+        # served by the RPC, so the swap is refused before signing.
+        alt_b64 = _canned_alt_swap_b64(self.kp, SOL_MINT, self.tok)
+        rpc = _FakeRPC(token_ata=self.ata)
+        jup = _FakeJupiter(self.kp, swap_b64=alt_b64)
+        ex = _executor(self.tmp.name, self.provider, rpc, jup)
+        with self.assertRaises(BrokerError):
+            ex.execute_swap(SOL_MINT, self.tok, self.stake_1sol)
 
     def test_use_bundle_without_jito_refuses(self):
         ex = _executor(self.tmp.name, self.provider,

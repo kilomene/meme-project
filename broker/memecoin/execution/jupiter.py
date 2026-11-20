@@ -6,9 +6,12 @@ path only — it is deliberately not wired into DevnetExecutor and not
 reachable from adapter devnet mode.
 
 Kept thin and honest: quote -> swap-transaction, both against the
-public Jupiter v6 API. Any future live wiring must go through the
-same deliberate gates as everything else (paper soak, devnet
-validation, explicit per-chain arming, review).
+public Jupiter Swap API v1 (api.jup.ag/swap/v1). The old v6 host
+(quote-api.jup.ag) is unreachable from this VM and /v6/ 404s on
+the new host — verified live 2026-11-20. Any future live wiring
+must go through the same deliberate gates as everything else
+(paper soak, devnet validation, explicit per-chain arming,
+review).
 
 HTTP via stdlib urllib only (repo convention).
 """
@@ -24,7 +27,7 @@ from broker import BROKER_UNAVAILABLE, BrokerError
 
 logger = logging.getLogger("broker.memecoin.execution.jupiter")
 
-DEFAULT_JUPITER_BASE = "https://quote-api.jup.ag"
+DEFAULT_JUPITER_BASE = "https://api.jup.ag"
 
 
 def _get_json(url: str, params: Dict[str, str],
@@ -76,7 +79,8 @@ def _post_json(url: str, payload: Dict[str, Any],
 
 
 class JupiterClient:
-    """Thin client for Jupiter v6 quote + swap endpoints."""
+    """Thin client for Jupiter Swap API v1 quote + swap endpoints
+    (api.jup.ag/swap/v1)."""
 
     def __init__(self, base_url: str = DEFAULT_JUPITER_BASE,
                  timeout: float = 30.0):
@@ -91,7 +95,7 @@ class JupiterClient:
             raise BrokerError(BROKER_UNAVAILABLE,
                               "jupiter quote amount must be positive")
         return _get_json(
-            f"{self._base}/v6/quote",
+            f"{self._base}/swap/v1/quote",
             {"inputMint": input_mint, "outputMint": output_mint,
              "amount": str(amount_lamports),
              "slippageBps": str(slippage_bps)},
@@ -101,12 +105,12 @@ class JupiterClient:
                              user_pubkey: str,
                              prioritization_fee_lamports: int = None
                              ) -> Dict[str, Any]:
-        """Build the swap transaction for a quote. Returns the /v6/swap
-        response (contains base64 'swapTransaction')."""
+        """Build the swap transaction for a quote. Returns the
+        /swap/v1/swap response (contains base64 'swapTransaction')."""
         payload = {"quoteResponse": quote, "userPublicKey": user_pubkey,
                    "wrapAndUnwrapSol": True}
         if prioritization_fee_lamports is not None:
             payload["prioritizationFeeLamports"] = int(
                 prioritization_fee_lamports)
         return _post_json(
-            f"{self._base}/v6/swap", payload, self._timeout)
+            f"{self._base}/swap/v1/swap", payload, self._timeout)

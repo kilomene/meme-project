@@ -329,6 +329,283 @@ def report_success_for(bucket: str) -> None:
     shared_guard().report_success(bucket)
 
 
+# ------------------------------------------------- Helius quiet period
+# 2026-11-20: the Helius 429 penalty box is 2+ days old with both
+# keys at max backoff, despite pacing. The remaining lever is to
+# stop calling Helius entirely for a window and let the flag cool:
+# while quiet is active the pacer issues NO token anywhere in the
+# fleet, so every caller falls through to the public-RPC fallback
+# (reserves) or skips (background) — zero Helius attempts of any
+# kind, including the armed-watch WSS handshake. After `until`,
+# exactly one caller claims the single probe: a success clears
+# quiet, a 429 re-enters quiet for 12h. The probe is the caller's
+# normal Helius attempt (e.g. a curve read) — on failure it falls
+# back to public, so no entry is lost.
+#
+# State lives in helius_quiet.json (flock + atomic replace, same
+# pattern as the pacer/guard files). Fields: active (bool), until
+# (epoch), reason (str), set_ts (epoch), probe_result (null or
+# {ts, ok}), probe_claimed_until (epoch), probe_claimed_by (pid).
+# Fail-open: an unreadable state file means "not quiet" — a broken
+# file never silences the fleet. All helpers never raise.
+#
+# One documented edge: a probe attempt that fails WITHOUT a verdict
+# (transport failure — reserves does not report non-429 failures
+# to the pacer) leaves the claim unresolved; the claim lapses
+# after the deadline and the next caller claims a fresh probe.
+# That is bounded (one attempt per deadline window) and harmless —
+# a timeout does not trip the flag — and the success/429 paths,
+# which are the ones that matter, resolve exactly once.
+
+_QUIET_FILE = "helius_quiet.json"
+_QUIET_LOCK = "helius_quiet.lock"
+_QUIET_REENTRY_HOURS = 12.0
+_QUIET_PROBE_DEADLINE_S = 60.0
+
+
+def _quiet_default():
+    return {"active": False, "until": 0.0, "reason": "",
+            "set_ts": 0.0, "probe_result": None,
+            "probe_claimed_until": 0.0, "probe_claimed_by": 0}
+
+
+def _quiet_read(home=None):
+    """Quiet state dict (defaults when absent/unreadable). Never raises."""
+    try:
+        with open(os.path.join(_guard_home(home), _QUIET_FILE),
+                  "r") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            return _quiet_default()
+        st = _quiet_default()
+        try:
+            st["active"] = bool(data.get("active"))
+            st["until"] = float(data.get("until", 0.0) or 0.0)
+            st["reason"] = str(data.get("reason") or "")
+            st["set_ts"] = float(data.get("set_ts", 0.0) or 0.0)
+            pr = data.get("probe_result")
+            if isinstance(pr, dict) and "ok" in pr:
+                st["probe_result"] = {
+                    "ts": float(pr.get("ts", 0.0) or 0.0),
+                    "ok": bool(pr.get("ok"))}
+            st["probe_claimed_until"] = float(
+                data.get("probe_claimed_until", 0.0) or 0.0)
+            st["probe_claimed_by"] = int(
+                data.get("probe_claimed_by", 0) or 0)
+        except Exception:
+            pass
+        return st
+    except Exception:
+        return _quiet_default()
+
+
+def _quiet_transact(fn, home=None, now=None):
+    """Atomic read-modify-write of the quiet file under flock.
+    fn(state, now) -> (result, new_state_or_None). Returns fn's
+    result, or None when the file layer failed. Never raises."""
+    try:
+        h = _guard_home(home)
+        os.makedirs(h, exist_ok=True)
+        lock_fh = open(os.path.join(h, _QUIET_LOCK), "a+")
+    except Exception:
+        return None
+    try:
+        locked = False
+        for _ in range(5):
+            try:
+                fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+                break
+            except Exception:
+                time.sleep(0.01)
+        if not locked:
+            return None
+        try:
+            t = time.time() if now is None else now
+            state = _quiet_read(home)
+            result, new_state = fn(state, t)
+            if new_state is not None:
+                tmp = "%s.tmp.%d" % (
+                    os.path.join(h, _QUIET_FILE), os.getpid())
+                with open(tmp, "w") as fh:
+                    json.dump(new_state, fh)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, os.path.join(h, _QUIET_FILE))
+            return result
+        finally:
+            try:
+                fcntl.flock(lock_fh, fcntl.LOCK_UN)
+            except Exception:
+                pass
+    except Exception:
+        return None
+    finally:
+        try:
+            lock_fh.close()
+        except Exception:
+            pass
+
+
+def quiet_status(now=None, home=None):
+    """Full quiet state dict (defaults when absent). Never raises."""
+    try:
+        return _quiet_read(home)
+    except Exception:
+        return _quiet_default()
+
+
+def quiet_active(now=None, home=None):
+    """True while a quiet period is in force (active and now < until).
+    Fail-open False on any read error. Never raises."""
+    try:
+        t = time.time() if now is None else now
+        st = _quiet_read(home)
+        return bool(st.get("active")) \
+            and float(st.get("until", 0.0) or 0.0) > t
+    except Exception:
+        return False
+
+
+def quiet_probe_pending(now=None, home=None):
+    """True when a quiet period has expired and the single probe
+    has not been claimed yet. Never raises."""
+    try:
+        t = time.time() if now is None else now
+        st = _quiet_read(home)
+        if not st.get("active"):
+            return False
+        if float(st.get("until", 0.0) or 0.0) > t:
+            return False
+        return float(st.get("probe_claimed_until", 0.0) or 0.0) <= t
+    except Exception:
+        return False
+
+
+def quiet_set(hours, reason="", now=None, home=None):
+    """Start a quiet period of `hours`. Returns the state dict, or
+    None when the write failed. Clears any probe claim. Never raises."""
+    t = time.time() if now is None else now
+    try:
+        hours_f = float(hours)
+    except Exception:
+        return None
+    if hours_f <= 0:
+        return None
+
+    def _set(st, tt):
+        new = _quiet_default()
+        new.update({"active": True,
+                    "until": tt + hours_f * 3600.0,
+                    "reason": str(reason or ""),
+                    "set_ts": tt,
+                    "probe_result": None,
+                    "probe_claimed_until": 0.0,
+                    "probe_claimed_by": 0})
+        return dict(new), new
+
+    try:
+        return _quiet_transact(_set, home=home, now=t)
+    except Exception:
+        return None
+
+
+def quiet_clear(reason="", now=None, home=None):
+    """End quiet (operator clear). Returns the state dict, or None
+    when the write failed. Never raises."""
+    t = time.time() if now is None else now
+
+    def _clear(st, tt):
+        st["active"] = False
+        st["reason"] = str(reason or "cleared")
+        st["probe_claimed_until"] = 0.0
+        st["probe_claimed_by"] = 0
+        return dict(st), st
+
+    try:
+        return _quiet_transact(_clear, home=home, now=t)
+    except Exception:
+        return None
+
+
+def quiet_admit(now=None, deadline_s=_QUIET_PROBE_DEADLINE_S,
+                home=None):
+    """One atomic Helius admission decision. Returns "open" (no
+    quiet), "refuse" (quiet active, or the single probe is already
+    claimed by another caller), or "probe" (this caller claimed the
+    single post-quiet probe — the attempt it makes is the probe, and
+    quiet_report_probe() resolves it with the outcome). Fail-open
+    "open" on any file error. Never raises."""
+    t = time.time() if now is None else now
+    # Fast path (unlocked read): no quiet at all is the common case.
+    try:
+        st = _quiet_read(home)
+        if not st.get("active"):
+            return "open"
+        if float(st.get("until", 0.0) or 0.0) > t:
+            return "refuse"
+    except Exception:
+        return "open"
+
+    def _claim(s, tt):
+        if not s.get("active"):
+            return "open", None
+        if float(s.get("until", 0.0) or 0.0) > tt:
+            return "refuse", None
+        if float(s.get("probe_claimed_until", 0.0) or 0.0) > tt:
+            return "refuse", None
+        s["probe_claimed_until"] = tt + float(deadline_s)
+        s["probe_claimed_by"] = os.getpid()
+        return "probe", s
+
+    try:
+        res = _quiet_transact(_claim, home=home, now=t)
+    except Exception:
+        return "open"
+    return res if res is not None else "open"
+
+
+def quiet_report_probe(ok, now=None,
+                       reentry_hours=_QUIET_REENTRY_HOURS, home=None):
+    """Resolve a probe claim held by THIS process (pid match).
+    ok=True: clear quiet. ok=False: re-enter quiet for
+    `reentry_hours`. Returns the new state, or None when this
+    process holds no live claim (or the write failed). Never raises."""
+    t = time.time() if now is None else now
+    pid = os.getpid()
+    try:
+        hours_f = float(reentry_hours)
+    except Exception:
+        hours_f = _QUIET_REENTRY_HOURS
+
+    def _resolve(st, tt):
+        if not st.get("active"):
+            return None, None
+        if int(st.get("probe_claimed_by", 0) or 0) != pid:
+            return None, None
+        if float(st.get("probe_claimed_until", 0.0) or 0.0) <= tt:
+            return None, None
+        if ok:
+            st["active"] = False
+            st["reason"] = "probe ok - Helius answered, quiet cleared"
+            st["probe_result"] = {"ts": tt, "ok": True}
+        else:
+            st["active"] = True
+            st["until"] = tt + hours_f * 3600.0
+            st["set_ts"] = tt
+            st["reason"] = ("probe 429 - quiet re-entered for %.0fh"
+                            % hours_f)
+            st["probe_result"] = {"ts": tt, "ok": False}
+        st["probe_claimed_until"] = 0.0
+        st["probe_claimed_by"] = 0
+        return dict(st), st
+
+    try:
+        return _quiet_transact(_resolve, home=home, now=t)
+    except Exception:
+        return None
+
+
 # ------------------------------------------------- cross-process pacer
 # 2026-11-17 (pacing fix): the Helius block is HTTP 429 rate limiting
 # that FLAPS, not a spent monthly cap. Measured 2026-11-17 ~17:17-17:23
@@ -573,6 +850,18 @@ class SharedPacer:
         caller. Never raises; never blocks past the wait budget."""
         if not bucket:
             return False
+        # Helius quiet period (2026-11-20): while quiet is active,
+        # no token is issued anywhere in the fleet — callers fall
+        # through to the public-RPC fallback (reserves) or skip
+        # (background). After `until`, exactly one caller claims
+        # the single probe (quiet_admit); everyone else is refused
+        # until its verdict, which report() resolves. A broken
+        # quiet file fails open (quiet_admit returns "open").
+        decision = quiet_admit()
+        if decision == "refuse":
+            return False
+        # "probe": this caller holds the single probe claim; the
+        # attempt it makes is the probe. "open": no quiet.
         if wait_s is None:
             wait_s = _PACER_PRIORITY_WAIT_S if priority \
                 else _PACER_WAIT_S
@@ -669,13 +958,21 @@ class SharedPacer:
         done = self._transact(bucket, _apply)
         if done is None:
             self._local_report(bucket, ok)
-            return
+        else:
+            try:
+                guard = shared_guard()
+                if ok:
+                    guard.report_success(bucket)
+                else:
+                    guard.set_cooldown(bucket, done[0], done[1])
+            except Exception:
+                pass
+        # A held quiet probe claim is resolved by this outcome
+        # (quiet_report_probe is a no-op unless this process
+        # holds the claim: success clears quiet, a 429 re-enters
+        # it for 12h).
         try:
-            guard = shared_guard()
-            if ok:
-                guard.report_success(bucket)
-            else:
-                guard.set_cooldown(bucket, done[0], done[1])
+            quiet_report_probe(ok)
         except Exception:
             pass
 
@@ -773,6 +1070,11 @@ def background_call_allowed(bucket: str) -> bool:
     broken state file never silences the fleet. Never raises."""
     if not bucket:
         return True
+    try:
+        if quiet_active():
+            return False
+    except Exception:
+        pass
     try:
         if shared_guard().cooldown_remaining(bucket) > 0:
             return False

@@ -522,7 +522,9 @@ class MainnetExecutor:
                 template = tx_templates_mod.SignedTxTemplate.build(
                     swap_b64, kp, self._wallet_pubkey, input_mint,
                     output_mint, int(amount), slippage_bps,
-                    slot=current_slot)
+                    slot=current_slot,
+                    lookup_table_resolver=(
+                        tx_mod.rpc_lookup_table_resolver(self._rpc)))
                 b64 = template.signed_base64
                 sig = template.signature
                 tip_tx = self._jito.build_tip_tx(
@@ -536,8 +538,10 @@ class MainnetExecutor:
                 del kp
         else:
             vtx = tx_mod.deserialize_versioned_tx(swap_b64)
-            tx_mod.check_swap_tx(vtx, self._wallet_pubkey,
-                                 input_mint, output_mint)
+            tx_mod.check_swap_tx(
+                vtx, self._wallet_pubkey, input_mint, output_mint,
+                lookup_table_resolver=(
+                    tx_mod.rpc_lookup_table_resolver(self._rpc)))
             kp = self._signer.keypair()
             try:
                 signed_vtx, _sig = tx_mod.sign_versioned_tx(vtx, kp)

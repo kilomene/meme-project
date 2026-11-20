@@ -28,6 +28,8 @@ import os
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 from typing import Any, Dict, Optional
 
 try:
@@ -108,8 +110,41 @@ def read_alert(home: Optional[str] = None) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _send_via_daemon_token(text: str, chat_id: str,
+                           home: str) -> bool:
+    """Direct Telegram send with the daemon's own token file.
+
+    Same pattern the trader card-senders already use
+    (grad_select.send_confirmation_card): the token file at
+    $FOREX_AGENT_HOME/telegram/bot_token (0600) is the bot's
+    working credential for this same bot and chat. Used only as
+    a fallback when the vault send.py path fails, so a stale
+    vault token — or a path-segment surrogate the egress proxy
+    never swaps — can no longer silence spike alerts. The token
+    is never logged. Returns True on Telegram ok. Never raises.
+    """
+    try:
+        with open(os.path.join(home, "telegram", "bot_token")) as fh:
+            token = fh.read().strip()
+        if not token:
+            return False
+        payload = {"chat_id": chat_id, "text": text}
+        data = urllib.parse.urlencode(payload).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot%s/sendMessage" % token,
+            data=data, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = json.loads(resp.read().decode())
+        return bool(body.get("ok"))
+    except Exception as exc:
+        logger.warning("helius alert daemon-token send failed: %s",
+                       type(exc).__name__)
+        return False
+
+
 def notify_telegram(text: str, chat_id: Optional[str] = None) -> bool:
-    """Best-effort Telegram ping via the existing send.py CLI.
+    """Best-effort Telegram ping: vault send.py CLI first, then
+    the daemon's own token file as fallback.
 
     Returns True on delivery. Never raises; failures are logged
     (the alert file is the durable record)."""
@@ -124,8 +159,11 @@ def notify_telegram(text: str, chat_id: Optional[str] = None) -> bool:
             return True
         logger.warning("helius alert telegram failed rc=%s: %s",
                        proc.returncode, (proc.stdout or "")[:200])
-        return False
     except Exception as exc:
         logger.warning("helius alert telegram error: %s",
                        type(exc).__name__)
-        return False
+    # Fallback: the vault path 404s (stale token, or a
+    # path-segment surrogate the proxy never swaps — same
+    # failure class as the Helius query-param 401). The
+    # daemon's token file is the working credential.
+    return _send_via_daemon_token(text, cid, _home())

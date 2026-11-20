@@ -138,6 +138,25 @@ def main():
                                on_state=_on_watch_state)
     watcher.start()
 
+    # FASTER EXITS (2026-11-20, item 1b): dedicated exit-poll thread.
+    # The main loop below still polls (backstop); this thread polls
+    # every ~10s while any position is <15 min old, so a slow scan
+    # can no longer delay exits. Latency-only: the same poll_exits
+    # with the same price_fn — same decisions, same pricing, inside
+    # the pacer. Fail-soft: a missing helper leaves the previous
+    # cadence byte-identical.
+    try:
+        import exit_cadence as _ec
+    except Exception:
+        _ec = None
+    if _ec is not None:
+        _exit_poller = _ec.ExitPoller(
+            poll_fn=lambda: engine.poll_exits(_armed_price_fn),
+            positions_fn=engine.open_positions,
+            on_error=lambda e: logger.warning(
+                "tranche-protect exit poller: %s", e))
+        _exit_poller.start()
+
     def _observe(items):
         # P8: births open dossiers; migrations stamp them.
         _dossiers.observe_births(items)
