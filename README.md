@@ -1,3 +1,10 @@
+![meme-project banner](docs/img/banner.svg)
+
+![python](https://img.shields.io/badge/python-3.12%2B-blue)
+![platform](https://img.shields.io/badge/platform-linux-lightgrey)
+![mode](https://img.shields.io/badge/mode-paper--only-green)
+![license](https://img.shields.io/badge/license-TBD-lightgrey)
+
 # meme-project — Solana memecoin paper-trading bot
 
 Paper-only Solana memecoin trading bot. It hunts pump.fun graduations and
@@ -9,24 +16,213 @@ every decision. No real money moves.
 > entry strategy, Top Picks winning more than losing on paper, hardened live
 > safety) and an explicit go-ahead from the owner. Not financial advice.
 
-## What it does
+---
 
-- **Graduation lanes** — `grad_select` and `grad_raw` trade pump.fun
-  graduations. `grad_select` is the flagship lane: four evidence filters
-  (serial deployer, fast curve, canonical pool, copycat ticker), a
-  30-second entry-age rule, and an entry-age recheck before every entry.
-  `grad_raw` runs the same filters over raw graduations.
-- **Tranche lanes** — `tranche` and `tranche_protect` exit on a ladder:
-  25% at 1.5x, 25% at 3x, the rest on a 30% trailing stop, with a −50%
-  hard stop and a 24h time stop.
-- **Momentum lane** — buys coins that are already running.
-- **Demo account (Live10)** — a $10 paper demo account mirroring the live
-  lanes, the closest thing to a real-money test.
-- **Safety** — per-lane kill switches on rolling expectancy, a veto engine
-  (wash-trade pattern, repeat-rug deployer, top-10 concentration), and
-  honest fills: every fill is adverse to the quoted price, slippage scales
-  with pool liquidity, and the 1.25% pump.fun curve fee is charged on
-  every trade.
+## How it works
+
+Every coin flows through the same pipeline — detect, filter, enter, manage,
+close, journal. Most candidates are rejected silently; only the few that pass
+every check get paper money.
+
+```mermaid
+flowchart TD
+    A[New coin detected<br/>PumpPortal stream] --> C[Evidence filters<br/>deployer · curve · pool · copycat]
+    B[GeckoTerminal backfill<br/>missed graduations] --> C
+    C --> D{Pass?}
+    D -- No --> E[Silent reject<br/>no card, no trade]
+    D -- Yes --> F[Entry-age recheck<br/>stream entries ≤ 30s]
+    F --> G[Paper entry<br/>$25 · honest fill]
+    G --> H[Ladder exits<br/>1.5x · 3x · trail · stop]
+    H --> I[Close + journal<br/>verdict chain]
+    I --> J[Telegram card]
+```
+
+Detection does not depend on one source: the live stream catches
+graduations as they happen, and the backfill sweeps up anything the stream
+missed. Curve reads go through Helius (paced) with a keyless public-RPC
+fallback, so entries keep flowing while Helius throttles.
+
+---
+
+## The lanes
+
+Five lanes trade five different edges. All five run in paper; the demo
+account mirrors four of them.
+
+| Lane | Edge | Paper stake | Exits |
+|---|---|---|---|
+| `grad_select` | Best graduations only — four evidence filters + 30s entry rule | $25 | Ladder |
+| `grad_raw` | Raw graduations through the same filters | $25 | Ladder |
+| `tranche` | Graduations held through the ladder | $25 | Ladder |
+| `tranche_protect` | Graduations with protected exits | $25 | Ladder |
+| `momentum` | Coins that are already running | $1 | Ladder |
+
+### grad_select — the flagship filter chain
+
+```mermaid
+flowchart TD
+    A[Candidate] --> B[Serial deployer?<br/>≥3 launches / 24h → reject]
+    B --> C[Fast curve?<br/>≤3600s + ≤250 sigs → reject]
+    C --> D[Canonical pool?<br/>must match the migration tx]
+    D --> E[Copycat ticker?<br/>≥3 in 24h → reject]
+    E --> F[Rule A<br/>grad age ≤ 30s]
+    F --> G[Entry-age recheck]
+    G --> H[Enter]
+```
+
+Every filter fails closed on unknown data: if the evidence cannot be
+checked, the coin is rejected, not guessed at.
+
+---
+
+## The exit ladder
+
+![Exit ladder](docs/img/exit-ladder.svg)
+
+Every position follows the same plan — no discretion, no hope-trading:
+
+| Leg | Action | Trigger |
+|---|---|---|
+| A | Sell 25% | 1.5x |
+| B | Sell 25% | 3x |
+| C | Sell 50% | 30% trailing stop from the peak |
+| Stop | Sell all | −50% |
+| Time | Sell all | 24h after entry |
+
+A breakeven stop arms once leg A banks, and one dip buyback is allowed per
+position (after a leg banks, on a ≥30% retrace, price at or above entry,
+age under 24h).
+
+---
+
+## A real trade, step by step
+
+### Winner — EXEN, 20 Nov 2026
+
+| Step | What happened |
+|---|---|
+| Entry | `tranche_protect` entered EXEN |
+| Leg A | Banked at 2x — first quarter sold |
+| Run | The coin kept running to **36.9x** |
+| Close | 24h time stop, 13:40 WAT |
+| Result | **+$897.39 paper** · **+$358.96 demo** |
+
+### Loser — grad_select, 20 Nov 2026
+
+| Step | What happened |
+|---|---|
+| Entry | `grad_select` entered at 20:57 WAT, 0.5s after graduation, via the live stream |
+| Close | 21:02 WAT at 0.48x — the −50% hard stop |
+| Result | **−$12.93 paper** |
+
+The loser matters as much as the winner: the stop fired in five minutes,
+the loss was capped at half a stake, and the journal recorded it like any
+other close. No single coin is predictable — the edge is statistical,
+across many trades.
+
+---
+
+## Safety
+
+### Kill switch
+
+```mermaid
+flowchart LR
+    A[Every close] --> B[Rolling expectancy<br/>per lane, last 100]
+    B --> C{Negative?}
+    C -- Yes --> D[HALT lane]
+    C -- No --> E[Keep trading]
+    D --> F[Human re-enable only]
+```
+
+### Veto engine
+
+| Veto | Rule |
+|---|---|
+| Wash-trade pattern | Hard veto |
+| Repeat-rug deployer | Hard veto |
+| Top-10 concentration | Hard veto |
+| Bundle / insider cluster | Veto only at ≥50% share, or 20–50% with sampled wallets net-selling |
+
+No score overrides a veto. Smart-money agreement adds zero score anywhere.
+
+### Honest fills
+
+Every fill is adverse to the quoted price. Slippage scales with pool
+liquidity (0.5% floor), and the 1.25% pump.fun curve fee is charged on
+every trade. Paper numbers are therefore pessimistic by design — if a lane
+wins on paper, it wins despite the costs, not because of them.
+
+---
+
+## Live10 — the $10 demo account
+
+```mermaid
+flowchart LR
+    A[Paper entry $25] --> B[Mirror at 0.4x<br/>$10 stake]
+    B --> C[Live10 ledger<br/>per-lane balance]
+    C --> D{Balance below $10?}
+    D -- Yes --> E[Lane unfunded<br/>waits for re-fund]
+    D -- No --> F[Stays mirrored]
+```
+
+The demo is the closest thing to a real-money test: same entries, same
+exits, same fills, real stakes scaled to $10 a coin. It must not lose its
+balance, and it must make a profit — two constraints that only a real edge
+satisfies.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    S1[PumpPortal stream] --> SC[Launch scanner]
+    S2[GeckoTerminal backfill] --> SC
+    S3[Helius RPC · paced] --> SC
+    S4[Public RPC fallback] --> SC
+    S5[DexScreener + Jupiter v3] --> SC
+    SC --> LF[Lane filters]
+    LF --> PE[Paper engine · honest fills]
+    PE --> SF[Safety · kill switch + vetoes]
+    SF --> J[Verdict chain + journals]
+    SF --> T[Telegram alerts + control]
+    SF --> L[Live10 demo]
+```
+
+## Install
+
+```mermaid
+flowchart LR
+    A[Clone<br/>olamoreA/meme-project] --> B[Install<br/>./installer/install.sh]
+    B --> C[Configure<br/>Telegram + Helius]
+    C --> D[Start daemons<br/>forex-daemons start]
+    D --> E[Verify<br/>status + health]
+```
+
+```bash
+git clone https://github.com/olamoreA/meme-project
+cd meme-project
+./installer/install.sh --agent --non-interactive --prefix ~/.forex-agent
+./scripts/forex-daemons start
+./scripts/forex-daemons status
+```
+
+Paper mode is the default — no broker account, no private keys. Market data
+comes from Helius (free tier) with a keyless public-RPC fallback, plus
+DexScreener and GeckoTerminal quotes.
+
+## Signal flow
+
+```mermaid
+flowchart LR
+    A[Detected<br/>stream · backfill] --> B[Filtered<br/>evidence filters]
+    B --> C[Veto check<br/>wash · rug · top-10]
+    C --> D[Entered<br/>paper $25]
+    D --> E[Managed<br/>ladder exits]
+    E --> F[Closed<br/>journal + alert]
+    B -- Reject --> G[Silent]
+```
 
 ## Repository layout
 
@@ -54,25 +250,6 @@ Start with the docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [INSTALL](docs/INST
 
 - **Linux**, **Python 3.12+**
 - **Node 18+** — only for the Worker contract tests.
-
-Paper mode needs no broker account and no private keys. Market data comes
-from Helius (free tier) with a keyless public-RPC fallback, plus DexScreener
-and GeckoTerminal quotes.
-
-## Install
-
-```bash
-git clone https://github.com/olamoreA/meme-project
-cd meme-project
-./installer/install.sh --agent --non-interactive --prefix ~/.forex-agent
-```
-
-Then start the daemons:
-
-```bash
-./scripts/forex-daemons start
-./scripts/forex-daemons status
-```
 
 ## Using it
 
