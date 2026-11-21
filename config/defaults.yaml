@@ -482,6 +482,8 @@ memecoin:
     DGENCHHCNK: "ChhCnk93QBAx8nu4RJs4y7yj8KPhbbYWHBQPsATxpump"
     DGENHVXXZE: "HVxXzEt87QszpC95kMKAfrHdboj4K1TVxYNMzwmbpump"
     DGENJ7BLSZ: "J7bLsZcpkfky92ir8k36Munz91nHKtcDNhDy8d3Qpump"
+    DGEN2GIS8L: "2GiS8L6jzveE7cQ61bjGN6wVn5MS9FcBjarSAMFppump"
+    DGENEK2TRR: "EK2tRRD5jqNUxohdMjbjnJ5Q3t9TYGBkZVjtMceDpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -947,6 +949,8 @@ symbols:
   - DGENCHHCNK
   - DGENHVXXZE
   - DGENJ7BLSZ
+  - DGEN2GIS8L
+  - DGENEK2TRR
 
 timeframes:
   - H1
