@@ -2,19 +2,14 @@
 
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![platform](https://img.shields.io/badge/platform-linux-lightgrey)
-![mode](https://img.shields.io/badge/mode-paper--only-green)
+![modes](https://img.shields.io/badge/modes-paper%20%2B%20live%20demo-green)
 ![license](https://img.shields.io/badge/license-TBD-lightgrey)
 
-# meme-project — Solana memecoin paper-trading bot
+# meme-project — Solana memecoin trading bot (paper + live demo)
 
-Paper-only Solana memecoin trading bot. It hunts pump.fun graduations and
-already-running memecoins, paper-trades them with honest fills, and journals
-every decision. No real money moves.
+Solana memecoin trading bot with two modes: paper mode and a live demo mode. It hunts pump.fun graduations and already-running memecoins, trades them with honest fills, and journals every decision. The live demo runs the same system on live market data — very close to live trading, with no real money at stake.
 
-> ⚠️ **Paper mode only.** Nothing here touches real funds. Live trading is
-> gated behind four gates (sustained positive paper expectancy, a proven
-> entry strategy, Top Picks winning more than losing on paper, hardened live
-> safety) and an explicit go-ahead from the owner. Not financial advice.
+> ⚠️ **Two modes, no real money.** Paper mode ($25 paper stakes) and the Live10 live demo ($10 demo account, same entries and exits on live market data) — the demo is very close to live trading, but no real money moves in either mode. Live trading is gated behind four gates (sustained positive paper expectancy, a proven entry strategy, Top Picks winning more than losing on paper, hardened live safety) and an explicit go-ahead from the owner. Not financial advice.
 
 ---
 
@@ -41,6 +36,19 @@ Detection does not depend on one source: the live stream catches
 graduations as they happen, and the backfill sweeps up anything the stream
 missed. Curve reads go through Helius (paced) with a keyless public-RPC
 fallback, so entries keep flowing while Helius throttles.
+
+---
+
+## Modes
+
+| Mode | What it is | Stakes |
+|---|---|---|
+| Paper mode | Full paper trading across all five lanes | $25 a coin (momentum $1) |
+| Live demo mode (Live10) | The same entries and exits mirrored onto a $10 demo account, on live market data | $10 a coin (0.4x scale) |
+
+The live demo is the closest thing to live trading short of real funds:
+same detection, same filters, same fills, same fees — the only difference
+is the account is a demo balance.
 
 ---
 
@@ -155,7 +163,7 @@ wins on paper, it wins despite the costs, not because of them.
 
 ---
 
-## Live10 — the $10 demo account
+## Live10 — the live demo mode
 
 ```mermaid
 flowchart LR
@@ -166,10 +174,7 @@ flowchart LR
     D -- No --> F[Stays mirrored]
 ```
 
-The demo is the closest thing to a real-money test: same entries, same
-exits, same fills, real stakes scaled to $10 a coin. It must not lose its
-balance, and it must make a profit — two constraints that only a real edge
-satisfies.
+The Live10 demo is the project's live demo mode: the same lanes, the same entries and exits, mirrored onto a $10 demo account at 0.4x scale, on live market data. It is very close to live trading — the only difference is the account is a demo balance, not real funds. It must not lose its balance, and it must make a profit — two constraints that only a real edge satisfies.
 
 ---
 
@@ -276,7 +281,7 @@ python3 tests/test_<name>.py
 
 ## Safety model
 
-- **Paper default.** Paper mode moves no real money.
+- **Two modes, both safe.** Paper mode and the live demo move no real money — the demo runs on live market data with a demo balance.
 - **Live fails closed.** The live executor is built but not deployed; no
   mainnet key exists and no real trade can run through it.
 - **Keyless by design.** No private keys are requested, received, stored,
