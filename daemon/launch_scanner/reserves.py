@@ -38,6 +38,7 @@ import json
 import logging
 import os
 import struct
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -151,12 +152,42 @@ def _pacer():
     return _helius_ratelimit.pacer()
 
 
+# Vault-surrogate Helius key (2026-11-20, wired after the 200
+# re-probe): the fresh vault key (custom.helius) is a third Helius
+# source alongside the two disk keys. The surrogate rotates on every
+# issuance, so the pacer bucket is keyed on the credential identity
+# (stable) — NOT on the surrogate value, or every call would get a
+# fresh bucket and the vault key would never be paced.
+_VAULT_BUCKET = _helius_ratelimit.bucket_id_for_key("vault:custom.helius")
+
+
+def _vault_url():
+    """Vault-surrogate Helius URL, or None. Fail-soft: any failure
+    (module missing, no helper, no credential, issuance error)
+    returns None and the caller falls back to disk keys. The import
+    is lazy so a broken vault module can never break the disk path.
+    Never raises; never logs a URL (it carries the surrogate)."""
+    try:
+        try:
+            from . import helius_vault as _hv
+        except ImportError:
+            import helius_vault as _hv  # type: ignore
+        return _hv.vault_surrogate_url()
+    except Exception:
+        return None
+
+
 def rpc_url_pairs():
     """[(url, bucket)] with the Helius keys rotated per call.
 
     bucket is the shared-guard id for the key (sha256 prefix — never
     the key itself); None for the public endpoint, which is unguarded.
-    rpc_urls() is the URL-only view of this list."""
+    rpc_urls() is the URL-only view of this list.
+
+    The vault-surrogate key (helius_vault, wired 2026-11-20 after
+    the 200 re-probe) is a third Helius source, appended after the
+    disk keys. Fail-soft: when the surrogate is unavailable the
+    pairs are exactly the disk keys + public, as before."""
     keys = _helius_keys()
     pairs = []
     if keys:
@@ -169,6 +200,9 @@ def rpc_url_pairs():
         for k in ordered:
             pairs.append(("https://mainnet.helius-rpc.com/?api-key=" + k,
                           _helius_ratelimit.bucket_id_for_key(k)))
+    vault_url = _vault_url()
+    if vault_url:
+        pairs.append((vault_url, _VAULT_BUCKET))
     pairs.append(("https://api.mainnet-beta.solana.com", None))
     return pairs
 
@@ -346,9 +380,11 @@ def rpc(method, params, timeout=12, exempt=False):
     getSignaturesForAddress, 3 calls 7s apart, 3x HTTP 200 in
     ~0.7s — viable at low volume; it supersedes the 2026-11-16
     0/4 IncompleteRead measurement that kept public out of the
-    429 path. The vault-surrogate second-Helius-key leg is NOT
-    wired (2026-11-18 probe: HTTP 401, see helius_vault.py) — the
-    fallback order today is Helius disk keys -> public RPC.
+    429 path. The vault-surrogate Helius key is WIRED (2026-11-20,
+    after the re-probe returned HTTP 200 — the 2026-11-18 401 is
+    gone; see helius_vault.py and rpc_url_pairs) as a third Helius
+    source: fallback order today is Helius disk keys + vault key
+    -> public RPC.
     Every fallback attempt is logged with its source, and
     last_rpc_source() reports which provider answered, so the
     select journal records helius / public-rpc per curve read.
@@ -472,13 +508,55 @@ def _try_public(body, method, public_urls, timeout):
 def _rpc_attempt(url, body, method, host, timeout):
     """One HTTP attempt. Returns (result, kind, elapsed_s) where
     kind is "ok" (result usable), "429" (rate-limited), or "fail"
-    (anything else, already logged). Never raises."""
+    (anything else, already logged). Never raises.
+
+    Transport is a curl subprocess (2026-11-20): urllib POSTs to
+    these endpoints flap on this VM (HTTP 308, IncompleteRead,
+    RemoteDisconnected) while curl succeeds — the same flake that
+    starved the entry path during the Helius quiet period.
+    curl's exit code and the HTTP status drive the kind mapping;
+    any curl failure is "fail" (fail-closed). No redirects are
+    followed: the Helius URL carries the api key in its query
+    string, and a redirect would leak it. Never raises."""
     t0 = time.time()
     try:
-        req = urllib.request.Request(
-            url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            d = json.loads(r.read())
+        proc = subprocess.run(
+            ["curl", "-sS", "-X", "POST", url,
+             "-H", "Content-Type: application/json",
+             "--data-binary", "@-",
+             "--max-time", str(timeout),
+             "-w", "\n__HTTP_STATUS__:%{http_code}"],
+            input=body, capture_output=True, timeout=timeout + 5)
+    except Exception as e:
+        logger.warning("reserves rpc %s: %s curl failed (%s)",
+                       method, host, type(e).__name__)
+        return None, "fail", time.time() - t0
+    try:
+        out = proc.stdout or b""
+        if proc.returncode != 0:
+            logger.warning("reserves rpc %s: %s curl exit %d (%s)",
+                           method, host, proc.returncode,
+                           (proc.stderr or b"")[:120].decode(
+                               "utf-8", "replace"))
+            return None, "fail", time.time() - t0
+        text, sep, status = out.rpartition(b"\n__HTTP_STATUS__:")
+        if not sep:
+            logger.warning("reserves rpc %s: %s curl output "
+                           "unparseable", method, host)
+            return None, "fail", time.time() - t0
+        try:
+            http_code = int(status.strip())
+        except ValueError:
+            logger.warning("reserves rpc %s: %s curl bad HTTP "
+                           "status %r", method, host, status[:20])
+            return None, "fail", time.time() - t0
+        if http_code == 429:
+            return None, "429", time.time() - t0
+        if http_code != 200:
+            logger.warning("reserves rpc %s: %s HTTP %d",
+                           method, host, http_code)
+            return None, "fail", time.time() - t0
+        d = json.loads(text)
         if isinstance(d, dict) and d.get("result") is not None:
             return d["result"], "ok", time.time() - t0
         if isinstance(d, dict) and d.get("error") is not None:
@@ -495,12 +573,9 @@ def _rpc_attempt(url, body, method, host, timeout):
                 return None, "429", time.time() - t0
         return None, "fail", time.time() - t0
     except Exception as e:
-        code = getattr(e, "code", None)
-        logger.warning("reserves rpc %s: %s failed (%s%s)",
-                       method, host, type(e).__name__,
-                       (" HTTP %s" % code) if code else "")
-        return None, ("429" if code == 429 else "fail"), \
-            time.time() - t0
+        logger.warning("reserves rpc %s: %s failed (%s)",
+                       method, host, type(e).__name__)
+        return None, "fail", time.time() - t0
 
 
 def get_account(pubkey, exempt=False):

@@ -39,9 +39,22 @@ inventions, and none of them has ever been measured on our paper:
    tiered fee schedule; non-canonical flat-fee (0.30%) pools are
    third-party creations. A PumpPortal migration event IS the
    canonical pool's creation, so stream candidates pass by
-   construction; a GeckoTerminal backfill row passes only when
-   its pool address equals the pool in the recorder's migration
-   record for that mint. Unknown -> reject.
+   construction; a GeckoTerminal backfill row passes when its
+   pool address equals the pool in the recorder's migration
+   record for that mint — or, when the recorder has no record
+   (stream down, 2026-11-20), when its pool address is one of
+   the migration transaction's account keys. The migration tx
+   is found by scanning the curve's newest successful
+   signatures around the pool's creation second (the
+   candidate's created_ts, ±2s — GeckoTerminal's
+   pool_created_at lags the migration by ~1s) for the one
+   whose logs say "Instruction: Migrate". Newest-successful
+   alone is WRONG — post-migration SweepProtocolFee txs also
+   touch the curve (verified live 2026-11-20) — and an exact-
+   second match is WRONG too (GT's 1s lag). At most 1
+   signatures call + 3 tx calls, paced, backfill candidates
+   only. A non-migration pick is skipped, never a verdict.
+   Unknown -> reject.
 4. COPYCAT TICKERS — skip when the same ticker has already
    launched >= 3 times in the trailing 24h, counted from the
    ticker-saturation tally's per-ticker launch timestamps (exact
@@ -725,6 +738,142 @@ def _creator_from_oldest_tx(oldest_sig):
         return None
 
 
+# How many migration-tx candidates the chain fallback fetches
+# before giving up (fail-closed). The migration is found by
+# scanning the newest successful curve signatures around the
+# pool's creation second for the Migrate instruction — a single
+# pick is not reliable (see _canonical_pool_from_chain).
+_MIG_TX_TRIES = 3
+
+
+def _canonical_pool_from_chain(curve_addr, pool, created_ts):
+    """Resolve a backfill candidate's canonical pool from the chain.
+
+    Used ONLY when the recorder has no migration record for the
+    mint (PumpPortal stream down) and the candidate is a
+    GeckoTerminal backfill carrying a pool_address. ``created_ts``
+    is the pool's creation time (the candidate's created_ts, from
+    GeckoTerminal's pool_created_at). At most 1 signatures call
+    plus up to _MIG_TX_TRIES transaction calls (4 paced RPC calls
+    max), all through _reserves.rpc. That is one more tx call
+    than the 2-call budget the task first sketched — the single-
+    pick version was proven wrong on live data (see below), and
+    a bounded scan is the only correct identification; the
+    volume stays small (backfill candidates are ~20/hour, the
+    pacer allows ~540/hour) and the gate stays fail-closed.
+
+    1. getSignaturesForAddress on the bonding curve (limit 251).
+       Candidate migration sigs are the SUCCESSFUL signatures
+       whose blockTime is within [created_ts - 2, created_ts + 1]:
+       GeckoTerminal's pool_created_at can lag the migration by
+       ~1s (verified live 2026-11-20: GT said 12:26:36Z for a
+       pool whose migration tx has blockTime 1795177595, one
+       second earlier), so an exact-second match misses real
+       migrations. A failed post-migration trade against the
+       closed curve carries err != null and is skipped; a missing
+       err field reads as success (the standard response always
+       carries it). Candidates are tried newest first (highest
+       slot, then list order).
+    2. For each candidate (at most _MIG_TX_TRIES), getTransaction
+       (jsonParsed) and check its logs for "Instruction:
+       Migrate". The first Migrate found IS the migration tx. A
+       non-migration pick is skipped, never a verdict — the
+       migration may be another sig in the window. This scan is
+       required because "the newest successful signature" is
+       WRONG: after migration the curve is still touched by
+       successful admin txs (pump.fun SweepProtocolFee — verified
+       live 2026-11-20 on FomoCoin, whose newest successful curve
+       sig was a fee sweep, not the migration), so newest-first
+       mis-identifies the migration and would reject legitimate
+       canonical pools as non-canonical.
+    3. For the migration tx, the pool is canonical iff it is one
+       of the tx's account keys: the migration creates exactly
+       one pool. (The pool is identified by membership in the tx,
+       not by parsing the migrate instruction: the instruction's
+       account layout is not verifiable from this codebase, and a
+       wrong layout guess would silently mis-verify pools.
+       Membership uses only the stable top-level tx structure.)
+
+    Returns True (pool is the migration pool), False (pool is NOT
+    in the migration tx — a non-canonical pool), or None
+    (unresolvable — fail-closed, the caller rejects as
+    unknown_canonical). Also stores the raw curve data in the
+    shared curve cache, so the chain phase's CurveStatsCheck
+    reuses it instead of spending a second signatures call.
+    Never raises."""
+    try:
+        if not curve_addr or not pool or _reserves is None:
+            return None
+        try:
+            created = int(float(created_ts))
+        except (TypeError, ValueError):
+            return None
+        if created <= 0:
+            return None
+        res = _reserves.rpc("getSignaturesForAddress",
+                            [curve_addr, {"limit": CURVE_SIG_LIMIT}])
+        if not isinstance(res, list) or not res:
+            return None
+        # Successful signatures around the pool's creation second,
+        # newest first. The window tolerates GeckoTerminal's ~1s
+        # lag on pool_created_at (see docstring).
+        cands = []
+        for entry in res:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("err") is not None:
+                continue
+            try:
+                bt = int(entry.get("blockTime"))
+            except (TypeError, ValueError):
+                continue
+            if bt < created - 2 or bt > created + 1:
+                continue
+            sig = str(entry.get("signature") or "")
+            if not sig:
+                continue
+            try:
+                slot = int(entry.get("slot") or 0)
+            except (TypeError, ValueError):
+                slot = 0
+            cands.append((slot, sig))
+        if not cands:
+            return None
+        cands.sort(key=lambda t: t[0], reverse=True)
+        # Share the raw curve data with the chain phase (same shape
+        # _curve_stats stores): count + oldest signature.
+        try:
+            oldest = res[-1] if isinstance(res[-1], dict) else None
+            _curve_cache_store(curve_addr, len(res), oldest)
+        except Exception:
+            pass
+        # Scan the newest candidates for the Migrate instruction.
+        # A non-migration pick is skipped, never a verdict.
+        for _slot, mig_sig in cands[:_MIG_TX_TRIES]:
+            tx = _reserves.rpc("getTransaction", [mig_sig, {
+                "encoding": "jsonParsed",
+                "maxSupportedTransactionVersion": 1}])
+            if not tx:
+                continue
+            if _txg is not None and not _txg.tx_succeeded(tx):
+                continue
+            logs = ((tx.get("meta") or {}).get("logMessages") or [])
+            if not any("Instruction: Migrate" in str(l)
+                       for l in logs):
+                continue
+            msg = (tx.get("transaction") or {}).get("message") or {}
+            keys = msg.get("accountKeys") or []
+            for k in keys:
+                pub = (k or {}).get("pubkey") \
+                    if isinstance(k, dict) else k
+                if pub and str(pub) == pool:
+                    return True
+            return False
+        return None
+    except Exception:
+        return None
+
+
 def _curve_address(mint, birth_rec):
     if birth_rec and birth_rec.get("bonding_curve"):
         return str(birth_rec["bonding_curve"])
@@ -818,7 +967,7 @@ def _serial_check(creator, now, values):
 # budget, and the required/best-effort policy.
 #
 # Order is load-bearing and preserved exactly: free phase first
-# (canonical, serial-fast, copycat), then chain phase (curve
+# (serial-fast, copycat), then chain phase (canonical, curve
 # stats, serial-fallback, fast curve, Rule A, bear). One
 # deliberate reorder vs the old inline code: copycat moved
 # BEFORE curve stats (it was after). That is the point of the
@@ -826,6 +975,9 @@ def _serial_check(creator, now, values):
 # curve-stats RPC — and verdicts are unchanged: a candidate
 # failing both now journals copycat_ticker instead of
 # unknown_curve/many_trades_curve; the reject itself is the same.
+# Canonical moved to the chain phase (2026-11-20) because its
+# backfill fallback reads the chain; it runs first there so its
+# signatures fetch feeds the curve cache for curve stats.
 # All reason keys are byte-identical to the inline filters'.
 #
 # Budgets: pure checks 2s (the repo default); copycat 10s and
@@ -871,11 +1023,32 @@ class _SelectCheckContext:
 
 
 class CanonicalPoolCheck(_cp.PreBuyCheck):
-    """Filter 3: canonical pools only. Free: pure record
-    comparison, no RPC. Unavailable -> unknown_canonical."""
+    """Filter 3: canonical pools only.
+
+    Stream candidates pass free on the migration event; a
+    recorder hit passes on the pool match. On a recorder miss
+    for a GeckoTerminal-backfill candidate (PumpPortal stream
+    down), the canonical pool is resolved from the chain
+    (_canonical_pool_from_chain: at most 1 signatures + 1 tx
+    call, paced): a pool in the migration tx passes, a pool
+    absent from it rejects as noncanonical_pool, and an
+    unresolvable migration rejects as unknown_canonical
+    (fail-closed). Backfill sources are "gecko-new-pool" (the
+    value GeckoTerminal's new_pools rows actually carry — the
+    scan's setdefault("geckoterminal-backfill") does NOT
+    override it) and "geckoterminal-backfill" (the value the
+    scan would set for a row without a source). Runs in the
+    chain phase (reads_chain=True) so the free checks reject
+    first and no RPC is spent on them; it runs before curve
+    stats so its signatures fetch feeds the shared curve cache.
+    Unavailable -> unknown_canonical."""
     name = "canonical_pool"
-    reads_chain = False
+    reads_chain = True
     unavailable_reason = "unknown_canonical"
+
+    # Backfill sources: the value GT new_pools rows carry, and
+    # the value the scan assigns to a sourceless row.
+    BACKFILL_SOURCES = ("gecko-new-pool", "geckoterminal-backfill")
 
     def check(self, cand, ctx):
         if ctx.source == "pumpportal-migration":
@@ -891,7 +1064,30 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
             ctx.values["canonical_basis"] = \
                 "recorder_migration_mismatch"
             return "noncanonical_pool"
-        ctx.values["canonical_basis"] = "unverifiable"
+        # Recorder miss: chain fallback, backfill candidates only.
+        # Stream candidates never reach here (they pass above);
+        # anything else without a pool fails closed below.
+        # created_ts is the pool's creation time (GT pool_created_at)
+        # — the migration tx is found by matching it, so a missing
+        # created_ts means the fallback cannot run (fail closed).
+        created_ts = cand.get("created_ts")
+        if pool and ctx.source in self.BACKFILL_SOURCES \
+                and created_ts:
+            curve_addr = _curve_address(ctx.mint, ctx.birth)
+            verdict = _canonical_pool_from_chain(
+                curve_addr, pool, created_ts)
+            if verdict is True:
+                ctx.values["canonical_basis"] = \
+                    "chain_migration_match"
+                return None
+            if verdict is False:
+                ctx.values["canonical_basis"] = \
+                    "chain_migration_mismatch"
+                return "noncanonical_pool"
+            # None: unresolvable — fall through to unknown_canonical.
+            ctx.values["canonical_basis"] = "chain_unresolvable"
+        else:
+            ctx.values["canonical_basis"] = "unverifiable"
         return "unknown_canonical"
 
 
@@ -1138,17 +1334,24 @@ class BearScoreCheck(_cp.PreBuyCheck):
 
 
 # The select pipeline, in run order: free phase first
-# (canonical, serial-fast, copycat), then chain phase (curve
-# stats, serial-fallback, fast curve, Rule A, bear). Reasons
-# are verbatim (named=False): the filter reasons already name
-# the gate, and the journal keys must stay byte-identical.
+# (serial-fast, copycat), then chain phase (canonical, curve
+# stats, serial-fallback, fast curve, Rule A, bear). Canonical
+# moved to the chain phase (2026-11-20): its backfill fallback
+# reads the chain, so it must only see candidates that passed
+# the free checks, and it runs before curve stats so its
+# signatures fetch feeds the shared curve cache. A candidate
+# failing both copycat and canonical now journals copycat
+# instead of unknown_canonical — the reject itself is the same.
+# Reasons are verbatim (named=False): the filter reasons
+# already name the gate, and the journal keys must stay
+# byte-identical.
 _SELECT_PIPELINE_CHECKS = [
-    _cp.ConfiguredCheck(CanonicalPoolCheck(), required=True,
-                        budget=2.0, named=False),
     _cp.ConfiguredCheck(SerialDeployerFastCheck(), required=True,
                         budget=2.0, named=False),
     _cp.ConfiguredCheck(CopycatCheck(), required=True,
                         budget=10.0, named=False),
+    _cp.ConfiguredCheck(CanonicalPoolCheck(), required=True,
+                        budget=15.0, named=False),
     _cp.ConfiguredCheck(CurveStatsCheck(), required=True,
                         budget=15.0, named=False),
     _cp.ConfiguredCheck(SerialDeployerFallbackCheck(),

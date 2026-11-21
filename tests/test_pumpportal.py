@@ -10,8 +10,8 @@ import unittest
 
 from daemon.launch_scanner import pumpportal
 from daemon.launch_scanner.pumpportal import (
-    FREE_METHODS, PAID_METHODS, PumpPortalFeed, parse_migration,
-    parse_new_token,
+    FREE_METHODS, HANDSHAKE_BACKOFF_S, PAID_METHODS, PumpPortalFeed,
+    _is_handshake_failure, parse_migration, parse_new_token,
 )
 from daemon.launch_scanner.logstream import WSError
 
@@ -123,13 +123,18 @@ class FakeWS:
 
     def __init__(self, messages=(), fail_on="never"):
         self.messages = list(messages)
-        self.fail_on = fail_on  # "connect" | "recv" | "never"
+        # "connect" | "recv" | "handshake" | "handshake-rejected" | "never"
+        self.fail_on = fail_on
         self.sent = []
         self.closed = False
 
     def connect(self):
         if self.fail_on == "connect":
             raise WSError("connection refused (fake)")
+        if self.fail_on == "handshake":
+            raise WSError("connection closed during handshake")
+        if self.fail_on == "handshake-rejected":
+            raise WSError("websocket handshake rejected: 403")
 
     def send_text(self, text):
         self.sent.append(json.loads(text))
@@ -370,6 +375,90 @@ class EventStateTest(unittest.TestCase):
         out = feed.drain()
         self.assertEqual(len(out), 1)
         self.assertTrue(out[0]["state_from_event"])
+
+
+class HandshakeBackoffTest(unittest.TestCase):
+    """2026-11-20: a refused handshake is a possible server ban, not
+    a flapping socket. It waits one hour; a mid-stream drop keeps the
+    normal exponential ladder. Retrying a ban on the ~10 min ladder
+    is reconnect spam that can extend the ban."""
+
+    def test_classifier_spots_both_handshake_forms(self):
+        self.assertTrue(_is_handshake_failure(
+            WSError("connection closed during handshake")))
+        self.assertTrue(_is_handshake_failure(
+            WSError("websocket handshake rejected: 403")))
+
+    def test_classifier_rejects_mid_stream_drops(self):
+        self.assertFalse(_is_handshake_failure(
+            WSError("server closed the stream")))
+        self.assertFalse(_is_handshake_failure(
+            WSError("connection refused (fake)")))
+        self.assertFalse(_is_handshake_failure(
+            WSError("socket dropped (fake)")))
+
+    def test_handshake_failure_waits_the_long_backoff(self):
+        feed, _ = _feed_with(backoff_base_s=10.0, backoff_max_s=600.0)
+        wait = feed._wait_after_failure(
+            WSError("connection closed during handshake"))
+        self.assertEqual(wait, HANDSHAKE_BACKOFF_S)
+        self.assertEqual(wait, 3600.0)
+
+    def test_handshake_rejection_waits_the_long_backoff(self):
+        feed, _ = _feed_with(backoff_base_s=10.0, backoff_max_s=600.0)
+        wait = feed._wait_after_failure(
+            WSError("websocket handshake rejected: 403"))
+        self.assertEqual(wait, HANDSHAKE_BACKOFF_S)
+
+    def test_long_backoff_survives_repeat_refusals(self):
+        # The long wait is a constant, never consumed: every repeat
+        # refusal waits the full hour again, and the normal ladder
+        # is untouched (a later mid-stream drop still starts at base).
+        feed, _ = _feed_with(backoff_base_s=10.0, backoff_max_s=600.0)
+        for _ in range(3):
+            self.assertEqual(feed._wait_after_failure(
+                WSError("connection closed during handshake")),
+                HANDSHAKE_BACKOFF_S)
+        self.assertEqual(feed._backoff, 10.0)
+        wait = feed._next_backoff()
+        self.assertGreaterEqual(wait, 8.0)   # 10 * 0.8 jitter floor
+        self.assertLessEqual(wait, 12.0)     # 10 * 1.2 jitter ceiling
+
+    def test_mid_stream_drop_keeps_exponential_backoff(self):
+        feed, _ = _feed_with(backoff_base_s=10.0, backoff_max_s=600.0)
+        wait = feed._wait_after_failure(WSError("server closed the stream"))
+        self.assertGreaterEqual(wait, 8.0)   # 10 * 0.8 jitter floor
+        self.assertLessEqual(wait, 12.0)     # 10 * 1.2 jitter ceiling
+        # ... and the ladder keeps doubling on repeat drops.
+        wait2 = feed._wait_after_failure(WSError("server closed the stream"))
+        self.assertGreaterEqual(wait2, 16.0)
+        self.assertLessEqual(wait2, 24.0)
+
+    def test_handshake_refusal_makes_one_attempt_only(self):
+        # Thread level: a refused handshake means the next attempt is
+        # an hour out, so no second connect happens in the window —
+        # while a mid-stream drop retries on the short ladder.
+        feed, fakes = _feed_with(fail_on="handshake")
+        feed.start()
+        try:
+            time.sleep(2.0)
+            self.assertEqual(len(fakes), 1)
+            self.assertTrue(feed._thread.is_alive())
+        finally:
+            feed.stop()
+            feed._thread.join(timeout=5)
+            self.assertFalse(feed._thread.is_alive())
+
+    def test_mid_stream_drop_retries_in_the_same_window(self):
+        feed, fakes = _feed_with(fail_on="recv", backoff_base_s=1.0,
+                                 backoff_max_s=1.0)
+        feed.start()
+        try:
+            time.sleep(2.6)
+            self.assertGreaterEqual(len(fakes), 2)
+            self.assertTrue(feed._thread.is_alive())
+        finally:
+            feed.stop()
 
 
 if __name__ == "__main__":

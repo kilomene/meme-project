@@ -46,9 +46,25 @@ PUMPPORTAL_WS_URL = "wss://pumpportal.fun/api/data"
 FREE_METHODS = ("subscribeNewToken", "subscribeMigration")
 PAID_METHODS = ("subscribeTokenTrade", "subscribeAccountTrade")
 
+# A server that REFUSES the handshake is not a flapping socket — it is
+# a closed endpoint (ban / outage). Retrying it on the normal ladder
+# (10s doubling to 600s) looks like reconnect spam and can extend the
+# ban. A refused handshake waits one hour before the next attempt, and
+# the long wait is a constant: it is never consumed or decayed, so a
+# repeat refusal waits the full hour again.
+HANDSHAKE_BACKOFF_S = 3600.0
+
 # PumpPortal payload txType values we handle.
 TXT_CREATE = "create"    # new token
 TXT_MIGRATE = "migrate"  # graduation to PumpSwap / Raydium
+
+
+def _is_handshake_failure(exc: BaseException) -> bool:
+    """True when the server refused the connection during the WebSocket
+    handshake — "connection closed during handshake" or a "websocket
+    handshake rejected" — as opposed to a healthy connection that
+    dropped mid-stream. A refusal is a possible ban; a drop is not."""
+    return "handshake" in str(exc).lower()
 
 
 def _s(value: Any) -> str:
@@ -306,18 +322,39 @@ class PumpPortalFeed:
     def _reset_backoff(self) -> None:
         self._backoff = self._base
 
+    def _wait_after_failure(self, exc: BaseException) -> float:
+        """Wait before the next reconnect attempt after a failure.
+
+        A refused handshake (possible server ban) waits the long
+        backoff and does NOT consume the normal ladder — a repeat
+        refusal waits the full hour again. A mid-stream drop uses the
+        normal exponential backoff.
+        """
+        if _is_handshake_failure(exc):
+            logger.warning(
+                "pumpportal server refused the handshake (possible "
+                "ban) — reconnecting in %.0fs", HANDSHAKE_BACKOFF_S)
+            return HANDSHAKE_BACKOFF_S
+        logger.warning("pumpportal connection failed: %s", exc)
+        return self._next_backoff()
+
     def _run(self) -> None:
         """Reconnect loop: one connection at a time, exponential backoff."""
         while not self._stop.is_set():
+            wait: Optional[float] = None
             try:
                 self._serve()
             except Exception as exc:
                 self._note_error(exc)
-                logger.warning("pumpportal connection failed: %s", exc)
+                wait = self._wait_after_failure(exc)
             self._set_healthy(False)
             if self._stop.is_set():
                 break
-            wait = self._next_backoff()
+            if wait is None:
+                # _serve returned cleanly without the stop flag (the
+                # recv loop only exits on stop, so this should not
+                # happen) — treat it as a plain drop.
+                wait = self._next_backoff()
             logger.warning("pumpportal reconnecting in %.0fs "
                            "(attempt backoff)", wait)
             if self._stop.wait(wait):

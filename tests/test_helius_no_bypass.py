@@ -64,9 +64,10 @@ ALLOWLIST = {
         True, "paced _verify_helius_key"),
     "daemon/launch_scanner/helius_vault.py": (
         False, "builds a surrogate Helius URL only; makes no HTTP "
-        "calls itself. NOT wired into the live path (2026-11-18): "
-        "the vault surrogate returns HTTP 401 from this VM, so "
-        "reserves.rpc keeps disk keys until a re-probe shows 200"),
+        "calls itself. WIRED into the live path 2026-11-20 "
+        "(re-probe returned HTTP 200 — the 2026-11-18 401 is "
+        "gone); reserves.rpc_url_pairs appends it as a third "
+        "Helius key source, fail-soft to disk keys"),
     "daemon/launch_scanner/__init__.py": (
         False, "builds the Helius URL only to hand it to the paced "
         "LogStream; its own urlopen calls are Telegram/DexScreener"),

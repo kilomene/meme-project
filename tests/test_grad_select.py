@@ -178,6 +178,11 @@ def _fake_curve_stats(addr):
 
 GS._curve_stats = _fake_curve_stats
 GS._creator_from_oldest_tx = lambda sig: {"sig-fb": TRADER_OK}.get(sig)
+# Canonical chain fallback (2026-11-20): stubbed to fail closed so
+# this suite stays offline — the fallback's live behavior is covered
+# by tests/test_canonical_fallback.py with a fake reserves module.
+GS._canonical_pool_from_chain = \
+    lambda curve_addr, pool, created_ts: None
 
 
 class _FakeSat:

@@ -83,6 +83,7 @@ class _Ctx:
         self._real["pacer"] = reserves._pacer
         self._real["attempt"] = reserves._rpc_attempt
         self._real["keys"] = reserves._helius_keys
+        self._real["vault_url"] = reserves._vault_url
         reserves.HOME = self.home
         reserves._PUBLIC_BUDGET = None
         return self
@@ -93,6 +94,7 @@ class _Ctx:
         reserves._pacer = self._real["pacer"]
         reserves._rpc_attempt = self._real["attempt"]
         reserves._helius_keys = self._real["keys"]
+        reserves._vault_url = self._real["vault_url"]
         return False
 
     def patch(self, pacer, attempt, keys=("KEY-A", "KEY-B")):
@@ -272,7 +274,49 @@ def test_source_resets_on_failure():
               reserves.last_rpc_source() is None)
 
 
+def test_rpc_url_pairs_vault_key():
+    """rpc_url_pairs includes the vault URL when the surrogate is
+    available, and is disk-keys-only when it is not (2026-11-20).
+
+    No network, no live state: _vault_url is patched to a fake
+    surrogate URL or None; the real helius_vault is never called."""
+    with _Ctx() as c:
+        c.patch(_FakePacer(True), _FakeAttempt({}),
+                keys=("KEY-A", "KEY-B"))
+        # Vault available: a third Helius pair, stable bucket.
+        reserves._vault_url = lambda: (
+            "https://mainnet.helius-rpc.com/?api-key=hsurr:AAA")
+        pairs = reserves.rpc_url_pairs()
+        helius = [p for p in pairs if "helius-rpc.com" in p[0]]
+        check("vault: surrogate available adds a third Helius pair",
+              len(helius) == 3)
+        check("vault: vault pair URL is the surrogate URL",
+              helius[-1][0] == "https://mainnet.helius-rpc.com/"
+              "?api-key=hsurr:AAA")
+        check("vault: vault pair carries the stable vault bucket",
+              helius[-1][1] == reserves._VAULT_BUCKET)
+        # A rotated surrogate value must map to the SAME bucket
+        # (the bucket is keyed on the credential, not the surrogate,
+        # or the vault key would never be paced).
+        reserves._vault_url = lambda: (
+            "https://mainnet.helius-rpc.com/?api-key=hsurr:BBB")
+        pairs2 = reserves.rpc_url_pairs()
+        helius2 = [p for p in pairs2 if "helius-rpc.com" in p[0]]
+        check("vault: rotated surrogate keeps the same bucket",
+              helius2[-1][1] == reserves._VAULT_BUCKET)
+        # Vault unavailable: disk keys + public only, unchanged.
+        reserves._vault_url = lambda: None
+        pairs3 = reserves.rpc_url_pairs()
+        helius3 = [p for p in pairs3 if "helius-rpc.com" in p[0]]
+        check("vault: surrogate None gives disk keys only",
+              len(helius3) == 2)
+        check("vault: public endpoint still last",
+              pairs3[-1] == ("https://api.mainnet-beta.solana.com",
+                             None))
+
+
 def main():
+    test_rpc_url_pairs_vault_key()
     test_helius_ok_never_touches_public()
     test_helius_429_falls_back_to_public_once()
     test_public_429_hard_stop_no_retry()
