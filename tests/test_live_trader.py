@@ -198,7 +198,12 @@ def main():
         tally_launches, updated=now, wm_ts=now * 1000.0)
 
     def cand(mint, symbol="TEST", source="pumpportal-migration",
-             created_offset=600, pool="pool1"):
+             created_offset=10, pool="pool1"):
+        # P1-4 (2026-11-22): the fixture was 600s old, so Rule A
+        # (30s, Nov 16) rejected the "pass" case as slow_entry and
+        # the dedupe rows never opened. A fresh graduation (10s)
+        # keeps every case inside the 30s bar with headroom for the
+        # suite's own runtime.
         return {"mint": mint, "symbol": symbol, "source": source,
                 "created_ts": now - created_offset,
                 "pool_address": pool, "dex": "pumpswap"}

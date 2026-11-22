@@ -217,28 +217,45 @@ res.rpc_url_pairs = _real_pairs
 res._rpc_attempt = _real_attempt
 
 # 10. reserves._rpc_attempt: HTTP 200 + error -32005 counts as 429.
-import urllib.request as _urlreq
-
-_real_urlopen = _urlreq.urlopen
-
-
-class _FakeResp:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self):
-        return b'{"result": null, "error": {"code": -32005, "message": "rate limited"}}'
+# (2026-11-22: the transport moved to a curl subprocess on 2026-11-20,
+# so the old urllib.urlopen mock never ran — mock subprocess.run the
+# way test_reserves_curl.py does. The URL travels in a -K config file,
+# never on the argv, so the fake only needs to return the scripted
+# stdout; _rpc_attempt still writes + deletes a real temp config.)
+import json as _json
 
 
-_urlreq.urlopen = lambda *a, **k: _FakeResp()
-_result, _kind, _el = res._rpc_attempt(
-    "https://mainnet.helius-rpc.com/?api-key=k", b"{}",
-    "getSlot", "mainnet.helius-rpc.com", 5)
-check("reserves: -32005 JSON-RPC error is a 429", _kind == "429")
-_urlreq.urlopen = _real_urlopen
+class _FakeCurlProc:
+    def __init__(self, stdout):
+        self.returncode = 0
+        self.stdout = stdout
+        self.stderr = b""
+
+
+def _fake_curl_run(code):
+    payload = {"jsonrpc": "2.0", "id": 1, "result": None,
+               "error": {"code": code, "message": "rate limited"}}
+    out = _json.dumps(payload).encode() + b"\n__HTTP_STATUS__:200"
+
+    def _run(argv, **kw):
+        return _FakeCurlProc(out)
+
+    return _run
+
+
+class _FakeCurlModule:
+    def __init__(self, run):
+        self.run = staticmethod(run)
+
+
+_real_subprocess = res.subprocess
+for _code in (-32005, -32029):
+    res.subprocess = _FakeCurlModule(_fake_curl_run(_code))
+    _result, _kind, _el = res._rpc_attempt(
+        "https://mainnet.helius-rpc.com/?api-key=k", b"{}",
+        "getSlot", "mainnet.helius-rpc.com", 5)
+    check("reserves: %d JSON-RPC error is a 429" % _code, _kind == "429")
+res.subprocess = _real_subprocess
 
 # 11. deployers + smartmoney share one pacer bucket (main key):
 #     a 429 via smartmoney blocks deployers with zero HTTP.

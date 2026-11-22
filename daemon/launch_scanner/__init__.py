@@ -4502,7 +4502,16 @@ class LaunchScanner(Daemon):
         # the gate. Fail-closed: halted lane => no paper entries, alerts
         # still fire.
         try:
-            import killswitch  # noqa: PLC0415
+            # P1-1 (2026-11-22): package-qualified import first, bare
+            # fallback — the bare `import killswitch` alone raises
+            # ModuleNotFoundError when the daemon runs as
+            # `python3 -m daemon.launch_scanner` (launch_scanner/ is
+            # not on sys.path), which fail-closed EVERY degen paper
+            # entry. Same two-step pattern as grad.py:48-59.
+            try:
+                from daemon.launch_scanner import killswitch  # noqa: PLC0415
+            except Exception:
+                import killswitch  # noqa: PLC0415
             if not killswitch.gate("main"):
                 card["note"] = ("killswitch: main lane halted — "
                                 "alert only, no paper entry")

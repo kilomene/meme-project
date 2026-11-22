@@ -24,6 +24,7 @@ from daemon.launch_scanner import grad as GATED
 from daemon.launch_scanner import grad_raw as GR
 from daemon.launch_scanner import pumpportal as PP
 from daemon.launch_scanner import killswitch as KS
+from daemon.launch_scanner import saturation as S
 
 fails = []
 
@@ -73,6 +74,43 @@ check("conversion: unknown venue still rejected (fail closed)",
 check("conversion: converted row passes the gated engine filter",
       cand is not None
       and GATED.is_graduation_candidate(cand, NOW) is not None)
+
+# ---------------- filter data stubs (2026-11-22) ----------------
+# The raw lane gates entries on grad_select's four filters since
+# 2026-11-10: without deployer/curve data the shared filter
+# fail-closes (unknown_serial) and the stream item never opens.
+# Seed the shared select index through GR._select (the exact object
+# the lane code calls), same shapes as test_grad_raw.py. No network.
+SEL = GR._select
+SEL._index_refresh = lambda now: None
+SEL._INDEX["available"] = True
+SEL._INDEX["coverage_start"] = NOW - 90000
+SEL._INDEX["by_mint"][MINT] = {
+    "trader": "Trader111", "ts": NOW - 60,
+    "bonding_curve": "CurveVenue"}
+SEL._INDEX["by_trader"]["Trader111"] = [NOW - 60]
+SEL._INDEX["by_mig"][MINT] = {"pool": "PoolReal", "ts": NOW}
+SEL._curve_stats = lambda addr: {
+    "trades": 80, "created_ts": NOW - 60, "oldest_sig": "sig-venue",
+    "capped": False, "exhausted": True}
+
+
+class _FakeSat:
+    def __init__(self):
+        self.updated = NOW
+
+    def _refresh_if_stale(self):
+        return {"updated": self.updated, "wm_ts": NOW * 1000,
+                "launches": {}}
+
+    def _norm(self, s):
+        return str(s or "").strip().upper().lstrip("$").strip()
+
+    def rolling_count(self, state, symbol, window_s=86400, now_s=None):
+        return S.rolling_count(state, symbol, window_s, now_s)
+
+
+SEL._saturation = _FakeSat()
 
 # ---------------- scan level: stream entry actually opens ----------
 _ks_tmp = tempfile.mkdtemp(prefix="venue-ks-")

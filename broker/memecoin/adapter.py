@@ -25,6 +25,8 @@ State lives under data_dir (default: $FOREX_AGENT_HOME/data/memecoin):
 See RUNTIME.md for the full contract.
 """
 
+import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -77,9 +79,26 @@ def _read_json(path: Path, default):
 
 
 def _write_json_atomic(path: Path, obj) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2))
+    """Atomic JSON write: per-process tmp file + fsync + os.replace
+    + directory fsync (killswitch/grad pattern, P1-3 2026-11-22).
+    The tmp name carries the pid so two processes can never share
+    (and interleave) one tmp file — the old fixed `.tmp` name let
+    concurrent writers interleave; the missing fsyncs let a hard
+    reset come back with a hollow/stale file."""
+    tmp = Path("%s.tmp.%d" % (path, os.getpid()))
+    with open(tmp, "w") as fh:
+        fh.write(json.dumps(obj, indent=2))
+        fh.flush()
+        os.fsync(fh.fileno())
     os.replace(tmp, path)
+    try:
+        dfd = os.open(str(path.parent) or ".", os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
 
 
 class MemecoinAdapter(BrokerAdapter):
@@ -168,6 +187,43 @@ class MemecoinAdapter(BrokerAdapter):
             "next_ticket": self._next_ticket,
             "updated_at": _utcnow().isoformat(),
         })
+
+    def _lock_path(self) -> Path:
+        return self._data_dir / "paper_state.lock"
+
+    @contextlib.contextmanager
+    def _state_lock(self):
+        """Exclusive inter-process lock spanning a read-modify-write
+        section on the paper state + idempotency store + fills
+        journal (P1-3, 2026-11-22). Same pattern as
+        killswitch._lock / grad._ledger_lock: several daemon
+        processes (launch_scanner, ceo-trader, mirror-exits, agent
+        backend) all submit through adapters sharing one data dir,
+        and without the lock two processes load the same state, each
+        fill, and the second save silently drops the first's fill
+        (and the check-then-put on the idempotency store can
+        double-fill one key). The lock fd is released automatically
+        if the holder dies, so a crashed writer can never wedge
+        the files."""
+        fd = os.open(str(self._lock_path()),
+                     os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
+    def _refresh_locked(self) -> None:
+        """Re-read on-disk state + invalidate the fills cache.
+        Call immediately after acquiring _state_lock: the in-memory
+        copy loaded at __init__ is stale the moment another process
+        saves, and the per-process fill-key cache predates the other
+        process's journal appends."""
+        self._load_state()
+        self._fill_keys_cache = None
 
     def _fills_path(self) -> Path:
         return self._data_dir / "fills.jsonl"
@@ -613,6 +669,23 @@ class MemecoinAdapter(BrokerAdapter):
             raise BrokerError(INVALID_SYMBOL,
                               f"unknown memecoin symbol {req.symbol!r}")
 
+        # P1-3 (2026-11-22): the idempotency check, fill, and put
+        # are one atomic section under the state lock — a second
+        # process must not pass the same check while this fill is
+        # in flight. The price fetch and the (devnet) on-chain
+        # transfer ride inside the lock too: splitting it around
+        # the transfer would let a second process pass the same
+        # idempotency check and transfer first.
+        with self._state_lock():
+            self._refresh_locked()
+            return self._submit_solana(req, symbol)
+
+    def _submit_solana(self, req: OrderRequest,
+                       symbol: str) -> OrderResult:
+        """Solana paper/devnet fill. Caller must hold _state_lock
+        (and have refreshed state): this is the read-modify-write
+        section — idempotency check, fill, journal, idempotency put
+        — that the lock serializes across processes."""
         # Idempotency: a repeated key replays the original fill — the
         # position is never opened twice.
         if req.idempotency_key:
@@ -841,12 +914,17 @@ class MemecoinAdapter(BrokerAdapter):
         if self._mode == "live":
             raise BrokerError(BROKER_UNAVAILABLE,
                               "live memecoin execution is not implemented")
-        p = self._positions.get(str(ticket))
-        if p is None:
-            raise BrokerError(INVALID_ORDER,
-                              f"no open paper position with ticket {ticket}")
-        p["sl"], p["tp"] = sl, tp
-        self._save_state()
+        # P1-3: same lock + refresh as submit_order — the position
+        # read and the save are one atomic section.
+        with self._state_lock():
+            self._refresh_locked()
+            p = self._positions.get(str(ticket))
+            if p is None:
+                raise BrokerError(
+                    INVALID_ORDER,
+                    f"no open paper position with ticket {ticket}")
+            p["sl"], p["tp"] = sl, tp
+            self._save_state()
         logger.info("paper modify ticket %s: SL=%.9f TP=%.9f", ticket, sl, tp)
 
     def close_position(self, ticket: int) -> float:
@@ -861,23 +939,28 @@ class MemecoinAdapter(BrokerAdapter):
         if self._mode == "live":
             raise BrokerError(BROKER_UNAVAILABLE,
                               "live memecoin execution is not implemented")
-        p = self._positions.get(str(ticket))
-        if p is None:
-            raise BrokerError(INVALID_ORDER,
-                              f"no open paper position with ticket {ticket}")
-        # Price FIRST: if the quote fails the position stays untouched.
-        price_sol = self._price_sol(p["symbol"])
-        del self._positions[str(ticket)]
-        proceeds = p["tokens"] * price_sol
-        realized = (price_sol - p["entry_price_sol"]) * p["tokens"]
-        self._balance_sol += proceeds
-        self._save_state()
-        self._journal_fill({
-            "ticket": ticket, "kind": "CLOSE", "symbol": p["symbol"],
-            "volume_sol": proceeds, "tokens": p["tokens"],
-            "price_sol": price_sol, "realized_pnl_sol": realized,
-            "balance_sol_after": self._balance_sol,
-        })
+        # P1-3: the position read, balance mutation, save, and
+        # journal are one atomic section under the state lock.
+        with self._state_lock():
+            self._refresh_locked()
+            p = self._positions.get(str(ticket))
+            if p is None:
+                raise BrokerError(
+                    INVALID_ORDER,
+                    f"no open paper position with ticket {ticket}")
+            # Price FIRST: if the quote fails the position stays untouched.
+            price_sol = self._price_sol(p["symbol"])
+            del self._positions[str(ticket)]
+            proceeds = p["tokens"] * price_sol
+            realized = (price_sol - p["entry_price_sol"]) * p["tokens"]
+            self._balance_sol += proceeds
+            self._save_state()
+            self._journal_fill({
+                "ticket": ticket, "kind": "CLOSE", "symbol": p["symbol"],
+                "volume_sol": proceeds, "tokens": p["tokens"],
+                "price_sol": price_sol, "realized_pnl_sol": realized,
+                "balance_sol_after": self._balance_sol,
+            })
         logger.info("paper CLOSE ticket %s (%s): %+.9f SOL realized",
                     ticket, p["symbol"], realized)
         return price_sol
@@ -897,23 +980,28 @@ class MemecoinAdapter(BrokerAdapter):
         if self._mode == "live":
             raise BrokerError(BROKER_UNAVAILABLE,
                               "live memecoin execution is not implemented")
-        p = self._positions.get(str(ticket))
-        if p is None:
-            raise BrokerError(INVALID_ORDER,
-                              f"no open paper position with ticket {ticket}")
-        price_sol = float(price_sol)
-        del self._positions[str(ticket)]
-        proceeds = p["tokens"] * price_sol
-        realized = (price_sol - p["entry_price_sol"]) * p["tokens"]
-        self._balance_sol += proceeds
-        self._save_state()
-        self._journal_fill({
-            "ticket": ticket, "kind": "CLOSE", "symbol": p["symbol"],
-            "volume_sol": proceeds, "tokens": p["tokens"],
-            "price_sol": price_sol, "realized_pnl_sol": realized,
-            "balance_sol_after": self._balance_sol,
-            "close_reason": reason or "explicit",
-        })
+        # P1-3: the position read, balance mutation, save, and
+        # journal are one atomic section under the state lock.
+        with self._state_lock():
+            self._refresh_locked()
+            p = self._positions.get(str(ticket))
+            if p is None:
+                raise BrokerError(
+                    INVALID_ORDER,
+                    f"no open paper position with ticket {ticket}")
+            price_sol = float(price_sol)
+            del self._positions[str(ticket)]
+            proceeds = p["tokens"] * price_sol
+            realized = (price_sol - p["entry_price_sol"]) * p["tokens"]
+            self._balance_sol += proceeds
+            self._save_state()
+            self._journal_fill({
+                "ticket": ticket, "kind": "CLOSE", "symbol": p["symbol"],
+                "volume_sol": proceeds, "tokens": p["tokens"],
+                "price_sol": price_sol, "realized_pnl_sol": realized,
+                "balance_sol_after": self._balance_sol,
+                "close_reason": reason or "explicit",
+            })
         logger.info("paper CLOSE@%s ticket %s (%s): %+.9f SOL realized",
                     price_sol, ticket, p["symbol"], realized)
         return price_sol

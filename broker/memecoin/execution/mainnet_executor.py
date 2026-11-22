@@ -60,7 +60,8 @@ import time
 import urllib.request
 from typing import Any, Dict, Optional
 
-from broker import BROKER_UNAVAILABLE, CONFIG_INVALID, BrokerError
+from broker import (BROKER_UNAVAILABLE, CONFIG_INVALID,
+                    CREDENTIALS_INVALID, BrokerError)
 from broker.memecoin.execution import fee_policy as fee_policy_mod
 from broker.memecoin.execution import rpc as rpc_mod
 from broker.memecoin.execution import signer as signer_mod
