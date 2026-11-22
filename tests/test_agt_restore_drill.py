@@ -39,8 +39,12 @@ FAILS = []
 PASSES = [0]
 
 FAKE_ENV = {
-    "HELIUS_API_KEY": "TEST-HELIUS-KEY-AAAAAAAA",
-    "TELEGRAM_BOT_TOKEN": "TEST-TELEGRAM-TOKEN-CCCCCCCC",
+    # Well-known public placeholder shapes, never real values and
+    # never the "TEST-" placeholder prefix: credentials.py refuses
+    # TEST- values outright (2026-11-22), and the GitHub secret
+    # guard allowlists exactly this UUID (RFC 4122 example).
+    "HELIUS_API_KEY": "123e4567-e89b-12d3-a456-426614174000",
+    "TELEGRAM_BOT_TOKEN": "123456789:fake-telegram-token",
 }
 
 VOID_MINT = "91GG7PWsUTmXwHcDtkoaEm77v1xc6NyQWoETFjrDpump"

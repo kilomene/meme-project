@@ -10,9 +10,12 @@ test.
 
 No network. No live files are edited. Plain script — run directly
 with the venv python, not via pytest. Fake credential values used
-here are obvious placeholders (TEST-...) and never touch a live path:
-every test that needs a home uses a scratch temp dir, and the
-dashboard/supervisor tests never run against the real
+here are well-known public placeholders (RFC 4122 example UUID, nil
+UUID, short fake token), never real values and never the "TEST-"
+placeholder prefix — credentials.py refuses TEST- values outright
+(2026-11-22), and the GitHub secret guard allowlists exactly these
+UUIDs. Every test that needs a home uses a scratch temp dir, and
+the dashboard/supervisor tests never run against the real
 ~/.forex-agent.
 """
 
@@ -58,11 +61,18 @@ def skip(name, reason):
 
 
 FAKE_ENV = {
-    "HELIUS_API_KEY": "TEST-HELIUS-KEY-AAAAAAAA",
-    "HELIUS_API_KEY_DISCOVERY": "TEST-HELIUS-DISCOVERY-KEY-BBBBBBBB",
-    "TELEGRAM_BOT_TOKEN": "TEST-TELEGRAM-TOKEN-CCCCCCCC",
-    "ALCHEMY_API_KEY": "TEST-ALCHEMY-KEY-DDDDDDDD",
-    "CHAINSTACK_ENDPOINT": "https://example.invalid/TEST-CHAINSTACK",
+    # Well-known public placeholder shapes, never real values and
+    # never the "TEST-" placeholder prefix: credentials.py refuses
+    # TEST- values outright (2026-11-22), and the GitHub secret
+    # guard allowlists exactly these two UUIDs (RFC 4122 example,
+    # nil UUID) — any other UUID-shaped fake would block the push.
+    # The Telegram fake keeps the digits: prefix but is far too
+    # short to match the bot-token shape the guard scans for.
+    "HELIUS_API_KEY": "123e4567-e89b-12d3-a456-426614174000",
+    "HELIUS_API_KEY_DISCOVERY": "00000000-0000-0000-0000-000000000000",
+    "TELEGRAM_BOT_TOKEN": "123456789:fake-telegram-token",
+    "ALCHEMY_API_KEY": "fake-alchemy-key",
+    "CHAINSTACK_ENDPOINT": "https://example.invalid/fake-chainstack",
     "HELIUS_ALERT_CHAT_ID": "123456789",
 }
 
@@ -157,11 +167,55 @@ with tempfile.TemporaryDirectory() as tmp:
     check("credentials: Alchemy bridge lands at $HOME/alchemy/api_key",
           os.path.isfile(alch)
           and open(alch).read().strip() == FAKE_ENV["ALCHEMY_API_KEY"])
+    # SEED-ONLY (2026-11-22): re-bridging an already-seeded home
+    # overwrites nothing, even with different values.
     bridged2 = CREDS.bridge_files_from_env(
         home, {"HELIUS_API_KEY": "x", "TELEGRAM_BOT_TOKEN": "y"})
-    check("credentials: bridge skips absent env vars (no overwrite)",
-          [b[0] for b in bridged2] == ["HELIUS_API_KEY",
-                                      "TELEGRAM_BOT_TOKEN"])
+    check("credentials: bridge never overwrites an existing file",
+          bridged2 == []
+          and open(os.path.join(home, "helius", "api_key")).read().strip()
+          == FAKE_ENV["HELIUS_API_KEY"]
+          and open(os.path.join(home, "telegram", "bot_token")
+                   ).read().strip() == FAKE_ENV["TELEGRAM_BOT_TOKEN"])
+    # Subset env bridges only the present vars (skips absent).
+    with tempfile.TemporaryDirectory() as tmp2:
+        home2 = os.path.join(tmp2, ".forex-agent")
+        bridged3 = CREDS.bridge_files_from_env(
+            home2, {"HELIUS_API_KEY": FAKE_ENV["HELIUS_API_KEY"],
+                    "TELEGRAM_BOT_TOKEN": FAKE_ENV["TELEGRAM_BOT_TOKEN"]})
+        check("credentials: bridge skips absent env vars",
+              [b[0] for b in bridged3] == ["HELIUS_API_KEY",
+                                          "TELEGRAM_BOT_TOKEN"])
+
+# Placeholder guard (2026-11-22): TEST- values are refused at the
+# check and never bridged, so a test run can never plant a dead key
+# in a live home again.
+check("credentials: TEST- placeholder values are detected",
+      CREDS.placeholder_values(
+          {"HELIUS_API_KEY": "TEST-HELIUS-KEY-AAAAAAAA",
+           "TELEGRAM_BOT_TOKEN": "TEST-TELEGRAM-TOKEN-CCCCCCCC"})
+      == ["HELIUS_API_KEY", "TELEGRAM_BOT_TOKEN"])
+try:
+    CREDS.check_credentials(
+        {"HELIUS_API_KEY": "TEST-HELIUS-KEY-AAAAAAAA",
+         "TELEGRAM_BOT_TOKEN": "TEST-TELEGRAM-TOKEN-CCCCCCCC"})
+    check("credentials: check_credentials raises on TEST- values", False)
+except CREDS.CredentialError as exc:
+    check("credentials: check_credentials raises on TEST- values", True)
+    check("credentials: placeholder error names the vars, no values",
+          "HELIUS_API_KEY" in str(exc)
+          and "TELEGRAM_BOT_TOKEN" in str(exc)
+          and "TEST-" not in str(exc))
+with tempfile.TemporaryDirectory() as tmp:
+    home = os.path.join(tmp, ".forex-agent")
+    bridged = CREDS.bridge_files_from_env(
+        home, {"HELIUS_API_KEY": "TEST-HELIUS-KEY-AAAAAAAA",
+               "TELEGRAM_BOT_TOKEN": "TEST-TELEGRAM-TOKEN-CCCCCCCC"})
+    check("credentials: bridge never writes a TEST- value",
+          bridged == []
+          and not os.path.exists(os.path.join(home, "helius", "api_key"))
+          and not os.path.exists(
+              os.path.join(home, "telegram", "bot_token")))
 
 # Preflight CLI never prints a value.
 proc = subprocess.run(
@@ -180,6 +234,17 @@ proc = subprocess.run(
 check("credentials: --preflight exits 1 with credentials missing",
       proc.returncode == 1
       and "HELIUS_API_KEY" in proc.stdout + proc.stderr)
+# Home guard (2026-11-22): preflight never defaults to the live
+# ~/.forex-agent home — FOREX_AGENT_HOME must be set explicitly.
+env_no_home = {k: v for k, v in os.environ.items()
+               if k != "FOREX_AGENT_HOME"}
+env_no_home.update(FAKE_ENV)
+proc = subprocess.run(
+    [sys.executable, os.path.join(AGT, "credentials.py"), "--preflight"],
+    env=env_no_home, capture_output=True, text=True)
+check("credentials: --preflight fails closed without FOREX_AGENT_HOME",
+      proc.returncode == 1
+      and "FOREX_AGENT_HOME" in proc.stdout + proc.stderr)
 
 # ---------------- scheduler enumeration ----------------
 # Expected inventory verified against the live scheduler (cron.list)

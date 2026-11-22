@@ -29,6 +29,7 @@ One connection, consolidated subscriptions (free-tier WSS allows
 import base64
 import json
 import logging
+import random
 import threading
 import time
 
@@ -269,7 +270,14 @@ class ArmedWatcher:
                         "WSS handshake, exit pricing on polled quotes")
                     quiet_logged = True
                 self._set_state("STALE")
-                if self._stop.wait(5.0):
+                # Jittered re-check (2026-11-22 herd fix): every
+                # watcher sleeps a fixed 5s here, so they all wake
+                # in lockstep the moment quiet clears and contend
+                # for one pacer token. A 0-2s jitter spreads them
+                # (kept short so a watcher still re-checks well
+                # inside the 8s resume window the quiet tests
+                # allow).
+                if self._stop.wait(5.0 + random.uniform(0.0, 2.0)):
                     break
                 continue
             quiet_logged = False
@@ -285,7 +293,7 @@ class ArmedWatcher:
                         "resolves the probe")
                     probe_logged = True
                 self._set_state("STALE")
-                if self._stop.wait(5.0):
+                if self._stop.wait(5.0 + random.uniform(0.0, 2.0)):
                     break
                 continue
             probe_logged = False
@@ -314,7 +322,8 @@ class ArmedWatcher:
                             "polled quotes", remaining)
                         guard_hot_logged = True
                     self._set_state("STALE")
-                    if self._stop.wait(min(5.0, remaining)):
+                    if self._stop.wait(min(5.0, remaining)
+                                      + random.uniform(0.0, 2.0)):
                         break
                     continue
             guard_hot_logged = False
@@ -343,7 +352,7 @@ class ArmedWatcher:
                             "polled quotes")
                         pacer_logged = True
                     self._set_state("STALE")
-                    if self._stop.wait(5.0):
+                    if self._stop.wait(5.0 + random.uniform(0.0, 2.0)):
                         break
                     continue
             pacer_logged = False
@@ -378,7 +387,10 @@ class ArmedWatcher:
             with self._lock:
                 self._down_since = time.time()
                 self._subs = {}
-            if self._stop.wait(backoff):
+            # Jittered backoff (2026-11-22 herd fix): watchers that
+            # fail together share the same backoff ladder and would
+            # otherwise retry in lockstep.
+            if self._stop.wait(backoff * (1.0 + random.uniform(0.0, 0.5))):
                 break
             backoff = min(backoff * 2, 60.0)
 

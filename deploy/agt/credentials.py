@@ -26,6 +26,17 @@ Rules (standing):
     (reserves.py, smartmoney.py, funding_clusters.py, instant_safety.py,
     daemon/telegram/__init__.py, acquisition/providers/base.py) need
     no bridge and read env directly.
+  * HARD GUARDS (2026-11-22, root cause of the live credential
+    overwrite): (1) a value starting with "TEST-" is a test
+    placeholder, never a real credential — check_credentials()
+    refuses it and the bridge never writes it, so a test run can
+    never plant a dead key in a live home; (2) the bridge is
+    SEED-ONLY — it never overwrites an existing credential file
+    (a deployment home is seeded once, fresh; rotation is a
+    redeploy, never an overwrite); (3) preflight() requires
+    FOREX_AGENT_HOME to be set explicitly and never defaults to
+    the live ~/.forex-agent home — every legitimate caller
+    (start.sh, restore_drill.py, the tests) sets it.
 """
 
 from __future__ import annotations
@@ -145,12 +156,28 @@ def missing_required(env=None):
             if not (env.get(name) or "").strip()]
 
 
+def placeholder_values(env=None):
+    """Names of credentials holding a test placeholder value.
+
+    A value starting with "TEST-" is a test fixture, never a real
+    credential (real Helius keys are UUIDs, real Telegram tokens
+    are digits + 35 characters). Refusing them here is what stops
+    a test run from ever planting a dead key in a live home
+    (2026-11-22: a preflight run with the drill's TEST- env
+    overwrote the live helius/api_key and telegram/bot_token).
+    """
+    env = os.environ if env is None else env
+    return [c["env"] for c in CREDENTIALS
+            if (env.get(c["env"]) or "").strip().upper().startswith("TEST-")]
+
+
 def check_credentials(env=None):
     """Fail-closed startup check.
 
     Returns the list of configured credential names. Raises
     CredentialError naming every missing required variable when any
-    is absent. Never logs or returns a value.
+    is absent, and naming any placeholder ("TEST-") value when one
+    is present. Never logs or returns a value.
     """
     missing = missing_required(env)
     if missing:
@@ -159,6 +186,14 @@ def check_credentials(env=None):
             "Set them in the AGT vault (injected as environment "
             "variables) and restart the deployment. No default is "
             "used." % ", ".join(missing))
+    placeholders = placeholder_values(env)
+    if placeholders:
+        raise CredentialError(
+            "AGT startup refused: credential(s) %s hold a test "
+            "placeholder value. Set the real credential "
+            "in the AGT vault and restart the deployment. A "
+            "placeholder is never bridged to a file."
+            % ", ".join(placeholders))
     return present(env)
 
 
@@ -190,16 +225,24 @@ def bridge_files_from_env(home, env=None):
     """Write env credentials into the runtime file paths that file-only
     readers expect (0600, inside the deployment's private home).
 
-    Only writes a file when its env var is present and non-empty.
-    Existing files are left untouched when the env var is absent, so a
-    deployment that was seeded another way keeps working. Returns the
-    list of (env name, relative path) bridged — names only, no values.
+    SEED-ONLY (2026-11-22): a file that already exists is NEVER
+    overwritten — the bridge seeds a fresh deployment home once;
+    rotation is a redeploy, never an overwrite. A "TEST-" placeholder
+    value is never written either (check_credentials() refuses it
+    at preflight; the bridge also skips it when called directly).
+    Only writes a file when its env var is present, non-empty, and
+    not a placeholder. Existing files are left untouched when the
+    env var is absent, so a deployment that was seeded another way
+    keeps working. Returns the list of (env name, relative path)
+    bridged — names only, no values.
     """
     env = os.environ if env is None else env
     bridged = []
     for name, rel in FILE_ONLY_BRIDGE:
         value = (env.get(name) or "").strip()
         if not value:
+            continue
+        if value.upper().startswith("TEST-"):
             continue
         if rel == "alchemy/api_key":
             # File fallback is $HOME/alchemy/api_key; FOREX_AGENT_HOME
@@ -211,6 +254,8 @@ def bridge_files_from_env(home, env=None):
             target = os.path.join(home, "chainstack", "endpoint")
         else:
             target = os.path.join(home, rel)
+        if os.path.exists(target):
+            continue
         _write_0600(target, value)
         bridged.append((name, os.path.relpath(target, home)))
     return bridged
@@ -221,12 +266,22 @@ def preflight(home=None, env=None):
 
     Returns {"configured": [...], "bridged": [...],
              "vault_surrogate": bool}. Raises CredentialError on any
-    missing required credential. Logs names only.
+    missing required credential, on any "TEST-" placeholder value,
+    and when FOREX_AGENT_HOME is not set explicitly (the home is
+    never defaulted to the live ~/.forex-agent — 2026-11-22: that
+    default let a test preflight overwrite the live credential
+    files). Logs names only.
     """
     env = os.environ if env is None else env
-    home = home or env.get("FOREX_AGENT_HOME") or os.path.join(
-        os.path.expanduser("~"), ".forex-agent")
     configured = check_credentials(env)
+    if home is None:
+        home = env.get("FOREX_AGENT_HOME")
+    if not home:
+        raise CredentialError(
+            "AGT startup refused: FOREX_AGENT_HOME is not set. "
+            "Set it to the deployment's private home before "
+            "running the preflight; it is never defaulted to "
+            "~/.forex-agent.")
     bridged = bridge_files_from_env(home, env)
     return {
         "configured": configured,

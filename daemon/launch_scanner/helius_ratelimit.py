@@ -128,6 +128,37 @@ def _guard_home(home: Optional[str] = None) -> str:
     return os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 
 
+# 2026-11-22 (herd fix): lock contention is the NORMAL case when the
+# fleet wakes at once (quiet clear, cooldown expiry, mass restart) —
+# the old 50ms give-up (5 x 10ms) made every contender fall back to
+# a private bucket and fire at once (6 handshake 429s in one second
+# after the 15:03 quiet clear). The lock wait is therefore generous
+# relative to a hold (0.5s vs a ~1-2ms read+write: a herd of 22
+# contenders serializes in ~50ms), but bounded well under the 2s
+# the stuck-lock tests allow, so a genuinely stuck lock still fails
+# fast and soft. flock is released when a holder dies, so the wait
+# cannot stick on a dead process. Callers that time out on the lock
+# retry the transact inside their own wait budget (pacer acquire)
+# or degrade to the in-process guard (guard report) — never to an
+# unguarded call.
+_LOCK_WAIT_BUDGET_S = 0.5
+_LOCK_WAIT_POLL_S = 0.005
+
+
+def _flock_exclusive(lock_fh) -> bool:
+    """Take an exclusive flock, polling up to the budget. True when
+    held (caller must unlock), False on timeout. Never raises."""
+    deadline = time.monotonic() + _LOCK_WAIT_BUDGET_S
+    while True:
+        try:
+            fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except Exception:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(_LOCK_WAIT_POLL_S)
+
+
 class SharedGuard:
     """One rate-limit bucket per Helius key, shared across processes.
 
@@ -175,15 +206,7 @@ class SharedGuard:
         except Exception:
             return False
         try:
-            locked = False
-            for _ in range(5):
-                try:
-                    fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    locked = True
-                    break
-                except Exception:
-                    time.sleep(0.01)
-            if not locked:
+            if not _flock_exclusive(lock_fh):
                 return False
             try:
                 current = self._read_shared()
@@ -677,9 +700,14 @@ class SharedPacer:
 
     State lives in helius_pacer.json (bucket ids + floats only, never
     key material). Every mutation is a flock-protected atomic
-    read-modify-write. Never raises: on any file/lock error the
-    caller degrades to a per-process in-memory bucket (same
-    constants), never to nothing, never to a block."""
+    read-modify-write. Never raises. On a file/lock error the caller
+    degrades to a per-process in-memory bucket — EXCEPT in acquire(),
+    where shared state exists but is contended: there the caller
+    waits and retries the shared transact instead, because a
+    per-process bucket under contention hands every contender its
+    own full tokens and the herd fires at once (2026-11-22). The
+    local bucket is used only when no shared file exists yet
+    (first run)."""
 
     def __init__(self, home: Optional[str] = None) -> None:
         self._home = _guard_home(home)
@@ -704,15 +732,7 @@ class SharedPacer:
         except Exception:
             return False
         try:
-            locked = False
-            for _ in range(5):
-                try:
-                    fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    locked = True
-                    break
-                except Exception:
-                    time.sleep(0.01)
-            if not locked:
+            if not _flock_exclusive(lock_fh):
                 return False
             try:
                 tmp = "%s.tmp.%d" % (self._state_file, os.getpid())
@@ -748,15 +768,7 @@ class SharedPacer:
         except Exception:
             return None
         try:
-            locked = False
-            for _ in range(5):
-                try:
-                    fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    locked = True
-                    break
-                except Exception:
-                    time.sleep(0.01)
-            if not locked:
+            if not _flock_exclusive(lock_fh):
                 return None
             try:
                 now = time.time()
@@ -890,8 +902,26 @@ class SharedPacer:
                                      lambda st, t: self._try_take(
                                          st, t, priority))
             if outcome is None:
-                # Shared file unusable: local bucket, one shot.
-                return self._local_acquire(bucket, priority)
+                # Shared state unreachable. When the state file
+                # exists this is lock contention, not a missing
+                # file — and contention is exactly the herd case:
+                # falling back to a per-process bucket hands every
+                # contender its own full 2 tokens, so they all fire
+                # at once (2026-11-22: 6 handshake 429s in one
+                # second after the quiet clear, while the shared
+                # bucket held ~2 tokens). Fail closed instead:
+                # wait a little and retry the shared transact
+                # until the wait budget is gone. Only when there is
+                # no shared file at all (first run, nothing to
+                # serialize against) is the local bucket used.
+                if not os.path.exists(self._state_file):
+                    return self._local_acquire(bucket, priority)
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    return False
+                time.sleep(min(0.25, remaining)
+                           + random.random() * 0.05)
+                continue
             if outcome == "ok":
                 return True
             if outcome == "cooldown":
