@@ -32,13 +32,16 @@ import base64
 
 from ._base58 import b58decode, b58encode
 from . import token_decoder
+from daemon import solana_ids as _solana_ids
 
 DECODER_VERSION = "1.0.0"
 
-SYSTEM_PROGRAM_ID = "11111111111111111111111111111111"
-TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-ADDRESS_LOOKUP_TABLE_PROGRAM_ID = "AddressLookupTab1e1111111111111111111111111"
+# Canonical program IDs live in daemon/solana_ids.py — never
+# redefine the literals here (Phase 2, D-01/D-04/D-05).
+SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
+TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
+ADDRESS_LOOKUP_TABLE_PROGRAM_ID = _solana_ids.ADDRESS_LOOKUP_TABLE_PROGRAM_ID
 
 KNOWN_OWNERS = {
     SYSTEM_PROGRAM_ID: "system",

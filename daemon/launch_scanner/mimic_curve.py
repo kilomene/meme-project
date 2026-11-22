@@ -32,8 +32,20 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.mimic_curve")
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 
-PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
-WSOL = "So11111111111111111111111111111111111111112"
+# Canonical Solana program IDs / mints (Phase 2): the single source
+# of truth is daemon/solana_ids.py — never redefine these literals.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import os as _os, sys as _sys
+    _root = _os.path.dirname(_os.path.dirname(
+        _os.path.dirname(_os.path.abspath(__file__))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
+
+PUMP_PROGRAM = _solana_ids.PUMP_PROGRAM_ID
+WSOL = _solana_ids.WSOL_MINT
 
 # Helius rate-limit guard (the bot's own shared convention): only an
 # HTTP 429 engages the brake (60s, doubling to a 600s cap, reset on

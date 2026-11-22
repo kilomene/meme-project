@@ -48,10 +48,10 @@ events = []
 handshake_429s = []
 
 
-def factory(url, on_message, on_error, on_close):
+def factory(url, on_message, on_error, on_close, on_open):
     ws = FakeWS()
     factory.last = ws
-    factory.cbs = (on_message, on_error, on_close)
+    factory.cbs = (on_message, on_error, on_close, on_open)
     return ws
 
 
@@ -70,11 +70,15 @@ try:
 except ValueError:
     check("invalid subscription method rejected", True)
 
-check("connect succeeds on fake transport", mgr.connect())
-check("subscribe request sent on connect",
+check("connect constructs the transport", mgr.connect())
+check("no subscribe sent before the handshake opens (D-02)",
+      len(factory.last.sent) == 0 and mgr.connected is False)
+factory.cbs[3](factory.last)  # handshake completes -> on_open
+check("connected only after open", mgr.connected is True)
+check("subscribe request sent exactly once after open",
       len(factory.last.sent) == 1
       and "accountSubscribe" in factory.last.sent[0])
-check("backoff resets on connect", mgr.next_reconnect_wait_s() == 2.0)
+check("backoff resets on open", mgr.next_reconnect_wait_s() == 2.0)
 
 # handshake 429 counted separately
 mgr._on_error(None, Exception("429 Too Many Requests"))
@@ -99,6 +103,11 @@ mgr2 = WM.WebSocketManager("alchemy", "wss://example.invalid/v2/k",
                            on_event=lambda p, d: events.append(d))
 mgr2.subscribe("slotSubscribe", [])
 mgr2.connect()
+check("mgr2 sends nothing before open",
+      len(factory.last.sent) == 0 and mgr2.connected is False)
+factory.cbs[3](factory.last)  # handshake completes -> on_open
+check("mgr2 sends its subscribe once after open",
+      len(factory.last.sent) == 1)
 mgr2._on_message(None, '{"jsonrpc":"2.0","id":1,"result":42}')
 check("subscribe ack recorded server id",
       mgr2.wanted_subscriptions()[0].get("server_id") == 42)

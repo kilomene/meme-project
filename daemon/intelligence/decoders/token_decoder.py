@@ -101,11 +101,14 @@ import re
 import struct
 
 from ._base58 import b58encode
+from daemon import solana_ids as _solana_ids
 
 DECODER_VERSION = "1.0.0"
 
-TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+# Canonical program IDs live in daemon/solana_ids.py — never
+# redefine the literals here (Phase 2, D-01/D-04/D-05).
+TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
 
 MINT_BASE_SIZE = 82
 TOKEN_ACCOUNT_BASE_SIZE = 165

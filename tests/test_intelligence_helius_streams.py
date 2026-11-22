@@ -571,10 +571,10 @@ class FakeWS:
         return None
 
 
-def fake_factory(url, on_message, on_error, on_close):
+def fake_factory(url, on_message, on_error, on_close, on_open):
     ws = FakeWS()
     fake_factory.last = ws
-    fake_factory.handlers = (on_message, on_error, on_close)
+    fake_factory.handlers = (on_message, on_error, on_close, on_open)
     return ws
 
 
@@ -597,9 +597,14 @@ ok, note = stream.subscribe(HS.pumpfun_filter(), "bad-details",
                             details="bogus")
 check("stream subscribe: bad details value refused",
       ok is False)
-check("stream client sends subscribe on connect",
-      stream.connect() is True
-      and fake_factory.last.sent
+check("stream connect constructs the transport",
+      stream.connect() is True)
+check("stream sends nothing before the handshake opens (D-02)",
+      fake_factory.last.sent == [] and stream.connected is False)
+fake_factory.handlers[3](fake_factory.last)  # handshake -> on_open
+check("stream connected only after open", stream.connected is True)
+check("stream client sends subscribe exactly once after open",
+      len(fake_factory.last.sent) == 1
       and fake_factory.last.sent[0]["method"]
       == "parsedTransactionSubscribe"
       and fake_factory.last.sent[0]["params"][0]["programs"]

@@ -94,6 +94,7 @@ from . import provider_capabilities as caps
 from . import provider_router as router_mod
 from .provider_router import PARSED_TX_STREAM
 from .request_scheduler import PRIORITY_CARD, PRIORITY_CRITICAL
+from daemon import solana_ids as _solana_ids
 
 logger = logging.getLogger(
     "forex_agent.daemon.intelligence.acquisition.helius_streams")
@@ -128,16 +129,18 @@ CREDITS_PER_EVENT = 1
 RECONNECT_BASE_S = 2.0
 RECONNECT_MAX_S = 60.0
 
-# Program ids the bot cares about (public, well-known; pump ids
-# match daemon/intelligence/decoders/pumpfun_decoder.py).
-PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
-PUMPSWAP_PROGRAM_ID = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
+# Program ids the bot cares about (public, well-known; canonical
+# values live in daemon/solana_ids.py — never redefine the literals
+# here, Phase 2, D-01/D-04/D-05). Jupiter/Raydium/Orca are DEX-filter
+# only and stay local to this module.
+PUMP_PROGRAM_ID = _solana_ids.PUMP_PROGRAM_ID
+PUMPSWAP_PROGRAM_ID = _solana_ids.PUMPSWAP_PROGRAM_ID
 JUPITER_PROGRAM_ID = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
 RAYDIUM_AMM_PROGRAM_ID = "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8"
 ORCA_WHIRLPOOL_PROGRAM_ID = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
-TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-SYSTEM_PROGRAM_ID = "11111111111111111111111111111111"
+TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
+SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
 
 # High-priority programs for the default DEX filter. Filtered
 # subscriptions ONLY — never every Solana transaction.
@@ -629,11 +632,19 @@ class HeliusParsedStreamClient:
     the stream itself never replays). ``stop()`` closes cleanly.
 
     The transport is injected as ``ws_factory(url, on_message,
-    on_error, on_close)`` (same shape as websocket_manager) so no
-    test ever opens a real socket. The default factory uses
+    on_error, on_close, on_open)`` (same shape as websocket_manager)
+    so no test ever opens a real socket. The default factory uses
     websocket-client lazily. ``wss_url`` must be supplied by the
     caller (the deployment wiring owns the Helius key); when it is
     None the client is unconfigured and ``connect()`` refuses.
+
+    Lifecycle (D-02 fix, Phase 2): ``connected`` is set ONLY in the
+    ``on_open`` callback, and subscriptions are sent (and re-sent on
+    reconnect) ONLY from ``on_open``. ``connect()`` merely constructs
+    the transport; the old code set ``connected = True`` right after
+    the factory returned and sent subscriptions on a socket whose
+    handshake had never run — the sends failed silently while the
+    client reported healthy.
     """
 
     def __init__(self, wss_url=None, router=None, ws_factory=None,
@@ -742,11 +753,12 @@ class HeliusParsedStreamClient:
             return [dict(v) for v in self._wanted.values()]
 
     # -- transport ------------------------------------------------------
-    def _default_factory(self, url, on_message, on_error, on_close):
+    def _default_factory(self, url, on_message, on_error, on_close,
+                         on_open):
         import websocket  # lazy: websocket-client, already in the venv
         app = websocket.WebSocketApp(
             url, on_message=on_message, on_error=on_error,
-            on_close=on_close)
+            on_close=on_close, on_open=on_open)
         return app
 
     def _send_subscribe(self, entry):
@@ -792,6 +804,25 @@ class HeliusParsedStreamClient:
                 self.handshake_429s += 1
             return
 
+    def _on_open(self, _ws):
+        """Handshake completed: the connection is established NOW.
+        Only here does ``connected`` become True, and only here are
+        the wanted subscriptions sent (re-sent on every reconnect,
+        exactly once per open). A stop that landed before the open
+        leaves the client disconnected."""
+        if self._stop.is_set():
+            return
+        self.connected = True
+        self.last_connect_ts = self._time()
+        self._backoff_s = RECONNECT_BASE_S
+        # Live records, not copies: _send_subscribe registers the
+        # entry in _pending so the subscribe ack can record the
+        # server id back onto the SAME dict.
+        with self._lock:
+            entries = list(self._wanted.values())
+        for entry in entries:
+            self._send_subscribe(entry)
+
     def _on_error(self, _ws, error):
         text = str(error)
         if "429" in text or "Too Many Requests" in text:
@@ -806,9 +837,15 @@ class HeliusParsedStreamClient:
             self._schedule_reconnect()
 
     def connect(self):
-        """Open the connection (one attempt). Returns True when the
-        transport reports open. Refuses when unconfigured (no URL)
-        or when the router refuses the stream."""
+        """Construct the transport (one attempt). Returns True when
+        the transport was constructed — NOT when the connection is
+        open. The handshake completes asynchronously: ``connected``
+        stays False until ``_on_open`` fires (driven by the
+        transport's run loop — for the default factory that is
+        ``WebSocketApp.run_forever``, called by ``run_forever``).
+        Subscriptions are sent from ``_on_open`` only, never from
+        here. Refuses when unconfigured (no URL) or when the router
+        refuses the stream."""
         if not self.configured():
             return False
         decision = self.route_check()
@@ -820,21 +857,11 @@ class HeliusParsedStreamClient:
         try:
             self._ws = self._factory(
                 self._wss_url, self._on_message, self._on_error,
-                self._on_close)
+                self._on_close, self._on_open)
         except Exception as exc:
             if "429" in str(exc):
                 self.handshake_429s += 1
             return False
-        self.connected = True
-        self.last_connect_ts = self._time()
-        self._backoff_s = RECONNECT_BASE_S
-        # Live records, not copies: _send_subscribe registers the
-        # entry in _pending so the subscribe ack can record the
-        # server id back onto the SAME dict.
-        with self._lock:
-            entries = list(self._wanted.values())
-        for entry in entries:
-            self._send_subscribe(entry)
         return True
 
     def _schedule_reconnect(self):

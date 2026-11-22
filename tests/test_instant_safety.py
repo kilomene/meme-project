@@ -199,19 +199,24 @@ check("classic mint passes clean (score 95)",
       rep["passed"] and rep["score"] == 95
       and rep["instant"]["token2022_extensions"] == [])
 
-# Malformed extension data: ignored, verdict still reached.
+# Malformed extension data: flagged for REVIEW (Phase 2, §7.2) —
+# never silently passed — while the parseable hook still fails.
+# Score 65 = 1 fail + LP flag + malformed-entry flag.
 rep = run("t22 malformed extensions", make_rpc(
     holders=ONE_HOLDER,
     extensions=["junk", {"state": {}}, {"extension": 7},
                 {"extension": "transferHook", "state": "junk"},
                 None]))
-check("malformed entries ignored except parseable hook fail",
+check("malformed entries flagged for review, hook still fails",
       not rep["passed"]
-      and any("transfer hook" in f for f in rep["fails"]))
+      and any("transfer hook" in f for f in rep["fails"])
+      and any("entry unreadable" in f for f in rep["flags"])
+      and rep["score"] == 65)
 rep = run("t22 extensions not a list", make_rpc(
     holders=ONE_HOLDER, extensions="junk"))
-check("non-list extensions ignored (score 95)",
-      rep["passed"] and rep["score"] == 95)
+check("non-list extensions flagged for review (score 90)",
+      rep["passed"] and rep["score"] == 90
+      and any("extensions data unreadable" in f for f in rep["flags"]))
 
 # --- Pacer-aware _rpc (2026-11-17, pacing fix) ---
 # _rpc skips Helius legs whose bucket is cooling down fleet-wide

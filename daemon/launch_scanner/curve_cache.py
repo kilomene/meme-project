@@ -19,7 +19,19 @@ trades fast — the reader then sees the older, smaller count. The
 risk is bounded by the 300s TTL and by the fact that evaluation
 happens within minutes of graduation; a capped count (251) stays
 over the bar forever. Never cache a failure (trades=None) or a
-non-list result.
+non-list result — and never cache an EMPTY response (count 0):
+a real bonding curve always carries at least its create
+transaction, so an empty page is a null/incomplete read, not
+confirmed data; caching it would block every later lane from
+retrieving the real count for the whole TTL (Phase 2).
+
+Cache keys: the bonding-curve PDA address ONLY. That is adequate
+because every fetch of this data uses the same parameters — one
+bounded getSignaturesForAddress with limit CURVE_SIG_LIMIT (251)
+at the transport default commitment, in grad_select._curve_stats
+and _canonical_pool_from_chain alike. No caller varies the limit
+or the commitment, so no parameter is missing from the key.
+(Any future caller that varies them must extend the key first.)
 
 Fail-open: any cache error (corrupt file, lock failure, bad data)
 returns a miss and the caller makes a live call — the cache can
@@ -68,7 +80,10 @@ class CurveCache:
             fetched = entry.get("fetched_ts")
             if not isinstance(count, int) or isinstance(count, bool):
                 return None
-            if count < 0 or not isinstance(fetched, (int, float)):
+            if count <= 0 or not isinstance(fetched, (int, float)):
+                # count 0 is not confirmed data (see module docstring):
+                # a legacy entry written before the Phase 2 fix must
+                # not serve. A negative count was never valid.
                 return None
             if now - float(fetched) > TTL_S:
                 return None
@@ -161,11 +176,14 @@ class CurveCache:
             now: Optional[float] = None) -> bool:
         """Store raw curve data (count + oldest signature dict).
         Only successful live reads are stored — callers never put
-        failures. Returns False on any error (harmless: the next
-        lane just makes its own live call). Never raises."""
+        failures, and an EMPTY response (count 0) is refused: it is
+        a null/incomplete read, not confirmed data, and caching it
+        would block later retrieval of the real count for the TTL
+        (Phase 2). Returns False on any error or refusal (harmless:
+        the next lane just makes its own live call). Never raises."""
         try:
             if not curve_addr or not isinstance(count, int) \
-                    or count < 0:
+                    or count <= 0:
                 return False
             t = time.time() if now is None else now
             entries = self._read_all()

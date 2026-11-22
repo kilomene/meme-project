@@ -30,6 +30,18 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.sources")
 
+# Canonical Solana program IDs / mints (Phase 2): the single source
+# of truth is daemon/solana_ids.py — never redefine these literals.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import sys as _sys
+    _root = os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
+
 _HTTP_TIMEOUT = 15
 _UA = {"User-Agent": "forex-agent/1.0 (+paper-trading-bot)",
        "Connection": "close"}
@@ -78,7 +90,7 @@ _GECKO_NETWORK_TO_CHAIN = {"solana": "solana", "base": "base",
 
 _GECKO_USDC_NETWORKS = (
     ("solana", "solana",
-     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+     _solana_ids.USDC_MINT),
     ("base", "base",
      "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA4a966"),
     ("eth", "ethereum",

@@ -110,13 +110,28 @@ except ImportError:  # bare-file import: local fallback, same alphabet
 DECODER_VERSION = "1.0.0"
 DECODER_NAME = "pumpswap_decoder"
 
-PUMPSWAP_PROGRAM_ID = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
-PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+# Canonical Solana program IDs / mints (Phase 2, D-04): the single
+# source of truth is daemon/solana_ids.py — never redefine these
+# literals here. WSOL_MINT in this file used to be the USDC mint
+# (``EPjFWdd5...``); the correct wSOL mint is ``So111...1112``.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import os as _os, sys as _sys
+    _root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
+        _os.path.dirname(_os.path.abspath(__file__)))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
 
-WSOL_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-SPL_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-SYSTEM_PROGRAM = "11111111111111111111111111111111"
+PUMPSWAP_PROGRAM_ID = _solana_ids.PUMPSWAP_PROGRAM_ID
+PUMP_PROGRAM_ID = _solana_ids.PUMP_PROGRAM_ID
+
+WSOL_MINT = _solana_ids.WSOL_MINT
+USDC_MINT = _solana_ids.USDC_MINT
+SPL_TOKEN_PROGRAM = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN_2022_PROGRAM = _solana_ids.TOKEN2022_PROGRAM_ID
+SYSTEM_PROGRAM = _solana_ids.SYSTEM_PROGRAM_ID
 
 POOL_DISC = (241, 154, 109, 4, 17, 177, 109, 188)
 POOL_IDL_LEN = 287

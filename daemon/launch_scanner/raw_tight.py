@@ -336,7 +336,18 @@ FF_VERIFY_WINDOW_S = 120.0
 FF_VERIFY_TRIES = 3
 FF_VERIFY_PER_SCAN = 2              # bound the work per scan cycle
 _FF_VERIFY_LOCK = threading.Lock()
-_WSOL = "So11111111111111111111111111111111111111112"
+# Canonical wSOL mint (Phase 2): the single source of truth is
+# daemon/solana_ids.py — never redefine the literal here.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import os as _os, sys as _sys
+    _root = _os.path.dirname(_os.path.dirname(
+        _os.path.dirname(_os.path.abspath(__file__))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
+_WSOL = _solana_ids.WSOL_MINT
 
 
 def _ff_sol_usd(engine):

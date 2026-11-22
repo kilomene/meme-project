@@ -15,7 +15,15 @@ when Helius auto-quiet is INACTIVE:
    through the central router. Asserts kind ok + an int slot, and
    that usage recorded the call against helius_main.
 
-Run: venv python tests/test_intelligence_router_live_helius.py
+OPT-IN ONLY (D-08, Phase 2): this suite spends live Helius quota
+and can trip rate limits, so it NEVER runs in the default suite
+(scripts/run-test-suites skips it unless --include-live or
+RUN_LIVE_TESTS=1 is set). It ALSO requires its own explicit
+opt-in: set RUN_LIVE_HELIUS_TEST=1 to run it at all. Without the
+env var it exits 0 having made zero provider calls (LIVE-SKIP).
+
+Run: RUN_LIVE_HELIUS_TEST=1 venv python \\
+    tests/test_intelligence_router_live_helius.py
 """
 import json
 import os
@@ -55,6 +63,19 @@ try:
 except (OSError, ValueError):
     quiet = {}
 
+# D-08: opt-in gate — without RUN_LIVE_HELIUS_TEST=1 this suite
+# makes ZERO provider calls and exits 0 (LIVE-SKIP). The default
+# test runner also excludes this file; the env var is the second,
+# independent gate so a direct invocation can never spend live
+# quota by accident.
+if os.environ.get("RUN_LIVE_HELIUS_TEST") != "1":
+    print("LIVE-SKIP live Helius getSlot not attempted "
+          "(RUN_LIVE_HELIUS_TEST unset — opt-in only; "
+          "zero provider calls made)")
+    print("\n%d checks, %d failed, 1 skipped (opt-in not set)"
+          % (total[0], len(fails)))
+    sys.exit(0)
+
 active = bool(quiet.get("active"))
 until = quiet.get("until") or 0
 if active and time.time() < until:
@@ -64,6 +85,7 @@ if active and time.time() < until:
                      quiet.get("reason", "?")),
             "a probe inside the quiet window measures the quiet "
             "mechanism, not Helius; live check DEFERRED, not failed")
+    print("LIVE-SKIP live Helius getSlot deferred (auto-quiet active)")
     print("\n%d checks, %d failed, 1 skipped (quiet active)"
           % (total[0], len(fails)))
     sys.exit(0)

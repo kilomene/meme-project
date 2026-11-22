@@ -17,11 +17,13 @@ from typing import Callable, Dict, Optional, Union
 
 from broker.memecoin.chains.base import ChainAdapter
 from broker.memecoin.transport import MemecoinMarketData
+from daemon import solana_ids as _solana_ids
 
 logger = logging.getLogger("broker.memecoin.chains.solana")
 
-# USDC mint on Solana (SPL). Registered so USDC balances can be quoted.
-USDC_MINT_SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+# USDC mint on Solana (SPL). Registered so USDC balances can be
+# quoted. Canonical value lives in daemon/solana_ids.py (Phase 2).
+USDC_MINT_SOLANA = _solana_ids.USDC_MINT
 
 _BASE58_ALPHABET = set(
     "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")

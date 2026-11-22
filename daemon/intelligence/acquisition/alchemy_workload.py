@@ -68,6 +68,7 @@ from .provider_router import (
 )
 from .request_scheduler import PRIORITY_CARD, PRIORITY_CRITICAL
 from .rpc_client import method_cost
+from daemon import solana_ids as _solana_ids
 
 # ---------------------------------------------------------------------------
 # Method inventory (spec section 4A)
@@ -102,7 +103,9 @@ MAX_SIGNATURES_PER_STATUS_CALL = 256
 # Per-signature getTransaction cache TTL (seconds).
 TX_CACHE_TTL_S = 300.0
 
-TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+# Canonical program ID lives in daemon/solana_ids.py — never
+# redefine the literal here (Phase 2).
+TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
 
 
 def _chunks(items, size):

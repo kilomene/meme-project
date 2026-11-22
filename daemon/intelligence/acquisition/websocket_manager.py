@@ -35,6 +35,8 @@ import logging
 import threading
 import time
 
+from daemon import solana_ids as _solana_ids
+
 logger = logging.getLogger("forex_agent.daemon.intelligence.acquisition.websocket_manager")
 
 SUBSCRIPTION_METHODS = {
@@ -58,10 +60,19 @@ def wss_url_for(provider, home=None):
 class WebSocketManager:
     """One WS connection per provider with subscription bookkeeping.
 
-    ``ws_factory(url, on_message, on_error, on_close)`` builds the
+    ``ws_factory(url, on_message, on_error, on_close, on_open)`` builds the
     transport; the default uses websocket-client's WebSocketApp in a
     daemon thread. ``on_handshake_429`` / ``on_handshake_ok`` are
     optional callbacks (the health monitor wires them).
+
+    Lifecycle (D-02 fix, Phase 2): ``connected`` is set ONLY in the
+    ``on_open`` callback, and subscriptions are sent (and re-sent on
+    reconnect) ONLY from ``on_open``. ``connect()`` merely constructs
+    the transport; the handshake completes asynchronously when the
+    run loop drives it. The old code set ``connected = True`` right
+    after the factory returned and sent subscriptions on a socket
+    whose handshake had never run — the sends failed silently and
+    the client reported healthy with nothing subscribed.
     """
 
     def __init__(self, provider, url, ws_factory=None,
@@ -125,11 +136,12 @@ class WebSocketManager:
             return [dict(v) for v in self._wanted.values()]
 
     # -- transport ------------------------------------------------------
-    def _default_factory(self, url, on_message, on_error, on_close):
+    def _default_factory(self, url, on_message, on_error, on_close,
+                         on_open):
         import websocket  # lazy: websocket-client, already in the venv
         app = websocket.WebSocketApp(
             url, on_message=on_message, on_error=on_error,
-            on_close=on_close)
+            on_close=on_close, on_open=on_open)
         return app
 
     def _send_subscribe(self, entry):
@@ -174,6 +186,22 @@ class WebSocketManager:
         if self._on_event:
             self._on_event(self.provider, data)
 
+    def _on_open(self, _ws):
+        """Handshake completed: the connection is established NOW.
+        Only here does ``connected`` become True, and only here are
+        the wanted subscriptions sent (re-sent on every reconnect,
+        exactly once per open). A stop that landed before the open
+        leaves the manager disconnected."""
+        if self._stop.is_set():
+            return
+        self.connected = True
+        self.last_connect_ts = self._time()
+        self._backoff_s = RECONNECT_BASE_S
+        if self._on_handshake_ok:
+            self._on_handshake_ok(self.provider)
+        for entry in self.wanted_subscriptions():
+            self._send_subscribe(entry)
+
     def _on_error(self, _ws, error):
         text = str(error)
         if "429" in text or "Too Many Requests" in text:
@@ -195,23 +223,24 @@ class WebSocketManager:
             self._on_handshake_429(self.provider)
 
     def connect(self):
-        """Open the connection (one attempt). Returns True when the
-        transport reports open. The run loop owns retries."""
+        """Construct the transport (one attempt). Returns True when
+        the transport was constructed — NOT when the connection is
+        open. The handshake completes asynchronously: ``connected``
+        stays False until ``_on_open`` fires (driven by the
+        transport's run loop — for the default factory that is
+        ``WebSocketApp.run_forever``, called by ``run_forever``).
+        Subscriptions are sent from ``_on_open`` only, never from
+        here: sending on a socket whose handshake has not run drops
+        the subscribe silently (D-02). The run loop owns retries."""
         self.connect_attempts += 1
         try:
             self._ws = self._factory(
-                self.url, self._on_message, self._on_error, self._on_close)
+                self.url, self._on_message, self._on_error,
+                self._on_close, self._on_open)
         except Exception as exc:
             if "429" in str(exc):
                 self._note_handshake_429()
             return False
-        self.connected = True
-        self.last_connect_ts = self._time()
-        self._backoff_s = RECONNECT_BASE_S
-        if self._on_handshake_ok:
-            self._on_handshake_ok(self.provider)
-        for entry in self.wanted_subscriptions():
-            self._send_subscribe(entry)
         return True
 
     def _schedule_reconnect(self):
@@ -267,13 +296,13 @@ class WebSocketManager:
 # ---------------------------------------------------------------------------
 # Phase 5 — narrow Alchemy WSS subscriptions (spec section 4B)
 # ---------------------------------------------------------------------------
-# Program ids, copied from the decoders (the single source for what
-# these programs are — daemon/intelligence/decoders/pumpfun_decoder
-# and pumpswap_decoder). Only these three programs may ever be the
-# target of an Alchemy subscription in this module.
-PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
-PUMPSWAP_PROGRAM_ID = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
-TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+# Program ids (canonical values live in daemon/solana_ids.py —
+# never redefine the literals here; Phase 2, D-01/D-04/D-05).
+# Only these three programs may ever be the target of an Alchemy
+# subscription in this module.
+PUMP_PROGRAM_ID = _solana_ids.PUMP_PROGRAM_ID
+PUMPSWAP_PROGRAM_ID = _solana_ids.PUMPSWAP_PROGRAM_ID
+TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
 ALLOWED_PROGRAM_IDS = frozenset(
     (PUMP_PROGRAM_ID, PUMPSWAP_PROGRAM_ID, TOKEN_PROGRAM_ID))
 

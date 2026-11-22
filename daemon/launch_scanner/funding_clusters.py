@@ -82,6 +82,21 @@ except Exception:  # pragma: no cover
     except Exception:
         _helius_ratelimit = None  # type: ignore
 
+# Canonical Solana program IDs / mints (Phase 2, D-05): the single
+# source of truth is daemon/solana_ids.py — never redefine these
+# literals here. The old Token-2022 literal in _NON_ACTORS was WRONG
+# (``...QZWM1GjTbv...``), so the real Token-2022 program was not
+# excluded as a non-actor.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import os as _os, sys as _sys
+    _root = _os.path.dirname(_os.path.dirname(
+        _os.path.dirname(_os.path.abspath(__file__))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
+
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.funding_clusters")
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
@@ -99,9 +114,9 @@ _B58 = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 # Wallets that are infrastructure, not actors: a shared funder that is
 # a system program would cluster the world. Never union these.
 _NON_ACTORS = {
-    "11111111111111111111111111111111",           # System Program
-    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-    "TokenzQdBNbLQZWM1GjTbvYDbPknHBzqALDFpHHFmDWd",
+    _solana_ids.SYSTEM_PROGRAM_ID,           # System Program
+    _solana_ids.TOKEN_PROGRAM_ID,
+    _solana_ids.TOKEN2022_PROGRAM_ID,
 }
 
 

@@ -596,11 +596,12 @@ def test_wss_failures():
     ws = FakeWS()
     created = []
 
-    def factory(url, on_message, on_error, on_close):
+    def factory(url, on_message, on_error, on_close, on_open):
         created.append(url)
         ws._on_message = on_message
         ws._on_error = on_error
         ws._on_close = on_close
+        ws._on_open = on_open
         return ws
 
     client = HS.HeliusParsedStreamClient(
@@ -613,8 +614,13 @@ def test_wss_failures():
     check("wss: invalid filter refused before any socket opens",
           bad is False and "unknown filter field" in (note or ""))
     check("wss: no socket opened by subscribe alone", len(created) == 0)
-    check("wss: connect opens the socket", client.connect() is True)
-    check("wss: subscribe request sent on connect",
+    check("wss: connect constructs the socket",
+          client.connect() is True)
+    check("wss: nothing sent before the handshake opens (D-02)",
+          len(ws.sends) == 0 and client.connected is False)
+    ws._on_open(ws)  # handshake completes -> on_open
+    check("wss: connected only after open", client.connected is True)
+    check("wss: subscribe request sent exactly once after open",
           len(ws.sends) == 1
           and json.loads(ws.sends[0])["method"]
           == HS.METHOD_SUBSCRIBE)
@@ -648,9 +654,13 @@ def test_wss_failures():
            and client.resume_info()["gap_recovery"]
            == "rpc_backfill_from_last_slot")
     sends_before = len(ws.sends)
-    check("wss: reconnect re-issues the wanted subscription",
+    check("wss: reconnect constructs the socket, nothing sent yet",
           client.connect() is True
-          and len(ws.sends) == sends_before + 1
+          and len(ws.sends) == sends_before
+          and client.connected is False)
+    ws._on_open(ws)  # handshake completes -> on_open
+    check("wss: reconnect re-issues the wanted subscription on open",
+          len(ws.sends) == sends_before + 1
           and json.loads(ws.sends[-1])["method"] == HS.METHOD_SUBSCRIBE)
     # The stream replays NOTHING: the same notification arriving
     # again after reconnect is a duplicate at the pipeline level.
@@ -670,7 +680,7 @@ def test_wss_failures():
     check("wss: JSON-RPC -32002 rate-limit error counted as handshake 429",
           client.handshake_429s == before_429 + 2)
 
-    def raising_factory(url, on_message, on_error, on_close):
+    def raising_factory(url, on_message, on_error, on_close, on_open):
         raise Exception("429 Too Many Requests")
 
     client2 = HS.HeliusParsedStreamClient(
@@ -683,7 +693,7 @@ def test_wss_failures():
     quiet_router = router(helius_enabled=False)
     opened = []
 
-    def spy_factory(url, on_message, on_error, on_close):
+    def spy_factory(url, on_message, on_error, on_close, on_open):
         opened.append(url)
         return FakeWS()
 

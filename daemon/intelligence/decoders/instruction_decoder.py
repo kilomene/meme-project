@@ -37,18 +37,20 @@ CreateNativeMint was not re-verified for this decoder version.
 import struct
 
 from ._base58 import b58decode, b58encode
+from daemon import solana_ids as _solana_ids
 
 DECODER_VERSION = "1.0.0"
 
 # ---------------------------------------------------------------------
-# Known programs
+# Known programs (canonical values live in daemon/solana_ids.py —
+# never redefine the literals here; Phase 2, D-01/D-04/D-05).
 # ---------------------------------------------------------------------
-SYSTEM_PROGRAM_ID = "11111111111111111111111111111111"
-TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-ASSOCIATED_TOKEN_PROGRAM_ID = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111"
-ADDRESS_LOOKUP_TABLE_PROGRAM_ID = "AddressLookupTab1e1111111111111111111111111"
+SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
+TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
+ASSOCIATED_TOKEN_PROGRAM_ID = _solana_ids.ASSOCIATED_TOKEN_PROGRAM_ID
+COMPUTE_BUDGET_PROGRAM_ID = _solana_ids.COMPUTE_BUDGET_PROGRAM_ID
+ADDRESS_LOOKUP_TABLE_PROGRAM_ID = _solana_ids.ADDRESS_LOOKUP_TABLE_PROGRAM_ID
 
 KNOWN_PROGRAMS = {
     SYSTEM_PROGRAM_ID: "system",

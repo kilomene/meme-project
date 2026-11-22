@@ -40,11 +40,13 @@ import urllib.error
 import urllib.request
 
 from . import rpc_client as rpc_mod
+from daemon import solana_ids as _solana_ids
 
 # A real, well-known mainnet mint used only as a read probe target
-# (SOL wrapped mint — public, stable, no user data).
-PROBE_MINT = "So11111111111111111111111111111111111111112"
-PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+# (SOL wrapped mint — public, stable, no user data). Canonical value
+# lives in daemon/solana_ids.py (Phase 2).
+PROBE_MINT = _solana_ids.WSOL_MINT
+PUMP_PROGRAM = _solana_ids.PUMP_PROGRAM_ID
 
 
 def _probe_call(url, method, params, timeout=12):

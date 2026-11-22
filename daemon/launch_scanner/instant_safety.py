@@ -15,12 +15,13 @@ rug vectors that are readable straight from chain, in seconds:
   * freeze authority — flagged when present (same convention as the
                        RugCheck path in safety.py).
   * Token-2022 extension traps — permanent delegate, transfer hook,
-                       non-transferable and default-frozen accounts
-                       are hard fails; transfer fees follow the >10%
-                       tax line (fail) / any fee (flag); mint close
-                       authority and confidential transfers flag.
-                       Classic SPL mints carry no extensions and are
-                       unaffected.
+    non-transferable and default-frozen accounts are hard fails;
+    transfer fees follow the >10% tax line (fail) / any fee (flag);
+    mint close authority and confidential transfers flag. Any
+    extension this parser cannot verify — unknown name, malformed
+    entry, unreadable state — is flagged for review, never silently
+    passed (Phase 2, directive §7.2). Classic SPL mints carry no
+    extensions and are unaffected.
   * holder concentration — top user holders from
                        getTokenLargestAccounts. Pool vaults, bonding
                        curves and other program accounts are excluded
@@ -70,6 +71,18 @@ try:
     from . import helius_ratelimit as _helius_ratelimit
 except ImportError:  # top-level import context (tests import the file directly)
     import helius_ratelimit as _helius_ratelimit  # type: ignore
+
+# Canonical Solana program IDs / mints (Phase 2): the single source
+# of truth is daemon/solana_ids.py — never redefine these literals.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import os as _os, sys as _sys
+    _root = _os.path.dirname(_os.path.dirname(
+        _os.path.dirname(_os.path.abspath(__file__))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.instant_safety")
 
@@ -123,10 +136,23 @@ _CACHE_MAX = 512
 _cache: Dict[str, Any] = {}
 
 # Program ids whose token accounts are venues, not users.
-PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
-ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+PUMP_PROGRAM = _solana_ids.PUMP_PROGRAM_ID
+ATA_PROGRAM = _solana_ids.ASSOCIATED_TOKEN_PROGRAM_ID
+TOKEN_PROGRAM = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN2022_PROGRAM = _solana_ids.TOKEN2022_PROGRAM_ID
+
+# Token-2022 extensions this parser recognises as safe with no
+# transfer semantics (pure metadata / pointer extensions). Any other
+# extension name the parser does not explicitly handle is flagged
+# for REVIEW, never silently passed (Phase 2, directive §7.2).
+# Deliberately narrow: fee-, interest-, memo- and pause-bearing
+# extensions (transferFeeConfig aside, which is handled above)
+# carry transfer/value semantics this parser does not evaluate,
+# so they land in the unrecognized-review bucket instead.
+_KNOWN_SAFE_EXTENSIONS = frozenset((
+    "immutableOwner", "metadataPointer", "groupPointer",
+    "groupMemberPointer", "tokenMetadata", "tokenGroup",
+    "tokenGroupMember"))
 
 # Concentration thresholds — mirrors of the RugCheck-path conventions
 # in safety.py (top-holder fails/flags) extended to the top-10 line
@@ -342,11 +368,16 @@ def check(mint: str, timeout: float = 8.0) -> Dict[str, Any]:
         rep = _check_inner(mint, max(2.0, float(timeout)))
     except Exception:
         rep = dict(unknown)
-    if len(_cache) >= _CACHE_MAX:
-        oldest = sorted(_cache.items(), key=lambda kv: kv[1][0])
-        for k, _v in oldest[:len(_cache) - _CACHE_MAX + 1]:
-            _cache.pop(k, None)
-    _cache[mint] = (now, rep)
+    # Never cache an unknown verdict: a null/incomplete read must
+    # not block later retrieval of confirmed data (Phase 2, tx-cache
+    # correctness). Unknowns are re-fetched on the next call; only a
+    # reached verdict is cached.
+    if not rep.get("unknown"):
+        if len(_cache) >= _CACHE_MAX:
+            oldest = sorted(_cache.items(), key=lambda kv: kv[1][0])
+            for k, _v in oldest[:len(_cache) - _CACHE_MAX + 1]:
+                _cache.pop(k, None)
+        _cache[mint] = (now, rep)
     return rep
 
 
@@ -388,24 +419,43 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
     if freeze_auth:
         flags.append("freeze authority enabled")
 
-    # 1b) Token-2022 extension traps (2026-10-20). Classic SPL
-    # Token-program mints have no "extensions" list and skip this
+    # 1b) Token-2022 extension traps (2026-10-20; fail-closed review
+    # for unknown/malformed data, Phase 2 directive §7.2). Classic
+    # SPL Token-program mints have no "extensions" list and skip this
     # entirely. Each entry is {"extension": <name>, "state": {...}}.
-    # Malformed entries are ignored one by one — extension data must
-    # never crash the check or turn a reached verdict into unknown.
+    # An extension this parser cannot verify — unknown name,
+    # malformed entry, unreadable state — is NEVER silently passed:
+    # it is flagged for REVIEW (score -5, passed unchanged) so the
+    # verdict stays honest. The known trap names below still fail
+    # outright. Extension data must never crash the check.
+    def _ext_flag(msg):
+        if msg not in flags:
+            flags.append(msg)
+
     ext_names: List[str] = []
     extensions = info.get("extensions")
-    if isinstance(extensions, list):
+    if extensions is None:
+        pass  # classic SPL mint: no extensions key at all
+    elif not isinstance(extensions, list):
+        _ext_flag("Token-2022 extensions data unreadable "
+                  "(unverified — review)")
+    else:
         for ext in extensions:
             try:
                 if not isinstance(ext, dict):
+                    _ext_flag("Token-2022 extension entry unreadable "
+                              "(unverified — review)")
                     continue
-                name = str(ext.get("extension") or "")
+                name = ext.get("extension")
+                if not isinstance(name, str) or not name:
+                    _ext_flag("Token-2022 extension entry unreadable "
+                              "(unverified — review)")
+                    continue
                 state = ext.get("state")
                 if not isinstance(state, dict):
+                    _ext_flag("Token-2022 extension entry unreadable "
+                              "(unverified — review)")
                     state = {}
-                if not name:
-                    continue
                 ext_names.append(name)
                 if name == "permanentDelegate":
                     fails.append(
@@ -420,8 +470,11 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
                         "Token-2022 non-transferable tokens cannot "
                         "be sold or transferred")
                 elif name == "defaultAccountState":
-                    if str(state.get("state") or "").lower() \
-                            == "frozen":
+                    st = state.get("state")
+                    if not isinstance(st, str):
+                        _ext_flag("Token-2022 default account state "
+                                  "unreadable (unverified — review)")
+                    elif st.lower() == "frozen":
                         fails.append(
                             "Token-2022 new accounts frozen by "
                             "default (defaultAccountState=frozen)")
@@ -436,6 +489,9 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
                             flags.append(
                                 "Token-2022 transfer fee %.1f%%"
                                 % (bps / 100.0))
+                    else:
+                        _ext_flag("Token-2022 transfer fee unreadable "
+                                  "(unverified — review)")
                 elif name == "mintCloseAuthority":
                     if state.get("mintCloseAuthority"):
                         flags.append(
@@ -443,7 +499,12 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
                 elif name == "confidentialTransferMint":
                     flags.append(
                         "Token-2022 confidential transfer mint")
+                elif name not in _KNOWN_SAFE_EXTENSIONS:
+                    _ext_flag("Token-2022 extension %r unrecognized "
+                              "(unverified — review)" % name)
             except Exception:
+                _ext_flag("Token-2022 extension entry unreadable "
+                          "(unverified — review)")
                 continue
 
     # 2) Largest token accounts + their owners.

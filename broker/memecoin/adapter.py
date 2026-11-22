@@ -59,10 +59,13 @@ from broker import (
 from broker.memecoin.transport import MemecoinMarketData
 from broker.memecoin.wallet import NullKeyProvider
 from core.market import Candle
+from daemon import solana_ids as _solana_ids
 
 logger = logging.getLogger("broker.memecoin")
 
-SOL_MINT = "So11111111111111111111111111111111111111112"
+# Canonical wSOL mint lives in daemon/solana_ids.py — never redefine
+# the literal here (Phase 2, D-04).
+SOL_MINT = _solana_ids.WSOL_MINT
 DEFAULT_PAPER_START_SOL = 10.0
 _SOL_PRICE_TTL = 60.0  # seconds
 

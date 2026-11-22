@@ -21,6 +21,8 @@ from __future__ import annotations
 import statistics
 import time
 
+from daemon import solana_ids as _solana_ids
+
 
 def _percentile(values, pct):
     if not values:
@@ -637,7 +639,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
     # -- (a) router call path per workload --------------------------
     route_cases = [
         ("routine_account", "getAccountInfo",
-         ["So11111111111111111111111111111111111111112",
+         [_solana_ids.WSOL_MINT,
           {"encoding": "jsonParsed"}], None),
         ("routine_account_slot", "getSlot", [], None),
         ("routine_tx", "getTransaction",
@@ -655,7 +657,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
           {"limit": 100}],
          {"workload": router_mod.MISSED_EVENT_RECOVERY}),
         ("independent_verification", "getAccountInfo",
-         ["So11111111111111111111111111111111111111112",
+         [_solana_ids.WSOL_MINT,
           {"encoding": "jsonParsed"}],
          {"workload": router_mod.INDEPENDENT_VERIFICATION}),
     ]
@@ -931,9 +933,10 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
         def run_forever(self):
             return None
 
-    def _fake_factory(url, on_message, on_error, on_close):
+    def _fake_factory(url, on_message, on_error, on_close, on_open):
         ws = _FakeWS()
-        _fake_factory.handlers = (on_message, on_error, on_close)
+        _fake_factory.handlers = (on_message, on_error, on_close,
+                                  on_open)
         _fake_factory.last = ws
         return ws
 

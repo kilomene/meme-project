@@ -155,6 +155,16 @@ def _tail(output, limit=300):
     return tail[:limit]
 
 
+# Live-provider suites (D-08, Phase 2): they spend live provider
+# quota and can trip rate limits, so they NEVER run in the default
+# suite. Opt in with --include-live or RUN_LIVE_TESTS=1 (and the
+# suite itself requires its own env var, e.g.
+# RUN_LIVE_HELIUS_TEST=1). A suite named explicitly with --suite is
+# still run — the operator asked for it by name — but it self-skips
+# (LIVE-SKIP) without its own opt-in env var.
+LIVE_SUITES = frozenset({"test_intelligence_router_live_helius.py"})
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Run the repo test suites with a 0-check gate.")
@@ -165,6 +175,10 @@ def main(argv=None):
                          "without .py); repeatable")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
                     help="per-suite timeout in seconds (default 600)")
+    ap.add_argument("--include-live", action="store_true",
+                    help="also run live-provider suites (D-08 opt-in; "
+                         "or set RUN_LIVE_TESTS=1). Without this, "
+                         "live suites are skipped in a default run.")
     args = ap.parse_args(argv)
 
     tests_dir = os.path.abspath(args.dir)
@@ -191,12 +205,24 @@ def main(argv=None):
     env = dict(os.environ)
     env["PYTHONPATH"] = REPO + (os.pathsep + env["PYTHONPATH"]
                                 if env.get("PYTHONPATH") else "")
+    include_live = bool(args.include_live
+                        or os.environ.get("RUN_LIVE_TESTS") == "1")
     red = []
     skipped = []
     green = 0
     total_checks = 0
     for suite_path in suites:
         name = os.path.basename(suite_path)
+        # Live-provider suites never run in a default (unfiltered)
+        # listing — they spend live quota (D-08). Explicit --suite
+        # naming still runs the file; the suite itself self-skips
+        # without its own opt-in env var.
+        if (name in LIVE_SUITES and not include_live
+                and not args.suite):
+            print("SKIP %s :: live-provider suite (opt-in only: "
+                  "--include-live or RUN_LIVE_TESTS=1)" % name)
+            skipped.append((name, "live-provider suite (opt-in only)"))
+            continue
         # Not a suite at all (helper module named test_*.py): skip
         # visibly instead of failing it for running 0 checks.
         if not _has_test_content(suite_path):
@@ -214,6 +240,14 @@ def main(argv=None):
             print("SKIP %s :: retired suite (announces RETIRED, "
                   "exits 0 by design)" % name)
             skipped.append((name, "retired"))
+            continue
+        # A live-provider suite that self-skipped (opt-in env var
+        # unset, or auto-quiet active) announces LIVE-SKIP and
+        # exits 0 by design: skip visibly, never red.
+        if checks == 0 and rc == 0 and "LIVE-SKIP" in output:
+            print("SKIP %s :: live-provider suite self-skipped "
+                  "(opt-in unset or provider quiet)" % name)
+            skipped.append((name, "live self-skip"))
             continue
         status = "RED" if (rc != 0 or fails > 0 or checks == 0) else "OK"
         via = " [pytest]" if via_pytest else ""

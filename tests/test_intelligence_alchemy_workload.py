@@ -371,10 +371,10 @@ events = []
 handshake_429s = []
 
 
-def factory(url, on_message, on_error, on_close):
+def factory(url, on_message, on_error, on_close, on_open):
     ws = FakeWS()
     factory.last = ws
-    factory.cbs = (on_message, on_error, on_close)
+    factory.cbs = (on_message, on_error, on_close, on_open)
     return ws
 
 
@@ -421,9 +421,15 @@ check("no unfiltered program subscription exists in the book",
               or set(r["params"][0]["mentions"]) <= WM.ALLOWED_PROGRAM_IDS
               for r in subs.live_subscriptions()))
 
-# Lifecycle: connect sends all five subscribe requests.
-check("connect succeeds on fake transport", subs.connect())
-check("all five subscribe requests sent on connect",
+# Lifecycle: connect constructs the transport; nothing is sent until
+# the handshake opens (D-02); on_open sends all five subscribes.
+check("connect constructs the transport", subs.connect())
+check("no subscribe sent before the handshake opens (D-02)",
+      len(factory.last.sent) == 0
+      and subs.manager.connected is False)
+factory.cbs[3](factory.last)  # handshake completes -> on_open
+check("connected only after open", subs.manager.connected is True)
+check("all five subscribe requests sent exactly once after open",
       len(factory.last.sent) == 5
       and sum("Subscribe" in s for s in factory.last.sent) == 5)
 check("pump logsSubscribe carries the mentions filter",
@@ -431,7 +437,7 @@ check("pump logsSubscribe carries the mentions filter",
           and "mentions" in s for s in factory.last.sent))
 
 # Subscribe acks record server ids in the book.
-on_message, on_error, on_close = factory.cbs
+on_message, on_error, on_close, on_open = factory.cbs
 for local_id in (id_logs, id_prog, id_acct, id_sig, id_slot):
     on_message(None, json.dumps({"jsonrpc": "2.0", "id": local_id,
                                  "result": 100 + local_id}))
@@ -470,8 +476,12 @@ check("reconnect backoff engaged after drop (4s after the 2s step)",
       w1 == 4.0)
 check("reconnects counted", subs.reconnects >= 1)
 sent_before = len(factory.last.sent)  # noqa: F841 (documents the count)
-check("reconnect re-issues all wanted subscriptions",
-      subs.connect() and len(factory.last.sent) == 5)
+check("reconnect constructs a fresh transport, nothing sent yet",
+      subs.connect() and len(factory.last.sent) == 0
+      and subs.manager.connected is False)
+factory.cbs[3](factory.last)  # handshake completes -> on_open
+check("reconnect re-issues all wanted subscriptions on open",
+      len(factory.last.sent) == 5)
 
 # Unsubscribe removes the wanted sub and sends the unsubscribe.
 subs.unsubscribe_program(WM.PUMPSWAP_PROGRAM_ID)

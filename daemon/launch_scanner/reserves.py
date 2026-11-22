@@ -50,6 +50,22 @@ try:
 except ImportError:  # top-level import context (tests import the file directly)
     import helius_ratelimit as _helius_ratelimit  # type: ignore
 
+# Canonical Solana program IDs / mints (Phase 2, D-01): the single
+# source of truth is daemon/solana_ids.py — never redefine these
+# literals here. The old TOKEN2022_PROGRAM literal in this file was
+# WRONG (``...QZWM1GjTbv...``); it queried a nonexistent program, so
+# Token-2022 pool vaults were never found by the scan_pool_vaults
+# fallback.
+try:
+    from daemon import solana_ids as _solana_ids
+except ImportError:  # bare-file import without the repo root on path
+    import os as _os, sys as _sys
+    _root = _os.path.dirname(_os.path.dirname(
+        _os.path.dirname(_os.path.abspath(__file__))))
+    if _root not in _sys.path:
+        _sys.path.insert(0, _root)
+    from daemon import solana_ids as _solana_ids
+
 # Switch journal (advanced build, piece 10, 2026-11-21): fail-soft
 # import — a missing module leaves RPC behaviour byte-identical.
 # JOURNAL-ONLY: the public-RPC fallback logs its engage/restore
@@ -66,11 +82,11 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.reserves")
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 
-PUMPSWAP_PROGRAM = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
-PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
-TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-TOKEN2022_PROGRAM = "TokenzQdBNbLQZWM1GjTbvYDbPknHBzqALDFpHHFmDWd"
-WSOL = "So11111111111111111111111111111111111111112"
+PUMPSWAP_PROGRAM = _solana_ids.PUMPSWAP_PROGRAM_ID
+PUMP_PROGRAM = _solana_ids.PUMP_PROGRAM_ID
+TOKEN_PROGRAM = _solana_ids.TOKEN_PROGRAM_ID
+TOKEN2022_PROGRAM = _solana_ids.TOKEN2022_PROGRAM_ID
+WSOL = _solana_ids.WSOL_MINT
 
 # Verified PumpSwap pool offsets (see module docstring).
 POOL_QUOTE_VAULT_OFF = 139

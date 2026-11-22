@@ -10,6 +10,7 @@ import logging
 from typing import List
 
 from broker import BROKER_UNAVAILABLE, BrokerError
+from daemon import solana_ids as _solana_ids
 
 logger = logging.getLogger("broker.memecoin.execution.tx")
 
@@ -106,13 +107,13 @@ def signature_str(tx) -> str:
 # it only touches the expected programs).
 JUPITER_AGGREGATOR_PROGRAM_ID = \
     "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
-_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-_TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-_ASSOCIATED_TOKEN_PROGRAM_ID = \
-    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-_SYSTEM_PROGRAM_ID = "11111111111111111111111111111111"
-_COMPUTE_BUDGET_PROGRAM_ID = \
-    "ComputeBudget111111111111111111111111111111"
+# Canonical program IDs live in daemon/solana_ids.py — never
+# redefine the literals here (Phase 2, D-01/D-04/D-05).
+_TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
+_TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
+_ASSOCIATED_TOKEN_PROGRAM_ID = _solana_ids.ASSOCIATED_TOKEN_PROGRAM_ID
+_SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
+_COMPUTE_BUDGET_PROGRAM_ID = _solana_ids.COMPUTE_BUDGET_PROGRAM_ID
 # NOTE (2026-11-20): this was previously misspelled with six extra
 # "1"s (49 chars — impossible for a 32-byte pubkey). The wrong value
 # sat harmlessly in the program allowlist (swap txs never invoke
@@ -121,7 +122,7 @@ _COMPUTE_BUDGET_PROGRAM_ID = \
 # correct value is pinned by a test against solders'
 # ADDRESS_LOOKUP_TABLE_ID and the live owner string.
 _ADDRESS_LOOKUP_TABLE_PROGRAM_ID = \
-    "AddressLookupTab1e1111111111111111111111111"
+    _solana_ids.ADDRESS_LOOKUP_TABLE_PROGRAM_ID
 
 _ALLOWED_SWAP_PROGRAM_IDS = frozenset([
     JUPITER_AGGREGATOR_PROGRAM_ID,

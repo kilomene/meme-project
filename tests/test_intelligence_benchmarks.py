@@ -338,9 +338,9 @@ class _FakeWS:
         return None
 
 
-def _fake_factory(url, on_message, on_error, on_close):
+def _fake_factory(url, on_message, on_error, on_close, on_open):
     ws = _FakeWS()
-    _fake_factory.handlers = (on_message, on_error, on_close)
+    _fake_factory.handlers = (on_message, on_error, on_close, on_open)
     return ws
 
 

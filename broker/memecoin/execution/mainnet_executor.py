@@ -69,12 +69,15 @@ from broker.memecoin.execution import tx_templates as tx_templates_mod
 from broker.memecoin.execution.jito import DEFAULT_TIP_LAMPORTS
 from broker.memecoin.execution.jupiter import JupiterClient
 from broker.memecoin.wallet import WalletKeyProvider
+from daemon import solana_ids as _solana_ids
 
 logger = logging.getLogger("broker.memecoin.execution.mainnet_executor")
 
 LAMPORTS_PER_SOL = 1_000_000_000
-SOL_MINT = "So11111111111111111111111111111111111111112"
-USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+# Canonical mints live in daemon/solana_ids.py — never redefine the
+# literals here (Phase 2, D-04: the USDC mint is not wSOL).
+SOL_MINT = _solana_ids.WSOL_MINT
+USDC_MINT = _solana_ids.USDC_MINT
 
 # Priority fee per transaction, capped at this fraction of the stake
 # (plan SS4): a fee that would cost more is a skipped trade, never
@@ -84,9 +87,8 @@ PRIORITY_FEE_MAX_FRAC_OF_STAKE = 0.05
 # (~$0.001 at $100/SOL). Small by design; measured at shakedown.
 DEFAULT_PRIORITY_FEE_LAMPORTS = 10_000
 
-_TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-_ASSOCIATED_TOKEN_PROGRAM_ID = \
-    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+_TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
+_ASSOCIATED_TOKEN_PROGRAM_ID = _solana_ids.ASSOCIATED_TOKEN_PROGRAM_ID
 
 
 def associated_token_address(wallet_pubkey: str, mint: str) -> str:
