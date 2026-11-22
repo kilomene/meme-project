@@ -486,6 +486,7 @@ memecoin:
     DGENEK2TRR: "EK2tRRD5jqNUxohdMjbjnJ5Q3t9TYGBkZVjtMceDpump"
     DGEN3WH7ZG: "3WH7zg7a14ER4rq3nzXahYpqGym9knkWT41WHVxSpump"
     DGENBSF5XG: "BSF5xg7CuxkQWsbJWyHYw2HnuNbQtKybGaNhz9cCpump"
+    FIREBALL: "5o7AFuoNWsy7gQS85ospXhWFJRnxDwTtwTR3JF2Jpump"
   # Multi-chain (broker/memecoin/chains/registry.py): chain names to
   # enable. "solana" is this adapter's native SOL-settled engine; every
   # other chain gets a USDC-settled paper ChainAdapter with its own
@@ -955,6 +956,7 @@ symbols:
   - DGENEK2TRR
   - DGEN3WH7ZG
   - DGENBSF5XG
+  - FIREBALL
 
 timeframes:
   - H1

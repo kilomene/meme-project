@@ -12,21 +12,21 @@ registered with — exactly as the connector CLI does. Sentinel/authd
 replace the surrogate with the real key on approved egress; the
 raw key never enters this process, a log line, or a file.
 
-STATUS — BLOCKED 2026-11-18 (live probe from the shell):
-  surrogate issuance works (authd returns ``hsurr:*``, placement
-  ``{'query_param': 'api-key'}``) and the surrogate exchange
-  itself is alive (control: the ``custom.github`` bearer
-  surrogate returned HTTP 200). But a Helius ``getHealth`` call
-  carrying the surrogate URL returned HTTP 401 Unauthorized in
-  1.06s. The swap does not produce a valid Helius key from this
-  VM — either the egress proxy swaps bearer-header surrogates
-  only (not query-param), or the stored ``custom.helius``
-  credential is invalid. This module is therefore NOT wired into
-  the live path: ``reserves.rpc`` keeps disk keys until a
-  re-probe shows HTTP 200. Unblock: (a) the proxy gains
-  query-param swap support, or (b) the user re-saves the key via
-  secure entry and a re-probe returns 200. Never work around
-  this by extracting or handling the raw key in any form.
+STATUS — QUERY-PARAM SWAP PROVEN 2026-11-22 (supersedes BLOCKED 2026-11-18):
+  A Helius ``getHealth`` call carrying the surrogate URL returned
+  HTTP 200, result ok (first ~02:02 PST, reproduced the same
+  morning) — the egress proxy DOES swap query-param surrogates.
+  The 2026-11-18 HTTP 401 was therefore almost certainly the
+  stored ``custom.helius`` credential being invalid/stale at the
+  time (a fresh vault key was wired in 2026-11-20), not a missing
+  swap. ``url_path_segment`` swap (Alchemy, Chainstack) remains
+  UNPROVEN from this VM: both still return HTTP 401 and neither
+  provider echoes the received credential, so a broken path-segment
+  swap and a wrong/inactive key cannot be distinguished here.
+  This module is still NOT wired into the live path:
+  ``reserves.rpc`` keeps disk keys — wiring it in is a router
+  decision, not a swap problem. Never work around this by
+  extracting or handling the raw key in any form.
 
 Fail-soft throughout: any failure returns None and callers fall
 back to disk keys. This module never performs HTTP itself — it

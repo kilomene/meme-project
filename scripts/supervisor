@@ -47,6 +47,38 @@ LOG_DIR = os.path.join(HOME, "log")
 STATE_PATH = os.path.join(HOME, "supervisor_state.json")
 LOCK_PATH = os.path.join(HOME, "supervisor.lock")
 
+# /proc location, overridable for tests. The supervisor adopts live
+# daemons by scanning process command lines; pointing it at a
+# scratch proc dir is how the spawn path is proven without ever
+# adopting a live daemon (see tests/test_agt_packaging.py).
+PROC_DIR = os.environ.get("FOREX_SUPERVISOR_PROC_DIR", "/proc")
+
+
+def _venv_python():
+    """Python that carries the compiled deps (solders for signing).
+
+    Relocatable (Phase 13 finalize): the roster used to hardcode
+    the VM path /home/hatch/workspace/Forex-agent/.venv/bin/python,
+    which fails on AGT. Resolution order: explicit
+    FOREX_VENV_PYTHON env override, else {repo}/.venv/bin/python,
+    else {repo}/../.venv/bin/python (the VM layout, where the
+    venv is a sibling of the checkout), else the interpreter
+    running this supervisor (on AGT, the prefix python). The last
+    resort lacks solders unless the prefix provides it —
+    devnet-demo-trader then fails at import, loudly, rather
+    than silently running unsigned.
+    """
+    override = os.environ.get("FOREX_VENV_PYTHON")
+    if override and os.path.isfile(override) and os.access(override,
+                                                           os.X_OK):
+        return override
+    for cand in (os.path.join(ROOT, ".venv", "bin", "python"),
+                 os.path.join(os.path.dirname(ROOT), ".venv", "bin",
+                              "python")):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return sys.executable
+
 TICK_S = 1.0
 BACKOFF_LADDER = (1.0, 2.0, 5.0, 15.0, 60.0)   # seconds, capped at last
 STABLE_S = 600.0        # a run this long resets the ladder
@@ -119,9 +151,11 @@ ROSTER = [
     # Runs under the venv python, NOT system python3: signing needs
     # the 'solders' package, which only the venv has (verified
     # 2026-10-30: system python3 crashed this daemon on start).
+    # The venv path is resolved relocatively (_venv_python above):
+    # {repo}/.venv/bin/python, overridable via FOREX_VENV_PYTHON —
+    # the old hardcoded /home/hatch/... path failed on AGT.
     Spec("devnet-demo-trader",
-         ["/home/hatch/workspace/Forex-agent/.venv/bin/python",
-          "scripts/devnet-demo-trader"],
+         [_venv_python(), "scripts/devnet-demo-trader"],
          "scripts/devnet-demo-trader"),
     _script("watcher-trader"),
     _script("watcher-v2-trader"),
@@ -171,9 +205,10 @@ class RestartPolicy:
 
 # ---- process table --------------------------------------------------------
 
-def _cmdline(pid, proc_dir="/proc"):
+def _cmdline(pid, proc_dir=None):
     try:
-        with open(os.path.join(proc_dir, "%d/cmdline" % pid),
+        with open(os.path.join(proc_dir or PROC_DIR,
+                               "%d/cmdline" % pid),
                   "rb") as f:
             return f.read().replace(b"\0", b" ").decode("utf-8",
                                                         "replace")
@@ -187,7 +222,7 @@ def _is_python_cmd(cmd):
     return "python3" in cmd or "/bin/python" in cmd
 
 
-def find_running(token, proc_dir="/proc"):
+def find_running(token, proc_dir=None):
     """Pids whose cmdline contains the token AND a python interpreter.
 
     Token match alone would adopt shells that merely mention the
@@ -196,9 +231,11 @@ def find_running(token, proc_dir="/proc"):
     runs under the venv, and the old python3-only check meant the
     supervisor could never adopt it — every supervisor restart
     spawned a duplicate while the orphan kept running (orphans 1945,
-    1845, 1857, all 2026-10-30)."""
+    1845, 1857, all 2026-10-30). proc_dir defaults to
+    FOREX_SUPERVISOR_PROC_DIR (or /proc); tests point it at a
+    scratch dir so a test supervisor never adopts a live daemon."""
     out = []
-    for pid_s in os.listdir(proc_dir):
+    for pid_s in os.listdir(proc_dir or PROC_DIR):
         if not pid_s.isdigit():
             continue
         pid = int(pid_s)
@@ -378,6 +415,20 @@ class Supervisor:
             logger.exception("supervisor: state write failed")
 
 
+def _active_roster():
+    """The roster the supervisor actually runs. Normally all 28.
+    FOREX_SUPERVISOR_ONLY (comma-separated daemon names) restricts
+    it — test/validation ONLY (proving the spawn path with one
+    daemon in a scratch home without adopting the live fleet).
+    Never set it in production: a restricted supervisor would
+    leave the rest of the fleet unguarded."""
+    only = os.environ.get("FOREX_SUPERVISOR_ONLY")
+    if not only:
+        return list(ROSTER)
+    wanted = {n.strip() for n in only.split(",") if n.strip()}
+    return [s for s in ROSTER if s.name in wanted]
+
+
 def main():
     os.makedirs(HOME, exist_ok=True)
     lockf = open(LOCK_PATH, "w")
@@ -387,7 +438,7 @@ def main():
         logger.warning("supervisor: another instance holds the lock; "
                        "exiting")
         return 1
-    sup = Supervisor()
+    sup = Supervisor(roster=_active_roster())
 
     def _term(signum, frame):
         sup.stop = True
