@@ -369,6 +369,20 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                 # entry_features.deployer_band off closes.
                 ef["deployer_band"] = _deployer_band(
                     (values or {}).get("deployer_launches_24h"))
+                # Conviction (advanced build, piece 1): the score
+                # that admitted this entry rides into the close so
+                # the gate can be judged on real paper closes.
+                if isinstance((values or {}).get("conviction"), dict):
+                    ef["conviction"] = dict(values["conviction"])
+                # Venue (advanced build, piece 8, 2026-11-21):
+                # which pool/venue this entry traded on, and
+                # whether the pool was verified. Journal-only;
+                # never gates an entry.
+                if _sel is not None:
+                    try:
+                        ef["venue"] = _sel._venue_for(values, pos, ff)
+                    except Exception:
+                        pass
                 if ff:
                     ef["entry_price_source"] = \
                         str(ff.get("source") or "live_quote")
@@ -425,17 +439,51 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                fresh_only=False):
     now = time.time() if now is None else now
     engine.ensure_ledger()
-    try:
-        if engine._ks.is_halted(LANE):
-            logger.warning("tranche scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
-            return out
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error — the old is_halted() escaped malformed state as a
+    # KeyError the except: pass swallowed, so entry proceeded.
+    if not engine._ks.gate(LANE):
+        logger.warning("tranche scan: lane halted by "
+                       "killswitch — no entries (exits still run)")
+        return out
     if _sel is None:
         logger.warning("tranche scan: grad_select evaluator missing "
                        "— no entries (fail-closed)")
         return out
+
+    # Scan schedule (advanced build, piece 9, 2026-11-21): the bot
+    # decides when scanning is worth it. REST/REDUCED skips the
+    # scan portion of this tick only — exits still run (they are
+    # outside _scan_once). The fire-first entry loop
+    # (fresh_only=True) is never gated: a fresh graduation in the
+    # queue is the opposite of a rest. A scan carrying GT backfill
+    # rows (gt_rows) is never gated either: the backfill is a
+    # 60s-cadence, age-sensitive path (Rule A: age <= 30s) on a
+    # different vendor — skipping it would discard those rows for
+    # the cycle and lose fresh entries.
+    if not fresh_only and not gt_rows:
+        try:
+            _sched = _sel._scan_schedule_check(engine, feed, now)
+            if not _sched.get("scan", True):
+                out["scan_skipped"] = str(
+                    _sched.get("reason") or "schedule")
+                out["scan_mode"] = str(_sched.get("mode") or "REST")
+                return out
+        except Exception:
+            pass
+
+    # Sit-out gate (advanced build, piece 2, shared helper): a
+    # cold, bleeding lane does not scan for entries — the filter
+    # RPC is not spent on candidates that will not enter. Exits
+    # still run.
+    try:
+        _sitting, _so_info = _sel._sit_out_check(engine, now)
+        if _sitting:
+            out["sit_out"] = str(
+                _so_info.get("reason") or "cold_bleed")
+            return out
+    except Exception:
+        pass
 
     if not fresh_only and _raw is not None:
         _raw._ff_verify_pending(engine, now)
@@ -466,6 +514,15 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             row = dict(p)
             row.setdefault("source", "geckoterminal-backfill")
             rows.append(row)
+
+    # Scan-schedule signal (advanced build, piece 9): the stream
+    # count of this scan is the fresh-graduation signal the NEXT
+    # schedule check reads.
+    if _sel is not None:
+        try:
+            _sel._note_scan_stream(LANE, out.get("stream", 0))
+        except Exception:
+            pass
 
     with engine._ledger_lock():
         d = engine._read()
@@ -508,7 +565,8 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                 not isinstance(verdict, dict):
             continue
         if not isinstance(verdict, dict) or \
-                verdict.get("verdict") not in ("pass", "reject"):
+                verdict.get("verdict") not in (
+                    "pass", "reject", "review"):
             verdict = _sel.evaluate_candidate(engine, cand, now, lane=LANE)
             with engine._ledger_lock():
                 d = engine._read()
@@ -528,6 +586,21 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                 d["watchlist"].pop(mint, None)
                 d["dead_mints"][mint] = {
                     "ts": now, "reason": "tranche: %s" % reason}
+                engine._write(d)
+            continue
+        if verdict["verdict"] == "review":
+            # REVIEW sentinel (advanced build, piece 1): a WEAK
+            # candidate never enters — it is already in the review
+            # queue (enqueued at evaluation); pop it from the
+            # watchlist and mark it dead so it is not re-evaluated
+            # or entered later.
+            out["tranche_reviewed"] = \
+                out.get("tranche_reviewed", 0) + 1
+            with engine._ledger_lock():
+                d = engine._read()
+                d["watchlist"].pop(mint, None)
+                d["dead_mints"][mint] = {
+                    "ts": now, "reason": "review: conviction_review"}
                 engine._write(d)
             continue
         passed.append(cand)
@@ -788,11 +861,10 @@ def maybe_buyback(engine, now=None):
         return []
     _LAST_BUYBACK_CHECK = now
     done = []
-    try:
-        if engine._ks.is_halted(LANE):
-            return []
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error (see the scan gate above).
+    if not engine._ks.gate(LANE):
+        return []
     try:
         positions = engine.open_positions()
     except Exception:

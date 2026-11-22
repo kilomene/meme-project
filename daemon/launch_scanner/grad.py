@@ -145,6 +145,47 @@ except Exception:
     except Exception:
         _shadow_stop = None  # type: ignore
 
+# Limit-order exit model + cover decisions (advanced build,
+# pieces orig-3 + new-3, 2026-11-21): fail-soft import — a missing
+# module leaves exit behaviour byte-identical. Journal-only:
+# LimitModel notes every exit-eval quote (what a resting Jupiter
+# limit order WOULD have filled) and cover_decision journals what
+# the cover layer would do. NOTHING here gates, rejects, or exits
+# a position; the live ladder below is untouched. The model +
+# cover journal ride into the close record via _finalize so the
+# fair comparison accrues on live closes — the peak-replay model
+# alone understates limit orders (it credits exactly the rung
+# while live polls bank above it; pooled rung overshoot
+# $21,276.16 over 2,000 closes).
+try:
+    from daemon.launch_scanner import limit_exits as _limit_exits
+except Exception:
+    try:
+        import limit_exits as _limit_exits  # type: ignore
+    except Exception:
+        _limit_exits = None  # type: ignore
+try:
+    from daemon.launch_scanner import cover as _cover
+except Exception:
+    try:
+        import cover as _cover  # type: ignore
+    except Exception:
+        _cover = None  # type: ignore
+
+# Declared vendor fallback chains (advanced build, piece 4,
+# 2026-11-21): fail-soft import — a missing module leaves exit
+# behaviour byte-identical. JOURNAL-ONLY: _poll_exits stamps
+# which vendor priced each exit eval into pos["vendor_chain"]
+# (keyed by need); _finalize carries it into the close record.
+# NEVER gates an exit.
+try:
+    from daemon.launch_scanner import vendors as _vendors
+except Exception:
+    try:
+        import vendors as _vendors  # type: ignore
+    except Exception:
+        _vendors = None  # type: ignore
+
 # Decision memory (2026-11-17): fail-soft import — a missing
 # module leaves entry/close behaviour byte-identical. See
 # lessons.py: per-lane decision log (pending at entry, settled
@@ -158,6 +199,21 @@ except Exception:
         import lessons as _lessons  # type: ignore
     except Exception:
         _lessons = None  # type: ignore
+
+# Regime-aware paper stakes + sit-out (advanced build, piece 2,
+# 2026-11-21): fail-soft import — a missing module leaves entry
+# behaviour byte-identical (base stake, base MAX_OPEN, no
+# sit-out). When present, the lane sizes by regime (COLD 0.5x,
+# NORMAL 1x, HOT 1.5x) and sits out only when cold AND bleeding.
+# PAPER ONLY: the stakes scaled here are paper stakes; Live10 is
+# never touched (the demo mirror normalizes back to $10/trade).
+try:
+    from daemon.launch_scanner import regime as _regime
+except Exception:
+    try:
+        import regime as _regime  # type: ignore
+    except Exception:
+        _regime = None  # type: ignore
 
 
 def _lessons_home():
@@ -771,17 +827,39 @@ def _consider_candidate(cand, now):
     if age is None:
         return _skip(mint, "not a fresh graduation", True)
 
-    try:
-        if _ks.is_halted(LANE):
-            return _skip(mint, "grad lane halted by killswitch", True)
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error — the old is_halted() escaped malformed state as a
+    # KeyError the except: pass swallowed, so entry proceeded.
+    if not _ks.gate(LANE):
+        return _skip(mint, "grad lane halted by killswitch", True)
 
     # Fast dedupe/cap checks on a locked snapshot (authoritative
     # re-check happens under the write lock below).
+    # Regime-aware stakes (advanced build, piece 2): the regime
+    # is assessed from this snapshot's closes, so the stake and
+    # capacity used below are the regime's — COLD halves both,
+    # HOT sizes up, NORMAL is the base. A missing regime module
+    # leaves the base stake/capacity (fail-safe).
+    _reg = None
+    _stake = NOTIONAL_USD
+    _max_open = MAX_OPEN
+    _sit_out = None
     with _ledger_lock():
         d = _read()
-        if float(d["bankroll"]) < NOTIONAL_USD:
+        try:
+            if _regime is not None:
+                _reg = _regime.assess(d.get("closes") or [])
+                _stake = _regime.effective_stake(
+                    NOTIONAL_USD, _reg["regime"])
+                _max_open = _regime.effective_max_open(
+                    MAX_OPEN, _reg["regime"])
+                _sit_out = _regime.sit_out(d.get("closes") or [])
+        except Exception:
+            _reg = None
+            _stake = NOTIONAL_USD
+            _max_open = MAX_OPEN
+            _sit_out = None
+        if float(d["bankroll"]) < _stake:
             return _skip(mint, "bankroll exhausted (cash $%.2f)"
                          % float(d["bankroll"]), True)
         if mint in d["positions"]:
@@ -792,8 +870,8 @@ def _consider_candidate(cand, now):
         if mint in d["dead_mints"]:
             return _skip(mint, "dead: %s"
                          % d["dead_mints"][mint].get("reason", ""), True)
-        if len(d["positions"]) >= MAX_OPEN:
-            return _skip(mint, "max open positions (%d)" % MAX_OPEN,
+        if len(d["positions"]) >= _max_open:
+            return _skip(mint, "max open positions (%d)" % _max_open,
                          False)
         ed = d["entries_day"]
         if DAILY_ENTRY_CAP is not None and \
@@ -802,9 +880,18 @@ def _consider_candidate(cand, now):
             return _skip(mint, "daily entry cap (%d)" % DAILY_ENTRY_CAP,
                          False)
 
+    # Sit-out (defence in depth — the scan loop also gates before
+    # the filter stage, so this rarely fires): a cold, bleeding
+    # lane does not enter. Retryable (final=False): the candidate
+    # stays on the watchlist and ages out naturally.
+    if _sit_out is not None and _sit_out.get("sit_out"):
+        return _skip(mint, "sit-out: %s (regime %s)"
+                     % (_sit_out.get("reason") or "cold_bleed",
+                        _sit_out.get("regime") or "COLD"), False)
+
     # Pre-registered cost gate (Solana passes trivially at $1; the
     # check stays so the lane obeys the same cost law as the others).
-    blocked, why = _costs.cost_gate(CHAIN, NOTIONAL_USD, venue=VENUE)
+    blocked, why = _costs.cost_gate(CHAIN, _stake, venue=VENUE)
     if blocked:
         logger.warning("grad %s: %s", mint, why)
         return False, why, True
@@ -888,8 +975,8 @@ def _consider_candidate(cand, now):
                 "stale candidate: %.0fs since first seen "
                 "(chase guard)" % (now - seen), True)
 
-    gas_in = _costs.tx_cost_usd(CHAIN, NOTIONAL_USD, venue=VENUE)
-    eff_notional = NOTIONAL_USD - gas_in
+    gas_in = _costs.tx_cost_usd(CHAIN, _stake, venue=VENUE)
+    eff_notional = _stake - gas_in
     if eff_notional <= 0:
         return _skip(mint, "costs exceed notional", True)
     try:
@@ -913,7 +1000,7 @@ def _consider_candidate(cand, now):
         "chain": CHAIN, "source": "graduation", "lane": LANE,
         "score": 0.0, "tier": "graduation",
         "entry_ts": time.time(), "quoted_price": quoted,
-        "entry_price": filled, "notional_usd": NOTIONAL_USD,
+        "entry_price": filled, "notional_usd": _stake,
         "peak_price": filled,
         "peak_ts": time.time(),
         # P5 latency stamps: born (pool creation) -> seen (first
@@ -939,7 +1026,7 @@ def _consider_candidate(cand, now):
             "score": 0.0, "tier": "graduation",
             "mcap": mcap, "liquidity": liquidity,
             "quoted_price": quoted, "filled_price": filled,
-            "cost_summary": _costs.cost_summary(CHAIN, NOTIONAL_USD, venue=VENUE),
+            "cost_summary": _costs.cost_summary(CHAIN, _stake, venue=VENUE),
             "graduation": dict(grad_block),
             "safety": {
                 "score": (rep or {}).get("score", 0),
@@ -954,7 +1041,7 @@ def _consider_candidate(cand, now):
             "dex": grad_block["dex"],
             "mcap": mcap, "liquidity": liquidity,
             "quoted_price": quoted, "filled_price": filled,
-            "cost_summary": _costs.cost_summary(CHAIN, NOTIONAL_USD, venue=VENUE),
+            "cost_summary": _costs.cost_summary(CHAIN, _stake, venue=VENUE),
             # HOW this entry was detected (P2): stream rows carry
             # "pumpportal-migration"; GT rows default to backfill.
             "detection": str(cand.get("source")
@@ -966,11 +1053,18 @@ def _consider_candidate(cand, now):
     # which _finalize builds by copying entry_features verbatim.
     pos["entry_features"].update(_LAST_DOSSIER_STAMP)
 
+    # Regime journal (advanced build, piece 2): the regime and
+    # stake that sized this entry ride into the close record so
+    # the scaling can be judged on real paper closes.
+    if _reg is not None:
+        pos["entry_features"]["regime"] = dict(_reg)
+        pos["entry_features"]["stake_usd"] = _stake
+
     # Authoritative section: dedupe + caps + bankroll re-checked
     # under the same lock that debits cash and inserts the position.
     with _ledger_lock():
         d = _read()
-        if float(d["bankroll"]) < NOTIONAL_USD:
+        if float(d["bankroll"]) < _stake:
             if d["state"] != "bankroll_exhausted":
                 d["state"] = "bankroll_exhausted"
                 _write(d)
@@ -982,9 +1076,9 @@ def _consider_candidate(cand, now):
             return _skip(mint, "already traded (race)", True)
         if mint in d["dead_mints"]:
             return _skip(mint, "dead (race)", True)
-        if len(d["positions"]) >= MAX_OPEN:
+        if len(d["positions"]) >= _max_open:
             return _skip(mint, "max open positions (%d) (race)"
-                         % MAX_OPEN, False)
+                         % _max_open, False)
         ed = d["entries_day"]
         if ed.get("date") != _today():
             ed = {"date": _today(), "count": 0}
@@ -994,7 +1088,7 @@ def _consider_candidate(cand, now):
                          % DAILY_ENTRY_CAP, False)
         ed["count"] = int(ed.get("count") or 0) + 1
         d["entries_day"] = ed
-        d["bankroll"] = round(float(d["bankroll"]) - NOTIONAL_USD, 6)
+        d["bankroll"] = round(float(d["bankroll"]) - _stake, 6)
         d["positions"][mint] = pos
         d["watchlist"].pop(mint, None)
         _write(d)
@@ -1100,13 +1194,12 @@ def scan_once(now=None, feed=None, fetch_gt=True):
 def _scan_once(out, now, feed=None, fetch_gt=True):
     now = time.time() if now is None else now
     ensure_ledger()
-    try:
-        if _ks.is_halted(LANE):
-            logger.warning("grad scan: lane halted by killswitch — "
-                           "no entries (exits still run)")
-            return out
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error (see the entry gate above).
+    if not _ks.gate(LANE):
+        logger.warning("grad scan: lane halted by killswitch — "
+                       "no entries (exits still run)")
+        return out
     pools = fetch_candidates() if fetch_gt else []
     out["pools"] = len(pools)
     if feed is not None:
@@ -1350,7 +1443,16 @@ def _finalize(d, mint, pos, closed_reason):
     entry_notional = float(pos.get("notional_usd") or NOTIONAL_USD)
     pnl = round(realized - entry_notional, 4)
     d["bankroll"] = round(float(d["bankroll"]) + realized, 6)
-    if d["bankroll"] < NOTIONAL_USD:
+    # Minimum fundable stake is the COLD stake (base x 0.5): the
+    # lane can still enter while the bankroll covers it, so the
+    # exhausted flag must use the COLD stake, not the base.
+    _min_stake = NOTIONAL_USD
+    try:
+        if _regime is not None:
+            _min_stake = _regime.effective_stake(NOTIONAL_USD, "COLD")
+    except Exception:
+        pass
+    if d["bankroll"] < _min_stake:
         d["state"] = "bankroll_exhausted"
     rec = {
         "mint": mint, "symbol": pos["symbol"], "chain": pos["chain"],
@@ -1405,6 +1507,23 @@ def _finalize(d, mint, pos, closed_reason):
     # compare the shadow counterfactual against this live close.
     if pos.get("shadow_stop"):
         rec["shadow_stop"] = dict(pos["shadow_stop"])
+    # LIMIT MODEL + COVER (advanced build, pieces orig-3 + new-3,
+    # 2026-11-21): the journal-only model state at close — the
+    # limit-order replay (fills at rung / 0.475x stop / trail),
+    # the cover decisions that fired, and the latest cover
+    # decision. Carried so the fair limit-vs-live comparison
+    # accrues on real closes (see scripts/limit-exits-report).
+    if isinstance(pos.get("limit_model"), dict):
+        rec["limit_model"] = dict(pos["limit_model"])
+    if pos.get("cover_journal"):
+        rec["cover_journal"] = list(pos["cover_journal"])
+    if isinstance(pos.get("cover_last"), dict):
+        rec["cover_last"] = dict(pos["cover_last"])
+    # VENDOR CHAIN (advanced build, piece 4, 2026-11-21): the
+    # exit-price vendor that answered (keyed by need), plus the
+    # select-side vendor stamps already inside entry_features.
+    if isinstance(pos.get("vendor_chain"), dict):
+        rec["vendor_chain"] = dict(pos["vendor_chain"])
     d["closes"].append(rec)
     d["closes"] = d["closes"][-MAX_CLOSES:]
     del d["positions"][mint]
@@ -1696,6 +1815,74 @@ def _poll_exits(price_fn):
                             _shadow_stop.note_quote(pos, px, now)
                         except Exception:
                             pass
+                    # LIMIT MODEL + COVER (advanced build, pieces
+                    # orig-3 + new-3, 2026-11-21): journal-only.
+                    # The limit model notes every quote (what a
+                    # resting Jupiter limit order WOULD have filled
+                    # at exactly the rung / 0.475x stop / trail);
+                    # the cover layer journals what it would do
+                    # (TAKE_PROFIT / CUT_COVER / HOLD). Neither
+                    # gates an exit; the live ladder below is
+                    # untouched. Both ride into the close record
+                    # via _finalize.
+                    if _limit_exits is not None:
+                        try:
+                            md = pos.get("limit_model")
+                            if not isinstance(md, dict):
+                                md = _limit_exits.LimitModel(
+                                    entry_price=pos.get("entry_price"),
+                                    legs=pos.get("legs"),
+                                    hard_stop_mult=0.5,
+                                    time_stop_s=86400.0,
+                                    entry_ts=pos.get("entry_ts"),
+                                    entry_notional_usd=pos.get(
+                                        "notional_usd")).to_dict()
+                                pos["limit_model"] = md
+                            model = _limit_exits.LimitModel.from_dict(md)
+                            model.note_quote(px, now)
+                            pos["limit_model"] = model.to_dict()
+                        except Exception:
+                            pass
+                    if _cover is not None:
+                        try:
+                            dec = _cover.cover_decision(pos, px, now)
+                            pos["cover_last"] = dec
+                            if dec.get("action") != "HOLD":
+                                cj = pos.setdefault("cover_journal", [])
+                                cj.append({"ts": now,
+                                           "action": dec.get("action"),
+                                           "reason": dec.get("reason"),
+                                           "mult": (dec.get("evidence")
+                                                    or {}).get("mult")})
+                                del cj[:-20]
+                        except Exception:
+                            pass
+                    # VENDOR CHAIN (advanced build, piece 4,
+                    # 2026-11-21): journal-only — which vendor
+                    # priced this exit eval. q["src"] is the
+                    # quote's own source stamp: "external" is the
+                    # caller price_fn (rt_sync tape + armed-watch
+                    # push), "jup-v3" is Jupiter Price v3, a
+                    # "reserves:..." source is Helius reserves,
+                    # "ds/gt" is quote_price() (DexScreener +
+                    # tape). Never gates an exit.
+                    if _vendors is not None:
+                        try:
+                            _src = str(q.get("src") or "")
+                            _step = None
+                            if _src == "external":
+                                _step = "caller_price_fn"
+                            elif _src == "jup-v3":
+                                _step = "jupiter_v3"
+                            elif _src.startswith("reserves:"):
+                                _step = "helius_reserves"
+                            elif _src.startswith("ds/gt"):
+                                _step = "ds_gt"
+                            if _step is not None:
+                                _vendors.annotate(
+                                    pos, "exit_prices", _step)
+                        except Exception:
+                            pass
                 if px <= 0:
                     # F2 (2026-10-23): px<=0 here means every source
                     # is dark this cycle (armed positions probed the
@@ -1711,6 +1898,13 @@ def _poll_exits(price_fn):
                     if _f2_stamp is not None:
                         pos["_f2"] = _f2_stamp
                         pos["last_price_source"] = "f2-last-real-price"
+                        if _vendors is not None:
+                            try:
+                                _vendors.annotate(
+                                    pos, "exit_prices",
+                                    "f2_last_real_price")
+                            except Exception:
+                                pass
                         _close_remaining(
                             pos, _f2_stamp["last_real_price"],
                             _f2.F2_REASON)

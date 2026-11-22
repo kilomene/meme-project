@@ -13,6 +13,10 @@ elapsed_s) with kind in {"ok", "429", "fail"}; JSON-RPC
 
 No network: every test mocks subprocess.run. Run:
 python3 tests/test_reserves_curl.py
+
+The URL travels in a per-call 0600 curl config file (-K), never on
+argv: the Helius URL carries the api key in its query string, and
+argv is visible in ps / /proc/<pid>/cmdline.
 """
 import os
 import subprocess
@@ -54,15 +58,26 @@ def _out(payload, status=200):
 
 
 class _FakeRun:
-    """Records the curl argv; returns a scripted _FakeProc or raises."""
+    """Records the curl argv; returns a scripted _FakeProc or raises.
+
+    Also records the content of the -K config file, read live during
+    the call (the file is deleted after _rpc_attempt returns)."""
 
     def __init__(self, proc=None, exc=None):
         self.proc = proc
         self.exc = exc
         self.calls = []
+        self.config_contents = []
 
     def __call__(self, argv, **kw):
         self.calls.append((argv, kw))
+        if "-K" in argv:
+            cfg = argv[argv.index("-K") + 1]
+            try:
+                with open(cfg, "rb") as fh:
+                    self.config_contents.append(fh.read())
+            except OSError:
+                self.config_contents.append(None)
         if self.exc is not None:
             raise self.exc
         return self.proc
@@ -195,8 +210,13 @@ def test_curl_argv():
     _attempt(fake, timeout=12)
     argv, kw = fake.calls[0]
     check("curl: argv starts with curl", argv[0] == "curl")
-    check("curl: POST to the url", "-X" in argv
-          and "POST" in argv and URL in argv)
+    check("curl: POST", "-X" in argv and "POST" in argv)
+    check("curl: url is NOT on the argv (keyed URLs stay out of ps)",
+          URL not in argv and not any(URL in a for a in argv))
+    check("curl: url travels via a -K config file",
+          "-K" in argv and fake.config_contents
+          and fake.config_contents[0] is not None
+          and URL.encode() in fake.config_contents[0])
     check("curl: JSON content-type header",
           "Content-Type: application/json" in argv)
     check("curl: body via stdin", "--data-binary" in argv
@@ -208,6 +228,31 @@ def test_curl_argv():
           and "--location" not in argv)
     check("curl: subprocess timeout is bounded",
           kw.get("timeout") == 17)
+
+
+def test_keyed_url_not_in_argv():
+    """A Helius URL (key in the query string) must never appear in
+    argv; the key lives only in the -K config file, which is deleted
+    after the call."""
+    key = "FAKEKEY" + "0" * 28
+    keyed_url = "https://mainnet.helius-rpc.com/?api-key=" + key
+    proc = _FakeProc(0, _out({"result": {"slot": 1}}))
+    fake = _FakeRun(proc)
+    with _Ctx(fake):
+        result, kind, _e = reserves._rpc_attempt(
+            keyed_url, BODY, "getSlot", "mainnet.helius-rpc.com", 12)
+    check("curl: keyed url returns ok",
+          kind == "ok" and result == {"slot": 1})
+    argv, _kw = fake.calls[0]
+    joined = " ".join(argv)
+    check("curl: fake key never appears in argv", key not in joined)
+    check("curl: keyed url never appears in argv",
+          keyed_url not in joined and "api-key" not in joined)
+    check("curl: keyed url is in the -K config file",
+          fake.config_contents and fake.config_contents[0] is not None
+          and keyed_url.encode() in fake.config_contents[0])
+    check("curl: -K config file is deleted after the call",
+          not os.path.exists(argv[argv.index("-K") + 1]))
 
 
 def main():
@@ -224,6 +269,7 @@ def main():
     test_unparseable_output()
     test_timeout_never_raises()
     test_curl_argv()
+    test_keyed_url_not_in_argv()
     print()
     if FAILS:
         print("FAILURES:", FAILS)

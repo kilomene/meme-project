@@ -187,6 +187,9 @@ class _FakeKS:
     def is_halted(self, lane):
         return False
 
+    def gate(self, lane):
+        return not self.is_halted(lane)
+
     def halt_lane(self, lane, reason=""):
         return {"lane": lane, "action": "HALTED"}
 

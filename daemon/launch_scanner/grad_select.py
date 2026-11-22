@@ -178,6 +178,76 @@ except Exception:  # pragma: no cover
     except Exception:
         _bear = None  # type: ignore
 
+# Conviction scoring + REVIEW queue (advanced build, piece 1,
+# 2026-11-21): fail-soft import — a missing module leaves
+# evaluation byte-identical (the gate is skipped, the filters +
+# Rule A decide alone, exactly as before). When present, the gate
+# runs ONLY after the filters + Rule A pass, so it can only remove
+# entries, never add one; WEAK candidates go to the REVIEW
+# sentinel queue instead of entering.
+try:
+    import conviction as _conviction
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import conviction as _conviction
+    except Exception:
+        _conviction = None  # type: ignore
+
+try:
+    import review_queue as _review_queue
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import review_queue as _review_queue
+    except Exception:
+        _review_queue = None  # type: ignore
+
+# Declared vendor fallback chains (advanced build, piece 4,
+# 2026-11-21): fail-soft import — a missing module leaves
+# evaluation byte-identical. JOURNAL-ONLY: each check stamps
+# which vendor answered into ctx.values["vendor_chain"] (keyed
+# by need) so the select journal records the fallback path of
+# every curve read, copycat tally, canonical verification, and
+# deployer lookup. NEVER gates an entry.
+try:
+    import vendors as _vendors
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import vendors as _vendors
+    except Exception:
+        _vendors = None  # type: ignore
+
+# Venue classification + scan scheduling (advanced build,
+# pieces 8 + 9, 2026-11-21): fail-soft imports — a missing
+# module leaves stamping/scanning byte-identical (venue stamps
+# unverified, schedule fails open to FULL). JOURNAL-ONLY.
+try:
+    import venue as _venue
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import venue as _venue
+    except Exception:
+        _venue = None  # type: ignore
+try:
+    import scan_schedule as _scan_schedule
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import scan_schedule as _scan_schedule
+    except Exception:
+        _scan_schedule = None  # type: ignore
+
+# Regime-aware stakes + sit-out (advanced build, piece 2,
+# 2026-11-21): fail-soft import — a missing module leaves the
+# scan loop byte-identical (no sit-out gate). When present, a
+# cold, bleeding lane stops scanning for entries (exits still
+# run) and the decision is journaled, not silent.
+try:
+    import regime as _regime
+except Exception:  # pragma: no cover
+    try:
+        from daemon.launch_scanner import regime as _regime
+    except Exception:
+        _regime = None  # type: ignore
+
 # Transaction-outcome guards (2026-11-17, Batch 3): meta.err
 # gating + whole-line log matching (tx_guards.py). REQUIRED, not
 # fail-soft: _creator_from_oldest_tx refuses reverted create
@@ -887,6 +957,21 @@ def _curve_address(mint, birth_rec):
 
 # ---- the filter evaluation ----------------------------------------------
 
+def _review_home(engine):
+    """Home dir for the REVIEW queue: the engine's ledger dir, so
+    temp ledgers in tests stay isolated from the live runtime.
+    Returns None when the engine carries no LEDGER_PATH (the queue
+    then falls back to FOREX_AGENT_HOME / ~/.forex-agent).
+    Never raises."""
+    try:
+        path = getattr(engine, "LEDGER_PATH", None)
+        if path:
+            return os.path.dirname(os.path.abspath(str(path)))
+    except Exception:
+        pass
+    return None
+
+
 def evaluate_candidate(engine, cand, now, lane=None):
     """Run the four select filters for one candidate.
 
@@ -914,6 +999,56 @@ def evaluate_candidate(engine, cand, now, lane=None):
     except Exception as e:
         result = {"verdict": "reject", "reason": "unknown_error",
                   "values": dict(values, error=str(e)[:120])}
+    # Conviction gate (advanced build, piece 1, 2026-11-21):
+    # runs ONLY after the filters + Rule A pass, so it can only
+    # remove entries, never add one. WEAK candidates go to the
+    # REVIEW sentinel queue instead of entering; SKIP/BLOCK reject
+    # with their own distinct reasons. Fail-soft: any error here
+    # leaves the filter verdict untouched (the gate never breaks
+    # an entry the filters passed).
+    if result.get("verdict") == "pass":
+        try:
+            if _conviction is not None:
+                score_vals = dict(result.get("values") or {})
+                # mcap/liquidity come from the candidate row — the
+                # select values don't carry them at evaluate time.
+                if score_vals.get("mcap") is None:
+                    for _k in ("fdv_usd", "mcap_usd"):
+                        if cand.get(_k) is not None:
+                            score_vals["mcap"] = cand.get(_k)
+                            break
+                if score_vals.get("liquidity") is None:
+                    for _k in ("reserve_usd", "liq_usd"):
+                        if cand.get(_k) is not None:
+                            score_vals["liquidity"] = cand.get(_k)
+                            break
+                gated = _conviction.gate(score_vals)
+                vals = result.setdefault("values", {})
+                vals["conviction"] = gated["conviction"]
+                # The conviction rides in values (and into the
+                # close via _stamp_detection); the verdict/reason
+                # change ONLY when the gate refuses or reviews, so
+                # a filter pass keeps its existing shape (verdict
+                # "pass", reason "") — the fail-soft contract in
+                # tests/test_bear_score.py depends on it.
+                if gated["verdict"] != "pass":
+                    result["verdict"] = gated["verdict"]
+                    result["reason"] = gated["reason"]
+                    if gated["verdict"] == "review":
+                        try:
+                            if _review_queue is not None:
+                                _review_queue.enqueue(
+                                    lane or LANE,
+                                    str(cand.get("mint") or ""),
+                                    gated["conviction"], score_vals,
+                                    symbol=cand.get("symbol"),
+                                    source=cand.get("source"),
+                                    now=now,
+                                    home=_review_home(engine))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
     try:
         if _bear is not None:
             vals = result.setdefault("values", {})
@@ -1022,6 +1157,24 @@ class _SelectCheckContext:
         self.coin_created = None
 
 
+# Vendor-chain journaling (advanced build, piece 4, 2026-11-21):
+# map the source string a check already journals to the declared
+# chain step name, and stamp it into values["vendor_chain"]
+# (keyed by need). Journal-only; never raises, never gates.
+_CURVE_STEP = {"cache": "curve_cache", "helius": "helius_rpc",
+               "public-rpc": "public_rpc"}
+_COPYCAT_STEP = {"saturation": "local_recorder",
+                 "dexscreener": "dex_screener"}
+
+
+def _annotate_vendor(values, need, source):
+    try:
+        if _vendors is not None and isinstance(values, dict):
+            _vendors.annotate(values, need, source)
+    except Exception:
+        pass
+
+
 class CanonicalPoolCheck(_cp.PreBuyCheck):
     """Filter 3: canonical pools only.
 
@@ -1053,6 +1206,8 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
     def check(self, cand, ctx):
         if ctx.source == "pumpportal-migration":
             ctx.values["canonical_basis"] = "migration_event"
+            _annotate_vendor(ctx.values, "canonical_pool",
+                             "migration_event")
             return None
         mig = _INDEX["by_mig"].get(ctx.mint)
         pool = str(cand.get("pool_address") or "")
@@ -1060,6 +1215,8 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
             if mig["pool"] == pool:
                 ctx.values["canonical_basis"] = \
                     "recorder_migration_match"
+                _annotate_vendor(ctx.values, "canonical_pool",
+                                 "recorder_migration_match")
                 return None
             ctx.values["canonical_basis"] = \
                 "recorder_migration_mismatch"
@@ -1079,6 +1236,8 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
             if verdict is True:
                 ctx.values["canonical_basis"] = \
                     "chain_migration_match"
+                _annotate_vendor(ctx.values, "canonical_pool",
+                                 "chain_fallback")
                 return None
             if verdict is False:
                 ctx.values["canonical_basis"] = \
@@ -1104,6 +1263,8 @@ class SerialDeployerFastCheck(_cp.PreBuyCheck):
         if not ctx.creator:
             return None
         rj = _serial_check(ctx.creator, ctx.now, ctx.values)
+        _annotate_vendor(ctx.values, "deployer_launches",
+                         "local_recorder")
         if rj is not None:
             return rj["reason"]
         return None
@@ -1161,6 +1322,9 @@ class CopycatCheck(_cp.PreBuyCheck):
                 if tally_source is None:
                     return "unknown_copycat"
                 ctx.values["copycat_source"] = tally_source
+                _annotate_vendor(
+                    ctx.values, "copycat_tally",
+                    _COPYCAT_STEP.get(tally_source, "dex_screener"))
             ctx.values["ticker_tally_24h"] = tally
             ctx.values["ticker_others_24h"] = others
             if others >= COPYCAT_MAX_OTHERS_24H:
@@ -1196,6 +1360,10 @@ class CurveStatsCheck(_cp.PreBuyCheck):
             # or cache (shared curve cache) — journaled per read.
             ctx.values["curve_trades_source"] = (
                 stats.get("rpc_source") or "helius")
+            _annotate_vendor(
+                ctx.values, "curve_reads",
+                _CURVE_STEP.get(stats.get("rpc_source") or "helius",
+                                "helius_rpc"))
             ctx.values["curve_cache"] = stats.get("cache") or "miss"
         if stats.get("creation_slot") is not None:
             ctx.values["creation_slot"] = stats["creation_slot"]
@@ -1242,6 +1410,8 @@ class SerialDeployerFallbackCheck(_cp.PreBuyCheck):
             return "unknown_serial"
         ctx.values["creator"] = ctx.creator
         ctx.values["creator_source"] = "curve_oldest_tx"
+        _annotate_vendor(ctx.values, "deployer_launches",
+                         "curve_oldest_tx_creator")
         rj = _serial_check(ctx.creator, ctx.now, ctx.values)
         if rj is not None:
             return rj["reason"]
@@ -1271,19 +1441,22 @@ class FastCurveCheck(_cp.PreBuyCheck):
 
 
 class RuleACheck(_cp.PreBuyCheck):
-    """Filter 5: entry-speed bar (Rule A, 2026-11-16). Reads no
+    """Filter 5: entry-speed bar (Rule A, 2026-11-16; extended
+    to GT-backfill 2026-11-21, exit-study Rule 1). Reads no
     chain itself; ordered in the chain phase because it must
     only ever see candidates that passed the four filters,
-    exactly as backtested. Stream-detected only; GT-backfill
-    exempt. Fail-closed on unknown or future-dated age.
-    The 30s bar is unchanged."""
+    exactly as backtested. Applies to every source: stream AND
+    GeckoTerminal backfill (age = now - created_ts, the pool's
+    creation second). Backfill rows are minutes old by
+    construction, so in practice backfill becomes
+    detection-only — a backfill coin qualifies only if it
+    graduated within the last 30 seconds. Fail-closed on
+    unknown or future-dated age. The 30s bar is unchanged."""
     name = "rule_a"
     reads_chain = True
     unavailable_reason = "unknown_grad_age"
 
     def check(self, cand, ctx):
-        if ctx.source != "pumpportal-migration":
-            return None
         if not cand.get("created_ts"):
             return "unknown_grad_age"
         grad_age = ctx.now - ctx.mig_ts
@@ -1484,6 +1657,47 @@ def _deployer_band(n):
     return "3+"
 
 
+# Canonical bases whose migration pool is the candidate pool
+# itself (the check already verified the match): the venue
+# classifier takes migration_pool = pool for these. Any other
+# basis (mismatch / unresolvable / unverifiable) passes no
+# migration pool, so the pool stays unverified (fail-closed).
+_MATCH_BASES = ("migration_event", "recorder_migration_match",
+                "chain_migration_match")
+
+
+def _venue_for(values, pos, ff=None):
+    """Venue classification for one entry (advanced build,
+    piece 8, 2026-11-21). JOURNAL-ONLY: which pool/venue the
+    entry traded on, and whether the pool was verified. Never
+    raises, never gates. The pool is the position's pool_address
+    (the candidate's canonical pool), falling back to the
+    payload pool that priced the entry; the dex is the
+    position's dex label; the curve address is the select
+    values' bonding_curve."""
+    try:
+        values = values if isinstance(values, dict) else {}
+        pos = pos if isinstance(pos, dict) else {}
+        pool = str(pos.get("pool_address") or "")
+        if not pool and isinstance(ff, dict):
+            info = ff.get("info") or {}
+            pool = str(info.get("pool") or "")
+        basis = str(values.get("canonical_basis") or "")
+        if _venue is None:
+            return {"venue": "unknown", "verified": False,
+                    "reason": "unverified_pool"}
+        return _venue.classify_venue({
+            "pool": pool,
+            "dex": str(pos.get("dex") or ""),
+            "canonical_basis": basis,
+            "migration_pool": pool if basis in _MATCH_BASES else "",
+            "curve_address": str(values.get("bonding_curve") or ""),
+        })
+    except Exception:
+        return {"venue": "unknown", "verified": False,
+                "reason": "unverified_pool"}
+
+
 def _stamp_detection(engine, mint, source, values, ff=None):
     """Stamp HOW this entry was detected and its full select
     filter measurements onto the open position's entry_features.
@@ -1498,6 +1712,12 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                 ef["detection"] = source
                 ef["gate"] = "select"
                 ef["select"] = dict(values or {})
+                # Conviction (advanced build, piece 1): the score
+                # that admitted this entry rides into the close so
+                # the gate can be judged on real paper closes.
+                if isinstance(values, dict) and \
+                        isinstance(values.get("conviction"), dict):
+                    ef["conviction"] = dict(values["conviction"])
                 # A+B forward paper test (2026-11-17): instrument ONLY.
                 # "A+B" when the deployer had >=1 launch in the trailing
                 # 24h, else "A". This stamp NEVER gates an entry — the
@@ -1519,6 +1739,11 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                 # >= 3) but recorded for completeness.
                 ef["deployer_band"] = _deployer_band(
                     (values or {}).get("deployer_launches_24h"))
+                # Venue (advanced build, piece 8, 2026-11-21):
+                # which pool/venue this entry traded on, and
+                # whether the pool was verified. Journal-only;
+                # never gates an entry.
+                ef["venue"] = _venue_for(values, pos, ff)
                 if ff:
                     ef["entry_price_source"] = \
                         str(ff.get("source") or "live_quote")
@@ -1553,6 +1778,168 @@ def _stamp_detection(engine, mint, source, values, ff=None):
 
 # ---- detection scan (grad_raw's shape + the filter stage) -----------------
 
+def _sit_out_check(engine, now):
+    """Sit-out gate for the scan loop (advanced build, piece 2 +
+    sit-out, 2026-11-21). Returns (sitting_out, info): True when
+    the lane's regime is COLD and the recent tape is bleeding, so
+    the scan loop returns early WITHOUT spending filter RPC on
+    candidates that will not enter. Exits still run (the trader
+    loop calls poll_exits separately). The decision is journaled
+    into the ledger's sit_out_log (bounded 50, at most one entry
+    per hour) so sitting out is a visible decision, not silence.
+    Fail-open: any error returns (False, {}) — a broken sit-out
+    check must never stop entries by itself. Never raises."""
+    try:
+        if _regime is None:
+            return False, {}
+        with engine._ledger_lock():
+            d = engine._read()
+            info = _regime.sit_out(d.get("closes") or [])
+            if not info.get("sit_out"):
+                return False, info
+            # Journal at most once per hour (a sit-out spans many
+            # scan cycles; the log records the decision, not the
+            # cycles).
+            log = d.get("sit_out_log")
+            if not isinstance(log, list):
+                log = []
+            last_ts = 0.0
+            if log:
+                try:
+                    last_ts = float(log[-1].get("ts") or 0)
+                except Exception:
+                    last_ts = 0.0
+            if now - last_ts >= 3600:
+                log.append({"ts": now,
+                            "reason": info.get("reason") or "",
+                            "regime": info.get("regime") or "COLD",
+                            "evidence": info.get("evidence") or {}})
+                d["sit_out_log"] = log[-50:]
+                engine._write(d)
+                ev = info.get("evidence") or {}
+                logger.warning(
+                    "sit-out: %s %s (regime %s, expectancy %.2f, "
+                    "loss streak %d, last-10 net %.2f) — no entries "
+                    "until the evidence recovers",
+                    LANE, info.get("reason") or "",
+                    info.get("regime") or "COLD",
+                    ev.get("expectancy") or 0,
+                    ev.get("loss_streak") or 0,
+                    ev.get("last10_net") or 0)
+            return True, info
+    except Exception:
+        return False, {}
+
+
+# Scan-schedule state (advanced build, piece 9, 2026-11-21):
+# per-lane last-scan time, last mode, mode-start time, and the
+# stream count of the last scan. Shared across lanes (keyed by
+# engine.LANE) — the four lanes' _scan_once functions all call
+# _scan_schedule_check here. Process-local only; a restart
+# re-derives it (fail-open to FULL on the first tick).
+_SCAN_SCHEDULE_STATE = {"last_scan_ts": {}, "last_mode": {},
+                        "mode_start_ts": {}, "last_stream": {}}
+
+
+def _scan_schedule_check(engine, feed, now):
+    """Scan-schedule decision for one lane's main-loop scan
+    (advanced build, piece 9, 2026-11-21). Returns the
+    scan_schedule.should_scan dict {"scan", "cadence_s", "mode",
+    "reason"}. The state is built from the lane's own ledger
+    closes (regime), the pacer 429 spike (rate pressure), the
+    fresh graduations (the feed queue waiting now + the last
+    scan's stream count — the queue MUST be in the signal, or a
+    first-tick REST could deadlock: the scan that would discover
+    fresh graduations would never run), and the open positions.
+    Mode transitions are journaled to scan_windows.jsonl (the
+    closed window: the mode that ended, when it began and
+    ended). Never raises; fail-open to FULL on any error — a
+    broken scheduler must never silence the entry path."""
+    try:
+        lane = str(getattr(engine, "LANE", "") or "")
+        st = _SCAN_SCHEDULE_STATE
+        # Regime from the lane's own closes (NORMAL when the
+        # module is missing or the history is too thin).
+        regime_name = "NORMAL"
+        try:
+            if _regime is not None:
+                with engine._ledger_lock():
+                    closes = engine._read().get("closes") or []
+                regime_name = str(
+                    (_regime.assess(closes) or {}).get("regime")
+                    or "NORMAL")
+        except Exception:
+            regime_name = "NORMAL"
+        # 429 pressure from the pacer (the same source the
+        # 5-minute watch reads).
+        rate429 = False
+        try:
+            import helius_ratelimit as _rl
+            rate429 = bool(_rl.pacer_429_spike())
+        except Exception:
+            rate429 = False
+        # Fresh graduations: the feed queue waiting now + the
+        # stream count of the last scan (the queue drains fast,
+        # so the last scan's count is the 10-minute window's
+        # lower bound).
+        fresh = int(st["last_stream"].get(lane, 0) or 0)
+        try:
+            q = getattr(feed, "_q", None) if feed is not None else None
+            if q is not None:
+                fresh += int(q.qsize())
+        except Exception:
+            pass
+        # Open positions.
+        n_open = 0
+        try:
+            with engine._ledger_lock():
+                n_open = len(engine._read().get("positions") or {})
+        except Exception:
+            n_open = 0
+        if _scan_schedule is None:
+            return {"scan": True, "cadence_s": 5, "mode": "FULL",
+                    "reason": "no_schedule_module"}
+        dec = _scan_schedule.should_scan(now, {
+            "regime": regime_name,
+            "rate429_active": rate429,
+            "fresh_graduations_last_10m": fresh,
+            "positions_open": n_open,
+            "last_scan_ts": st["last_scan_ts"].get(lane)})
+        # Journal mode transitions: close the old window, open
+        # the new one. The home is the ledger's home.
+        mode = str(dec.get("mode") or "FULL")
+        prev_mode = st["last_mode"].get(lane)
+        if mode != prev_mode:
+            try:
+                home = os.path.dirname(os.path.abspath(
+                    engine.LEDGER_PATH))
+                if prev_mode is not None:
+                    _scan_schedule.journal_window(home, {
+                        "start_ts": st["mode_start_ts"].get(lane, now),
+                        "end_ts": now, "mode": prev_mode,
+                        "reason": "mode change to %s" % mode})
+                st["last_mode"][lane] = mode
+                st["mode_start_ts"][lane] = now
+            except Exception:
+                pass
+        if dec.get("scan"):
+            st["last_scan_ts"][lane] = now
+        return dec
+    except Exception:
+        return {"scan": True, "cadence_s": 5, "mode": "FULL",
+                "reason": "fail_open"}
+
+
+def _note_scan_stream(lane, n):
+    """Record the stream count of a finished scan (the fresh-
+    graduation signal the NEXT schedule check reads). Never
+    raises."""
+    try:
+        _SCAN_SCHEDULE_STATE["last_stream"][str(lane or "")] = int(n or 0)
+    except Exception:
+        pass
+
+
 def scan_once(engine, feed=None, gt_rows=None, now=None,
               on_items=None, fresh_only=False):
     """One detection cycle for the SELECT lane. Returns counters
@@ -1580,21 +1967,20 @@ def recheck_entry_age(passed, engine, out, entry_now=None):
     ZERO slow_entry ever — Rule A gated the evaluation age, never
     the entry age. This re-check runs between the filter stage and
     the entry stage (before the fire-first contexts are built, so a
-    stale candidate burns no entry RPC): for stream-detected
-    candidates (source == "pumpportal-migration") the age is
-    recomputed at entry time (time.time(), not the scan-start
+    stale candidate burns no entry RPC): for every candidate the
+    age is recomputed at entry time (time.time(), not the scan-start
     `now`); > ENTRY_MAX_AGE_S (30s) rejects as slow_entry, unknown
     or future-dated age rejects as unknown_grad_age — both
     fail-closed, journaled into select_journal with
     stage="entry_recheck", popped from the watchlist, and marked
     dead, exactly like a filter-stage reject. GT-backfill
-    candidates are exempt, same as Rule A. Pure re-check, no RPC:
-    never raises, never blocks a fresh entry."""
+    candidates are gated the same way (2026-11-21, exit-study
+    Rule 1): backfill rows are minutes old by construction, so
+    the re-check rejects them as slow_entry. Pure re-check, no
+    RPC: never raises, never blocks a fresh entry."""
     entry_now = time.time() if entry_now is None else entry_now
     stale = []
     for cand in passed:
-        if str(cand.get("source") or "") != "pumpportal-migration":
-            continue
         try:
             created = float(cand.get("created_ts") or 0)
         except (TypeError, ValueError):
@@ -1723,10 +2109,42 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                fresh_only=False):
     now = time.time() if now is None else now
     engine.ensure_ledger()
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error — the old is_halted() escaped malformed state as a
+    # KeyError the except: pass swallowed, so entry proceeded.
+    if not engine._ks.gate(LANE):
+        logger.warning("grad_select scan: lane halted by "
+                       "killswitch — no entries (exits still run)")
+        return out
+
+    # Scan schedule (advanced build, piece 9, 2026-11-21): the bot
+    # decides when scanning is worth it. REST/REDUCED skips the
+    # scan portion of this tick only — exits still run (they are
+    # outside _scan_once). The fire-first entry loop
+    # (fresh_only=True) is never gated: a fresh graduation in the
+    # queue is the opposite of a rest. A scan carrying GT backfill
+    # rows (gt_rows) is never gated either: the backfill is a
+    # 60s-cadence, age-sensitive path (Rule A: age <= 30s) on a
+    # different vendor — skipping it would discard those rows for
+    # the cycle and lose fresh entries.
+    if not fresh_only and not gt_rows:
+        try:
+            _sched = _scan_schedule_check(engine, feed, now)
+            if not _sched.get("scan", True):
+                out["scan_skipped"] = str(
+                    _sched.get("reason") or "schedule")
+                out["scan_mode"] = str(_sched.get("mode") or "REST")
+                return out
+        except Exception:
+            pass
+
+    # Sit-out gate (advanced build, piece 2): a cold, bleeding
+    # lane does not scan for entries — the filter RPC is not
+    # spent on candidates that will not enter. Exits still run.
     try:
-        if engine._ks.is_halted(LANE):
-            logger.warning("grad_select scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+        _sitting, _so_info = _sit_out_check(engine, now)
+        if _sitting:
+            out["sit_out"] = str(_so_info.get("reason") or "cold_bleed")
             return out
     except Exception:
         pass
@@ -1760,6 +2178,11 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             row = dict(p)
             row.setdefault("source", "geckoterminal-backfill")
             rows.append(row)
+
+    # Scan-schedule signal (advanced build, piece 9): the stream
+    # count of this scan is the fresh-graduation signal the NEXT
+    # schedule check reads.
+    _note_scan_stream(LANE, out.get("stream", 0))
 
     with engine._ledger_lock():
         d = engine._read()
@@ -1822,7 +2245,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             # (each evaluation can cost RPC round-trips).
             continue
         if isinstance(verdict, dict) and \
-                verdict.get("verdict") in ("pass", "reject"):
+                verdict.get("verdict") in ("pass", "reject", "review"):
             decided.append((cand, verdict))
         else:
             to_eval.append(cand)
@@ -1863,6 +2286,19 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                     d["watchlist"].pop(mint, None)
                     d["dead_mints"][mint] = {
                         "ts": now, "reason": "select: %s" % reason}
+                    continue
+                if verdict["verdict"] == "review":
+                    # REVIEW sentinel (advanced build, piece 1): a
+                    # WEAK candidate never enters — it is already
+                    # in the review queue (enqueued at evaluation);
+                    # pop it from the watchlist and mark it dead so
+                    # it is not re-evaluated or entered later.
+                    out["select_reviewed"] = \
+                        out.get("select_reviewed", 0) + 1
+                    d["watchlist"].pop(mint, None)
+                    d["dead_mints"][mint] = {
+                        "ts": now,
+                        "reason": "review: conviction_review"}
                     continue
                 passed.append(cand)
             engine._write(d)

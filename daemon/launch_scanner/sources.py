@@ -166,10 +166,10 @@ def _post_json(url: str, payload: Dict[str, Any]) -> Optional[Any]:
             if attempt < _MAX_ATTEMPTS - 1:
                 time.sleep(_BACKOFF_S[attempt])
         except Exception as exc:
-            logger.warning("source post failed %s: %s", url[:60], exc)
+            logger.warning("source post failed %s: %s", url.split("?")[0][:60], exc)
             return None
     logger.warning("source post failed after %d attempts %s: %s",
-                   _MAX_ATTEMPTS, url[:60], last_exc)
+                   _MAX_ATTEMPTS, url.split("?")[0][:60], last_exc)
     return None
 
 

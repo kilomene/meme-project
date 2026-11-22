@@ -39,6 +39,7 @@ import logging
 import os
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -48,6 +49,18 @@ try:
     from . import helius_ratelimit as _helius_ratelimit
 except ImportError:  # top-level import context (tests import the file directly)
     import helius_ratelimit as _helius_ratelimit  # type: ignore
+
+# Switch journal (advanced build, piece 10, 2026-11-21): fail-soft
+# import — a missing module leaves RPC behaviour byte-identical.
+# JOURNAL-ONLY: the public-RPC fallback logs its engage/restore
+# transitions (once per outage, not per call) to switch_log.jsonl.
+try:
+    from . import switches as _switches
+except ImportError:  # top-level import context
+    try:
+        import switches as _switches  # type: ignore
+    except Exception:
+        _switches = None  # type: ignore
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.reserves")
 
@@ -427,6 +440,7 @@ def rpc(method, params, timeout=12, exempt=False):
         if kind == "ok":
             pacer.report(bucket, True)
             _LAST_SOURCE.value = "helius"
+            _note_helius_restored()
             return result
         if kind == "429":
             pacer.report(bucket, False)
@@ -446,12 +460,55 @@ def rpc(method, params, timeout=12, exempt=False):
             if kind == "ok":
                 pacer.report(bucket2, True)
                 _LAST_SOURCE.value = "helius"
+                _note_helius_restored()
                 return result
             if kind == "429":
                 pacer.report(bucket2, False)
                 return _try_public(body, method, public_urls, timeout)
             break
     return _try_public(body, method, public_urls, timeout)
+
+
+# Public-RPC fallback transition journal (advanced build, piece 10,
+# 2026-11-21): the fallback switch decides for itself (Helius fails
+# closed -> public mainnet-beta), but it is JOURNALED once per
+# transition, not once per call — a sustained Helius outage would
+# otherwise flood switch_log.jsonl with one line per curve read.
+# _PUBLIC_FALLBACK_ON is True from the first _try_public entry
+# until the next Helius success. Never gates a call; never raises.
+_PUBLIC_FALLBACK_LOCK = threading.Lock()
+_PUBLIC_FALLBACK_ON = [False]
+
+
+def _note_public_fallback(method):
+    try:
+        if _switches is None:
+            return
+        with _PUBLIC_FALLBACK_LOCK:
+            if _PUBLIC_FALLBACK_ON[0]:
+                return
+            _PUBLIC_FALLBACK_ON[0] = True
+        _switches.log_switch(HOME, {
+            "switch": "public_rpc_fallback", "action": "engage",
+            "reason": ("helius failed closed, public mainnet-beta "
+                       "attempted (%s)" % (method or "?"))})
+    except Exception:
+        pass
+
+
+def _note_helius_restored():
+    try:
+        if _switches is None:
+            return
+        with _PUBLIC_FALLBACK_LOCK:
+            if not _PUBLIC_FALLBACK_ON[0]:
+                return
+            _PUBLIC_FALLBACK_ON[0] = False
+        _switches.log_switch(HOME, {
+            "switch": "public_rpc_fallback", "action": "restore",
+            "reason": "helius answered again, fallback stood down"})
+    except Exception:
+        pass
 
 
 def _try_public(body, method, public_urls, timeout):
@@ -468,6 +525,7 @@ def _try_public(body, method, public_urls, timeout):
     logged with source=public-rpc, and a success stamps
     last_rpc_source() so the journal records which provider
     answered. Never raises."""
+    _note_public_fallback(method)
     for url in public_urls:
         host = urllib.parse.urlparse(url).hostname or "unknown"
         if not _public_budget().acquire():
@@ -517,11 +575,21 @@ def _rpc_attempt(url, body, method, host, timeout):
     curl's exit code and the HTTP status drive the kind mapping;
     any curl failure is "fail" (fail-closed). No redirects are
     followed: the Helius URL carries the api key in its query
-    string, and a redirect would leak it. Never raises."""
+    string, and a redirect would leak it. The URL itself is passed
+    via a per-call 0600 curl config file (-K), never on the command
+    line: argv is visible in ps / /proc/<pid>/cmdline, and the
+    config file is deleted after the call. Never raises."""
     t0 = time.time()
+    cfg_path = None
     try:
+        fd, cfg_path = tempfile.mkstemp(prefix="reserves-curl-",
+                                        suffix=".cfg")
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write('url = "%s"\n' % url.replace("\\", "\\\\")
+                     .replace('"', '\\"'))
         proc = subprocess.run(
-            ["curl", "-sS", "-X", "POST", url,
+            ["curl", "-sS", "-X", "POST", "-K", cfg_path,
              "-H", "Content-Type: application/json",
              "--data-binary", "@-",
              "--max-time", str(timeout),
@@ -531,6 +599,12 @@ def _rpc_attempt(url, body, method, host, timeout):
         logger.warning("reserves rpc %s: %s curl failed (%s)",
                        method, host, type(e).__name__)
         return None, "fail", time.time() - t0
+    finally:
+        if cfg_path:
+            try:
+                os.unlink(cfg_path)
+            except OSError:
+                pass
     try:
         out = proc.stdout or b""
         if proc.returncode != 0:

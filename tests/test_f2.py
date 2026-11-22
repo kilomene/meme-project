@@ -56,6 +56,9 @@ class FakeKS:
     def is_halted(self, lane):
         return lane in self.halted
 
+    def gate(self, lane):
+        return not self.is_halted(lane)
+
     def record_trade(self, lane, pnl, ts=None):
         self.recorded.append((lane, pnl))
 

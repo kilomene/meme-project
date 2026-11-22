@@ -682,11 +682,9 @@ def _consider_card(sig):
         return _skip(mint, "no mint")
 
     # Killswitch halt stops entries only — never the bus, never exits.
-    try:
-        if _ks.is_halted(LANE):
-            return _skip(mint, "ceo lane halted by killswitch")
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state error.
+    if not _ks.gate(LANE):
+        return _skip(mint, "ceo lane halted by killswitch")
 
     # Runner gate (2026-10-21): Solana entries must be runner-grade on
     # the live tape RIGHT NOW — this replaces the farmed-pack exclusion

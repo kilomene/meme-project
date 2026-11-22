@@ -36,6 +36,7 @@ def check(name, cond):
 NOW = time.time()
 MINT1 = "RawMint11111111111111111111111111111111pump"
 MINT2 = "RawMint22222222222222222222222222222222pump"
+MINT2B = "RawMint2B2222222222222222222222222222222pump"
 
 # ---------------- killswitch registration ----------------
 check("killswitch: grad_raw registered (window/min 100, halt)",
@@ -106,6 +107,7 @@ eng._safety = _ExplodingSafety()
 SEL = GR._select
 TRADER1 = "TraderRaw11111111111111111111111111111111"
 TRADER2 = "TraderRaw21111111111111111111111111111111"
+TRADER2B = "TraderRaw2B111111111111111111111111111111"
 TRADER3 = "TraderRaw31111111111111111111111111111111"
 check("filter port: raw binds a grad_select module",
       SEL is not None and hasattr(SEL, "evaluate_candidate"))
@@ -124,6 +126,9 @@ SEL._INDEX["by_trader"][TRADER1] = [NOW - 600]
 _birth(MINT2, TRADER2, NOW - 900, "CurveM2")
 SEL._INDEX["by_trader"][TRADER2] = [NOW - 900]
 SEL._INDEX["by_mig"][MINT2] = {"pool": "PoolB", "ts": NOW - 60}
+_birth(MINT2B, TRADER2B, NOW - 900, "CurveM2B")
+SEL._INDEX["by_trader"][TRADER2B] = [NOW - 900]
+SEL._INDEX["by_mig"][MINT2B] = {"pool": "PoolB2", "ts": NOW - 60}
 
 _CURVE = {
     "CurveM1": {"trades": 80, "created_ts": NOW - 600,
@@ -132,6 +137,9 @@ _CURVE = {
     "CurveM2": {"trades": 70, "created_ts": NOW - 900,
                 "oldest_sig": "sig-m2", "capped": False,
                 "exhausted": True},
+    "CurveM2B": {"trades": 70, "created_ts": NOW - 900,
+                 "oldest_sig": "sig-m2b", "capped": False,
+                 "exhausted": True},
     "CurveM3": {"trades": 60, "created_ts": NOW - 300,
                 "oldest_sig": "sig-m3", "capped": False,
                 "exhausted": True},
@@ -229,15 +237,27 @@ with eng._ledger_lock():
     d = eng._read()
     d["entries_day"] = {"date": eng._today(), "count": 5000}
     eng._write(d)
-gt_row = {"mint": MINT2, "symbol": "RAW2", "created_ts": NOW - 900,
+# Rule A (2026-11-21, exit-study Rule 1): the backfill exemption
+# is gone — a 15-min-old GT graduation no longer enters; only a
+# fresh backfill row (graduated within 30s) opens. The old row
+# uses MINT2 (now dead: slow_entry) and the fresh row uses
+# MINT2B, so the exits section below still has two positions.
+gt_old = {"mint": MINT2, "symbol": "RAW2", "created_ts": NOW - 900,
           "dex": "raydium", "pool_address": "PoolB",
           "reserve_usd": 8000.0, "fdv_usd": 70000.0}
-res3 = GR.scan_once(eng, gt_rows=[gt_row], now=NOW)
-check("backfill: 15-min-old GT graduation still enters (30m window)",
-      res3["opened"] == 1)
+res3 = GR.scan_once(eng, gt_rows=[gt_old], now=NOW)
+check("backfill: 15-min-old GT graduation REJECTED slow_entry (Rule A)",
+      res3["opened"] == 0 and res3.get("select_rejected") == 1
+      and res3.get("select_reasons") == {"slow_entry": 1})
+gt_fresh = {"mint": MINT2B, "symbol": "RAW2B", "created_ts": NOW - 10,
+            "dex": "raydium", "pool_address": "PoolB2",
+            "reserve_usd": 8000.0, "fdv_usd": 70000.0}
+res3b = GR.scan_once(eng, gt_rows=[gt_fresh], now=NOW)
+check("backfill: fresh (10s) GT graduation still enters",
+      res3b["opened"] == 1)
 d = eng._read()
 check("backfill: entry stamped geckoterminal-backfill",
-      d["positions"][MINT2]["entry_features"].get("detection")
+      d["positions"][MINT2B]["entry_features"].get("detection")
       == "geckoterminal-backfill")
 check("no daily cap: entries_day count kept counting past 5000",
       d["entries_day"]["count"] == 5001)
@@ -246,7 +266,7 @@ check("no daily cap: entries_day count kept counting past 5000",
 closes = eng.poll_exits(price_fn=lambda c, m, s: 0.0021)  # 2.1x
 d = eng._read()
 check("ladder: leg A (50% @2x) fired on both positions at 2.1x",
-      all(d["positions"][m]["legs"]["a"]["done"] for m in (MINT1, MINT2)))
+      all(d["positions"][m]["legs"]["a"]["done"] for m in (MINT1, MINT2B)))
 closes = eng.poll_exits(price_fn=lambda c, m, s: 0.0004)  # -60%
 d = eng._read()
 check("ladder: hard stop closed both positions",

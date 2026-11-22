@@ -30,6 +30,43 @@ def main():
     prev = read_alert(home)
     state = check_and_record(home)
     count = state.get("count_10m", 0)
+    # AUTO-QUIET (advanced build, piece 10, 2026-11-21): the quiet
+    # switch decides for itself. At >=5 429s/10min it engages quiet
+    # for 1h (bounded, NOT the manual 12h — a wrong auto-engage
+    # self-corrects at the next probe); it releases when a probe
+    # succeeded and 429s are back below 5. The decision is
+    # journal-only (switches.auto_quiet_decision); this script
+    # performs the action and journals it to switch_log.jsonl.
+    # Quiet SHEDS Helius calls — the lanes keep trading on the
+    # public-RPC fallback — it never switches endpoints to evade
+    # a rate limit. A failure here must never break the alert watch.
+    try:
+        from switches import auto_quiet_decision, log_switch
+        from helius_ratelimit import (
+            quiet_clear, quiet_set, quiet_status)
+        _dec = auto_quiet_decision(count, quiet_status(home=home))
+        if _dec.get("action") == "engage":
+            quiet_set(_dec.get("duration_s", 3600) / 3600.0,
+                      reason="auto-quiet: %s" % _dec.get("reason", ""),
+                      home=home)
+            log_switch(home, {"switch": "helius_quiet",
+                              "action": "engage",
+                              "reason": _dec.get("reason", "")})
+            print("auto-quiet ENGAGED for %ss (%s)"
+                  % (_dec.get("duration_s", 3600),
+                     _dec.get("reason", "")), file=sys.stderr)
+        elif _dec.get("action") == "release":
+            quiet_clear(
+                reason="auto-quiet: %s" % _dec.get("reason", ""),
+                home=home)
+            log_switch(home, {"switch": "helius_quiet",
+                              "action": "release",
+                              "reason": _dec.get("reason", "")})
+            print("auto-quiet RELEASED (%s)" % _dec.get("reason", ""),
+                  file=sys.stderr)
+    except Exception as e:
+        print("auto-quiet skipped: %s" % type(e).__name__,
+              file=sys.stderr)
     if state.get("active"):
         msg = ("HELIUS 429 SPIKE: %d 429s in the last %.0f min "
                "(threshold %d). Background Helius callers auto-shed; "

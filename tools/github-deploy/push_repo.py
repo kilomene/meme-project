@@ -17,8 +17,10 @@ Usage: push_repo.py <project_dir> [--repo NAME] [--owner NAME] [--private] [--br
   DEST by basename. --extra-skip-dir names a directory skipped inside
   extra sources only (never the root -- the bot repo keeps its own
   tests/data and worker/ trees). --dry-run compares and lists what would
-  change, pushes nothing. Files whose contents contain a private-key block
-  are never pushed, whatever their filename.
+  change, pushes nothing. Files whose contents match a secret shape
+  (private-key block, keypair array, UUID key, Telegram token) are never
+  pushed, whatever their filename; --extra files/globs are subject to
+  the same filename exclusions as directory collections.
 """
 from __future__ import annotations
 
@@ -43,16 +45,52 @@ EXCLUDE_DIRS = {".venv", "__pycache__", ".pytest_cache", "node_modules", ".git"}
 EXCLUDE_SUFFIXES = (".db", ".db-journal", ".pid", ".pyc", ".pyo",
                     ".log", ".bak", ".env", ".key", ".pem", ".p12", ".pfx")
 EXCLUDE_FILES = {"install-state.json", "secrets.env", ".DS_Store",
-                 "keypair.json", "bot_token", "api_key", "reported.json",
+                 "keypair.json", "bot_token", "api_key", "api_key_discovery",
+                 "reported.json",
                  "agentlink-recovery-lean.txt", "dry-run-list.txt"}
-# Content guard: never push a real private-key block, whatever its filename.
-# Requires the BEGIN marker plus a long base64 body, so code that merely
-# mentions or strips a PEM header (e.g. fcm.js) does not trip it, and this
-# file's own guard definition does not match itself.
+# Content guard: never push a real secret, whatever its filename.
+# PEM: requires the BEGIN marker plus a long base64 body, so code that
+# merely mentions or strips a PEM header (e.g. fcm.js) does not trip it.
+# Keypair array: a 64-number JSON array (a Solana keypair file's content).
+# UUID: a Helius-style API key. Telegram token: bot-token shape.
+# Deliberately NOT a bare 88-char base58 string: a Solana private key
+# and a transaction signature are both 88-char base58 and
+# indistinguishable by shape, and the tree legitimately holds
+# signatures (a snapshot fixture and a public-RPC cursor) — that
+# pattern would delete real files on the next sync, so it stays out
+# (audit 2026-11-21). This file's own guard definition does not
+# match itself.
 SECRET_RE = re.compile(
-    rb"-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----.{0,200}?[0-9A-Za-z+/]{64,}",
+    rb"-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----.{0,200}?[0-9A-Za-z+/]{64,}"
+    rb"|\[\s*\d{1,3}(,\s*\d{1,3}){63}\s*\]"
+    rb"|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    rb"|\d{6,10}:[A-Za-z0-9_-]{30,}",
     re.DOTALL,
 )
+# Well-known public constants that LOOK like UUIDs but are not secrets:
+# the RFC 4122 example UUID (used in help text / tests) and the RFC 6455
+# WebSocket GUID (a fixed protocol constant). A match equal to one of
+# these is not a secret. The nil UUID is a common placeholder, too.
+_SECRET_PLACEHOLDERS = frozenset({
+    b"123e4567-e89b-12d3-a456-426614174000",
+    b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+    b"00000000-0000-0000-0000-000000000000",
+})
+
+
+def _contains_secret(data: bytes) -> bool:
+    """True when data holds a secret-shaped value that is not a known
+    public placeholder (see _SECRET_PLACEHOLDERS)."""
+    return any(m.group(0) not in _SECRET_PLACEHOLDERS
+               for m in SECRET_RE.finditer(data))
+
+
+def _is_excluded_name(filename: str) -> bool:
+    """True when a filename is never pushed (EXCLUDE_FILES / suffixes /
+    .bak), mirroring collect_files(). Applies to --extra additions too."""
+    base = os.path.basename(filename)
+    return (base in EXCLUDE_FILES or base.endswith(EXCLUDE_SUFFIXES)
+            or ".bak" in base)
 
 
 def api(method: str, path: str, payload: dict | None = None) -> dict:
@@ -192,6 +230,9 @@ def main() -> int:
             for m in matches:
                 if not os.path.isfile(m):
                     continue
+                if _is_excluded_name(m):
+                    print(f"SKIPPED (excluded name, not pushed): {m}")
+                    continue
                 rel = dest.rstrip("/") + "/" + os.path.basename(m)
                 if rel in local:
                     raise SystemExit(f"--extra collision at {rel}")
@@ -201,6 +242,9 @@ def main() -> int:
         if os.path.isfile(src):
             if not dest:
                 raise SystemExit(f"--extra file source needs a dest path: {spec}")
+            if _is_excluded_name(src):
+                print(f"SKIPPED (excluded name, not pushed): {src}")
+                continue
             if dest in local:
                 raise SystemExit(f"--extra collision at {dest}")
             local[dest] = (src, "100755" if os.access(src, os.X_OK) else "100644")
@@ -220,7 +264,7 @@ def main() -> int:
     for rel, (fs, mode) in local.items():
         with open(fs, "rb") as fh:
             data = fh.read()
-        if SECRET_RE.search(data):
+        if _contains_secret(data):
             skipped_secrets.append(rel)
             continue
         local_meta[rel] = (blob_sha(data), mode)

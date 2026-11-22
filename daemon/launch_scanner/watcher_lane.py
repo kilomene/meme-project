@@ -648,11 +648,11 @@ def _consider_fire(sig, now):
     if not converged:
         return _skip(mint, "no proven convergence in fire evidence", True)
 
-    try:
-        if _ks.is_halted(LANE):
-            return _skip(mint, "watcher lane halted by killswitch", True)
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error — the old is_halted() escaped malformed state as a
+    # KeyError the except: pass swallowed, so entry proceeded.
+    if not _ks.gate(LANE):
+        return _skip(mint, "watcher lane halted by killswitch", True)
 
     with _ledger_lock():
         d = _read()

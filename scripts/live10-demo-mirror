@@ -79,9 +79,27 @@ POLL_SECS = 30
 SOL_FALLBACK_USD = 94.08
 
 
-def scaled_pnl(paper_pnl):
-    """Scale one paper close to live10 dollars."""
-    return round(float(paper_pnl or 0) * SCALE, 4)
+def scaled_pnl(paper_pnl, entry_notional_usd=None):
+    """Scale one paper close to live10 dollars.
+
+    The demo trade is ALWAYS $10 (STAKE), whatever the paper
+    stake was: the paper pnl is normalized back to the $25
+    baseline before the 0.4 scale, so a $12.50 COLD paper trade
+    and a $37.50 HOT paper trade both mirror as $10 demo trades.
+    Legacy closes without entry_notional_usd scale as before
+    (factor 1.0 — they were $25 paper trades). This PRESERVES the
+    Live10 $10 stake, funding, and floor; it changes none of
+    them (advanced build, piece 2, 2026-11-21)."""
+    try:
+        paper = float(paper_pnl or 0)
+        factor = 1.0
+        if entry_notional_usd is not None:
+            entry = float(entry_notional_usd or 0)
+            if entry > 0:
+                factor = PAPER_STAKE / entry
+        return round(paper * SCALE * factor, 4)
+    except Exception:
+        return round(float(paper_pnl or 0) * SCALE, 4)
 
 
 def new_ledger():
@@ -278,7 +296,7 @@ def apply_close(led, lane, close):
         if key in seen:
             return None
         paper = float(close.get("pnl_usd") or 0)
-        scaled = scaled_pnl(paper)
+        scaled = scaled_pnl(paper, close.get("entry_notional_usd"))
         lane_state = led["lanes"][lane]
         funded = float(lane_state.get("balance") or 0) >= MIN_BALANCE
         contrib = scaled if funded else 0.0

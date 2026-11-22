@@ -155,6 +155,10 @@ class _FakeKS:
         return lane in cls.halted
 
     @classmethod
+    def gate(cls, lane):
+        return not cls.is_halted(lane)
+
+    @classmethod
     def record_trade(cls, lane, pnl):
         cls.recorded.append((lane, pnl))
 

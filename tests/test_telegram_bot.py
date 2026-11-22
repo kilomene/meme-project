@@ -915,17 +915,23 @@ class SetHeliusTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self._key_file()))
         self.assertTrue(any("Usage: /sethelius" in t for _, t, _ in client.sent))
 
-    def test_sethelius_verify_failure_still_saves_warns(self):
+    def test_sethelius_verify_failure_saves_nothing(self):
         tg_commands._verify_helius_key = lambda key, timeout=15.0: (
             False, "401 Unauthorized")
         client, ctx, sec, published, audit = self._paired_ctx()
         tg_commands.handle_message(ctx, CHAT, USER, 2,
                                    "/sethelius " + self.KEY, message_id=79)
-        with open(self._key_file()) as fh:
-            self.assertEqual(fh.read(), self.KEY + "\n")
-        self.assertTrue(any("verification failed" in t for _, t, _ in client.sent))
+        # MEDIUM-3 (2026-11-21): verify-before-save — a rejected key
+        # must never land in the key file.
+        self.assertFalse(os.path.exists(self._key_file()))
+        self.assertTrue(any("Nothing was saved" in t
+                            for _, t, _ in client.sent))
         for _, text, _ in client.sent:
             self.assertNotIn(self.KEY, text)
+        # the command message is still scrubbed on the failure path
+        self.assertEqual(self.deleted, [(CHAT, 79)])
+        self.assertTrue(any(e.get("action") == "sethelius"
+                            and not e.get("ok") for e in audit))
 
     def test_sethelius_unauthorized_chat_refused(self):
         client, ctx, sec, published, audit = make_ctx(FakeTelegramClient())

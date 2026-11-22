@@ -314,9 +314,11 @@ def record_trade(lane: str, pnl: float, ts: float = None):
             w = CFG.get(lane, {}).get("window", 50)
             ls["trades"] = ls["trades"][-w:]
             _save_locked(s)
-    except _StateError as e:
+    except Exception as e:
         # Never lose the ledger close over killswitch state trouble;
         # the ks record can be re-synced later. Loud, not silent.
+        # (LOW-5, 2026-11-21: was _StateError only — a malformed
+        # state file raised KeyError here and could lose the close.)
         print("KILLSWITCH record_trade skipped: %s" % (e,),
               file=sys.stderr, flush=True)
         return
@@ -343,14 +345,152 @@ def rolling_expectancy(lane: str) -> Dict:
         "status": "ok",
     }
 
-def is_halted(lane: str) -> bool:
-    """Check if a lane is halted. The single choke point.
-    Fail-closed: unreadable state counts as halted."""
+
+# Journaled risk reporting (2026-11-21): pre-halt warnings only.
+# Nothing here halts or re-enables a lane — the halting rule in
+# check_lane and the human-only reenable() are untouched. The
+# evidence shapes come from the exit study (2026-11-21): fast
+# losers ridden to the -50% stop (506 closes inside 15 min,
+# 10.4% win rate, net -$6,901.14) and late entries (age >30s,
+# 21.5% win rate) are what a deteriorating recent window and a
+# growing loss streak look like before expectancy goes negative.
+RECENT_WINDOW = 20
+WARNING_DEDUP_SECONDS = 86400  # at most one WARNING per lane per day
+TREND_THRESHOLD = 5.0  # USD per-trade expectancy gap, recent vs overall
+ELEVATED_RECENT_EXPECTANCY = -10.0  # USD per-trade, recent window
+ELEVATED_LOSS_STREAK = 5  # trailing consecutive losses
+
+
+def _trades_to_pnls(trades) -> List[float]:
+    """Extract per-trade P&L floats, skipping malformed entries."""
+    pnls = []
+    for t in trades or []:
+        try:
+            pnls.append(float(t["pnl"]))
+        except Exception:
+            continue
+    return pnls
+
+
+def _risk_from_trades(lane: str, pnls: List[float],
+                      min_trades: int) -> Dict:
+    """Pure risk computation over a P&L list. No I/O, never raises
+    on bad input (callers pass already-extracted floats)."""
+    n = len(pnls)
+    if n == 0:
+        return {"lane": lane, "n": 0, "expectancy": 0.0,
+                "win_rate": 0.0, "recent_n": 0,
+                "recent_expectancy": 0.0, "recent_win_rate": 0.0,
+                "recent_net": 0.0, "loss_streak": 0, "trend": "flat",
+                "risk": "low", "would_halt": False,
+                "min_trades": min_trades}
+    exp = sum(pnls) / n
+    wins = sum(1 for p in pnls if p > 0)
+    recent = pnls[-RECENT_WINDOW:]
+    rn = len(recent)
+    rexp = sum(recent) / rn
+    rwins = sum(1 for p in recent if p > 0)
+    rnet = sum(recent)
+    streak = 0
+    for p in reversed(pnls):
+        if p < 0:
+            streak += 1
+        else:
+            break
+    if rexp < exp - TREND_THRESHOLD:
+        trend = "deteriorating"
+    elif rexp > exp + TREND_THRESHOLD:
+        trend = "improving"
+    else:
+        trend = "flat"
+    would_halt = exp < 0 and n >= min_trades
+    if would_halt:
+        risk = "high"
+    elif (rexp < ELEVATED_RECENT_EXPECTANCY
+          or streak >= ELEVATED_LOSS_STREAK
+          or trend == "deteriorating"):
+        risk = "elevated"
+    else:
+        risk = "low"
+    return {"lane": lane, "n": n, "expectancy": round(exp, 6),
+            "win_rate": round(wins / n, 3), "recent_n": rn,
+            "recent_expectancy": round(rexp, 6),
+            "recent_win_rate": round(rwins / rn, 3),
+            "recent_net": round(rnet, 6), "loss_streak": streak,
+            "trend": trend, "risk": risk, "would_halt": would_halt,
+            "min_trades": min_trades}
+
+
+def risk_report(lane: str) -> Dict:
+    """Read-only risk report for a lane. Never raises, never
+    writes state, never halts or re-enables anything. Missing,
+    empty or unreadable lane data reports low risk with
+    would_halt False — never halt on missing data. All money
+    figures are per-trade expectancy in USD."""
+    try:
+        min_trades = CFG.get(lane, {}).get("min_trades", 20)
+    except Exception:
+        min_trades = 20
     try:
         s = _load()
-    except _StateError:
+        entry = (s.get("lanes", {}) or {}).get(lane, {}) or {}
+        pnls = _trades_to_pnls(entry.get("trades", []))
+        return _risk_from_trades(lane, pnls, min_trades)
+    except Exception:
+        return _risk_from_trades(lane, [], min_trades)
+
+
+def _maybe_warn_locked(s: Dict, lane: str, rep: Dict,
+                       now: float = None) -> bool:
+    """Append a WARNING event (not a halt) when a lane that would
+    NOT halt is at elevated or high risk. Deduplicated: at most
+    one WARNING per lane per 24h, judged over the full event log
+    (the same data recent_events() reads). Caller must hold
+    _lock(). Returns True when an event was appended."""
+    if rep.get("risk") not in ("elevated", "high"):
+        return False
+    if rep.get("would_halt"):
+        return False
+    now = now if now is not None else time.time()
+    for e in s.get("events", []) or []:
+        try:
+            if (e.get("action") == "WARNING"
+                    and e.get("lane") == lane
+                    and float(e.get("ts", 0)) > now - WARNING_DEDUP_SECONDS):
+                return False
+        except Exception:
+            continue
+    s.setdefault("events", []).append({
+        "ts": now, "lane": lane, "action": "WARNING",
+        "reason": ("elevated risk: expectancy %.6f, recent "
+                   "expectancy %.6f over last %d trades, loss "
+                   "streak %d, trend %s"
+                   % (rep["expectancy"], rep["recent_expectancy"],
+                      rep["recent_n"], rep["loss_streak"],
+                      rep["trend"])),
+        "expectancy": rep["expectancy"],
+        "recent_expectancy": rep["recent_expectancy"],
+        "recent_net": rep["recent_net"],
+        "loss_streak": rep["loss_streak"],
+        "trend": rep["trend"],
+        "risk": rep["risk"],
+    })
+    return True
+
+def is_halted(lane: str) -> bool:
+    """Check if a lane is halted. The single choke point.
+    Fail-closed: unreadable state counts as halted — and so does
+    ANY error reading it. A malformed-but-parseable state file
+    (valid JSON, wrong shape: missing "lanes", non-dict lanes)
+    used to escape as a KeyError/TypeError that the entry gates'
+    except: pass swallowed, so entry proceeded with no halt
+    enforcement (HIGH-2, 2026-11-21). Now every exception is
+    halted; is_halted never raises."""
+    try:
+        s = _load()
+        return _lane_state(s, lane).get("halted", False)
+    except Exception:
         return True
-    return _lane_state(s, lane).get("halted", False)
 
 def check_lane(lane: str) -> Dict:
     """Evaluate a lane. Halt it if rolling expectancy is negative
@@ -370,14 +510,26 @@ def check_lane(lane: str) -> Dict:
                 _save_locked(s)
                 return result
 
-            # Not enough data → no decision
+            # Risk evidence for this check, computed from the same
+            # in-memory trade list that m was computed from. Used
+            # only for journaling (WARNING / HALT payloads) — it
+            # never changes the halt decision below.
+            cfg = CFG.get(lane, {})
+            rep = _risk_from_trades(
+                lane, _trades_to_pnls(ls.get("trades", [])),
+                cfg.get("min_trades", 20))
+
+            # Not enough data → no decision (but an elevated-risk
+            # lane still gets its one-per-day WARNING, journaled
+            # below; a warning never halts).
             if not m.get("enough_data"):
                 result["action"] = "warming_up"
+                _maybe_warn_locked(s, lane, rep)
                 _save_locked(s)
                 return result
 
-            # Negative expectancy → HALT
-            cfg = CFG.get(lane, {})
+            # Negative expectancy → HALT (unchanged rule: halt on
+            # negative rolling expectancy with enough data).
             if cfg.get("halt") and m["expectancy"] < 0:
                 ls["halted"] = True
                 ls["halt_reason"] = (
@@ -388,6 +540,10 @@ def check_lane(lane: str) -> Dict:
                 s["events"].append({
                     "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
                     "reason": ls["halt_reason"],
+                    "recent_expectancy": rep["recent_expectancy"],
+                    "recent_net": rep["recent_net"],
+                    "loss_streak": rep["loss_streak"],
+                    "trend": rep["trend"],
                 })
                 result["action"] = "HALTED"
                 result["halt_reason"] = ls["halt_reason"]
@@ -395,10 +551,15 @@ def check_lane(lane: str) -> Dict:
                 return result
 
             result["action"] = "ok"
+            _maybe_warn_locked(s, lane, rep)
             _save_locked(s)
             return result
-    except _StateError:
-        # Refuse to decide or persist anything on unreadable state.
+    except Exception:
+        # Refuse to decide or persist anything on unreadable OR
+        # malformed state (LOW-5, 2026-11-21: a KeyError from a
+        # wrong-shape state file used to crash the checker here).
+        # Traders still fail closed via is_halted(); this only
+        # reports that no decision could be made.
         return {"lane": lane, "action": "state_error",
                 "n": 0, "expectancy": 0.0, "status": "state_error"}
 
@@ -406,55 +567,77 @@ def halt_lane(lane: str, reason: str = "") -> Dict:
     """Programmatic halt for PRE-REGISTERED verdict rules (e.g. the
     grad lane's 100-close sample judgment). Same state shape and event
     log as check_lane's HALT. Idempotent. Re-enable stays human-only
-    (reenable()); nothing here ever un-halts."""
-    with _lock():
-        s = _load()
-        ls = _lane_state(s, lane)
-        if ls.get("halted"):
-            return {"lane": lane, "action": "halted",
-                    "halt_reason": ls.get("halt_reason", "")}
-        ls["halted"] = True
-        ls["halt_reason"] = reason or "halted by pre-registered rule"
-        ls["halt_ts"] = time.time()
-        s["events"].append({
-            "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
-            "reason": ls["halt_reason"],
-        })
-        _save_locked(s)
-    return {"lane": lane, "action": "HALTED",
-            "halt_reason": ls["halt_reason"]}
+    (reenable()); nothing here ever un-halts. On unreadable or
+    malformed state (LOW-5, 2026-11-21) it reports state_error
+    instead of raising — the caller cannot halt a lane whose
+    state cannot be read, and the traders fail closed via
+    is_halted() in the meantime."""
+    try:
+        with _lock():
+            s = _load()
+            ls = _lane_state(s, lane)
+            if ls.get("halted"):
+                return {"lane": lane, "action": "halted",
+                        "halt_reason": ls.get("halt_reason", "")}
+            ls["halted"] = True
+            ls["halt_reason"] = reason or "halted by pre-registered rule"
+            ls["halt_ts"] = time.time()
+            s["events"].append({
+                "ts": ls["halt_ts"], "lane": lane, "action": "HALT",
+                "reason": ls["halt_reason"],
+            })
+            _save_locked(s)
+        return {"lane": lane, "action": "HALTED",
+                "halt_reason": ls["halt_reason"]}
+    except Exception:
+        return {"lane": lane, "action": "state_error",
+                "halt_reason": "", "status": "state_error"}
 
 
 def reenable(lane: str, reason: str = "") -> Dict:
-    """Human-only re-enable. Clears halt, keeps trade history."""
-    with _lock():
-        s = _load()
-        ls = _lane_state(s, lane)
-        was = ls.get("halted", False)
-        ls["halted"] = False
-        ls["halt_reason"] = ""
-        ls["halt_ts"] = 0
-        # Reset trades so it re-warms (don't let old losses instantly re-halt)
-        ls["trades"] = []
-        s["events"].append({
-            "ts": time.time(), "lane": lane, "action": "REENABLE",
-            "reason": reason or "human decision",
-        })
-        _save_locked(s)
-    return {"lane": lane, "was_halted": was, "action": "reenabled"}
+    """Human-only re-enable. Clears halt, keeps trade history.
+    On unreadable or malformed state (LOW-5, 2026-11-21) it
+    reports state_error instead of raising — a corrupt state
+    must never be silently treated as re-enabled."""
+    try:
+        with _lock():
+            s = _load()
+            ls = _lane_state(s, lane)
+            was = ls.get("halted", False)
+            ls["halted"] = False
+            ls["halt_reason"] = ""
+            ls["halt_ts"] = 0
+            # Reset trades so it re-warms (don't let old losses instantly re-halt)
+            ls["trades"] = []
+            s["events"].append({
+                "ts": time.time(), "lane": lane, "action": "REENABLE",
+                "reason": reason or "human decision",
+            })
+            _save_locked(s)
+        return {"lane": lane, "was_halted": was, "action": "reenabled"}
+    except Exception:
+        return {"lane": lane, "was_halted": False,
+                "action": "state_error", "status": "state_error"}
 
 def status() -> Dict:
-    """Full status of all lanes."""
-    s = _load()
-    out = {}
-    for lane in CFG:
-        m = rolling_expectancy(lane)
-        out[lane] = {
-            **m,
-            "halted": _lane_state(s, lane).get("halted", False),
-            "halt_reason": _lane_state(s, lane).get("halt_reason", ""),
-        }
-    return out
+    """Full status of all lanes. On unreadable or malformed state
+    (LOW-5, 2026-11-21) returns {"state_error": True, ...}
+    instead of raising — the daily check reports "state
+    unreadable — all lanes halted" rather than dying."""
+    try:
+        s = _load()
+        out = {}
+        for lane in CFG:
+            m = rolling_expectancy(lane)
+            out[lane] = {
+                **m,
+                "halted": _lane_state(s, lane).get("halted", False),
+                "halt_reason": _lane_state(s, lane).get("halt_reason", ""),
+            }
+        return out
+    except Exception as e:
+        return {"state_error": True, "error": type(e).__name__,
+                "lanes": {}}
 
 def gate(lane: str) -> bool:
     """Entry gate: True if lane may trade, False if halted.
@@ -466,5 +649,11 @@ def gate(lane: str) -> bool:
         return False
 
 def recent_events(n: int = 10) -> List[Dict]:
-    s = _load()
-    return s.get("events", [])[-n:]
+    # LOW-5 (2026-11-21): unreadable or malformed state reports
+    # no events instead of raising — the daily check reports the
+    # state error via status(), it must not die here.
+    try:
+        s = _load()
+        return s.get("events", [])[-n:]
+    except Exception:
+        return []

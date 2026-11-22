@@ -43,6 +43,7 @@ MINT_SLOW = "RawFiltSLOW111111111111111111111111111111pump"
 MINT_MANY = "RawFiltMANY111111111111111111111111111111pump"
 MINT_NC = "RawFiltNC11111111111111111111111111111111pump"
 MINT_FB = "RawFiltFB11111111111111111111111111111111pump"
+MINT_FB2 = "RawFiltFB2111111111111111111111111111111pump"
 MINT_UNK = "RawFiltUNK1111111111111111111111111111111pump"
 
 TRADER_OK = "TraderFiltOK111111111111111111111111111111"
@@ -52,6 +53,7 @@ TRADER_SLOW = "TraderFiltSLOW1111111111111111111111111111"
 TRADER_MANY = "TraderFiltMANY1111111111111111111111111111"
 TRADER_NC = "TraderFiltNC111111111111111111111111111111"
 TRADER_FB = "TraderFiltFB111111111111111111111111111111"
+TRADER_FB2 = "TraderFiltFB21111111111111111111111111111"
 
 # ---------------- shared module binding ----------------
 check("filter port: raw binds the SAME grad_select module object "
@@ -114,6 +116,9 @@ GS._INDEX["by_mig"][MINT_NC] = {"pool": "RealPool", "ts": NOW - 60}
 _birth(MINT_FB, TRADER_FB, NOW - 500, "CurveFB")
 GS._INDEX["by_trader"][TRADER_FB] = [NOW - 500]
 GS._INDEX["by_mig"][MINT_FB] = {"pool": "PoolFB", "ts": NOW - 60}
+_birth(MINT_FB2, TRADER_FB2, NOW - 500, "CurveFB2")
+GS._INDEX["by_trader"][TRADER_FB2] = [NOW - 500]
+GS._INDEX["by_mig"][MINT_FB2] = {"pool": "PoolFB2", "ts": NOW - 60}
 # MINT_UNK deliberately has NO birth record (unknown everything).
 
 _CURVE = {
@@ -138,6 +143,9 @@ _CURVE = {
     "CurveFB": {"trades": 40, "created_ts": NOW - 500,
                 "oldest_sig": "sig-fb", "capped": False,
                 "exhausted": True},
+    "CurveFB2": {"trades": 40, "created_ts": NOW - 500,
+                 "oldest_sig": "sig-fb2", "capped": False,
+                 "exhausted": True},
 }
 GS._curve_stats = lambda addr: _CURVE.get(addr) or {
     "trades": None, "created_ts": None, "oldest_sig": None,
@@ -252,11 +260,30 @@ check("filter: rejected mint is not re-evaluated on re-arrival",
       and _journal().get("serial_deployer") == 1)
 
 # ---------------- GT backfill: canonical match passes, mismatch rejects ----
-gt_fb = {"mint": MINT_FB, "symbol": "FBONE", "created_ts": NOW - 500,
-         "dex": "pumpswap", "pool_address": "PoolFB",
-         "reserve_usd": 9000.0, "fdv_usd": 80000.0}
-res = GR.scan_once(eng, gt_rows=[gt_fb], now=NOW + 60)
-check("filter: backfill with recorder-migration pool match OPENS",
+# Rule A (2026-11-21, exit-study Rule 1): the backfill exemption is
+# gone — a backfill row older than 30s is rejected slow_entry, and
+# only a fresh backfill row (graduated within 30s) opens. The old
+# row uses MINT_FB (now dead: slow_entry) and the fresh row uses
+# MINT_FB2, so the exits section below still has two open positions.
+# NOTE: the fresh scan runs at wall-clock time, not the suite's
+# simulated NOW+60 — recheck_entry_age recomputes the age at entry
+# time with time.time(), so a created_ts set relative to the
+# simulated clock would look future-dated to the recheck.
+gt_old = {"mint": MINT_FB, "symbol": "FBONE", "created_ts": NOW - 500,
+          "dex": "pumpswap", "pool_address": "PoolFB",
+          "reserve_usd": 9000.0, "fdv_usd": 80000.0}
+res = GR.scan_once(eng, gt_rows=[gt_old], now=NOW + 60)
+check("filter: backfill at 560s REJECTED slow_entry (Rule A)",
+      res["opened"] == 0 and res.get("select_rejected") == 1
+      and res.get("select_reasons") == {"slow_entry": 1})
+
+_fresh_now = time.time()
+gt_fresh = {"mint": MINT_FB2, "symbol": "FB2ONE",
+            "created_ts": _fresh_now - 10,
+            "dex": "pumpswap", "pool_address": "PoolFB2",
+            "reserve_usd": 9000.0, "fdv_usd": 80000.0}
+res = GR.scan_once(eng, gt_rows=[gt_fresh], now=_fresh_now)
+check("filter: fresh backfill (10s) with pool match OPENS",
       res["opened"] == 1)
 
 gt_nc = {"mint": MINT_NC, "symbol": "NCONE", "created_ts": NOW - 300,
@@ -302,7 +329,7 @@ closes = eng.poll_exits(price_fn=lambda c, m, s: 0.0021)  # 2.1x
 d = eng._read()
 check("exits: leg A (50% @2x) fired on both filtered entries",
       all(d["positions"][m]["legs"]["a"]["done"]
-          for m in (MINT_OK, MINT_FB)))
+          for m in (MINT_OK, MINT_FB2)))
 closes = eng.poll_exits(price_fn=lambda c, m, s: 0.0004)  # -60%
 d = eng._read()
 check("exits: hard stop closed both filtered positions",

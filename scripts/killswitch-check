@@ -7,6 +7,32 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "..", "daemon", "launch_scanner"))
 import killswitch as ks
 
+# Token redaction for the telegram-failure print below: reuse
+# daemon/telegram/client.py:redact, loaded by file path so importing it
+# does not drag in the whole telegram daemon package (its __init__
+# pulls daemon.common + agent.events). Falls back to a local replace
+# when the client file cannot be loaded.
+def _load_redact():
+    try:
+        import importlib.util
+        _client_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..",
+            "daemon", "telegram", "client.py")
+        _spec = importlib.util.spec_from_file_location(
+            "_tg_client_redact", _client_path)
+        _mod = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(_mod)
+        return _mod.redact
+    except Exception:
+        def _local_redact(text, token):
+            if not token or not isinstance(text, str):
+                return text
+            return text.replace(token, "[redacted]")
+        return _local_redact
+
+
+redact = _load_redact()
+
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 
 def load_lane_pnl(lane: str):
@@ -55,6 +81,7 @@ def load_lane_pnl(lane: str):
     return []
 
 def send_telegram(text: str):
+    token = ""
     try:
         token = open(os.path.join(HOME, "telegram", "bot_token")).read().strip()
         import urllib.request, urllib.parse
@@ -64,7 +91,9 @@ def send_telegram(text: str):
             f"https://api.telegram.org/bot{token}/sendMessage", data=data)
         urllib.request.urlopen(req, timeout=15)
     except Exception as e:
-        print(f"telegram FAIL: {e}")
+        # The exception may embed the request URL, which carries the
+        # bot token — never print it raw.
+        print(f"telegram FAIL: {redact(str(e), token)}")
 
 def main():
     print("=== Kill switch check ===")
@@ -72,14 +101,24 @@ def main():
     for lane in ["main", "degen", "degen_v2", "challenge", "nadir"]:
         # Sync latest PnLs into killswitch state
         pnls = load_lane_pnl(lane)
-        # Only add new ones (killswitch tracks what it has)
-        s = ks._load()
-        ls = ks._lane_state(s, lane)
-        existing = len(ls["trades"])
-        # Simple: replace with latest window (idempotent enough for daily check)
-        if pnls:
-            ls["trades"] = [{"ts": time.time(), "pnl": p} for p in pnls]
-            ks._save(s)
+        # Only add new ones (killswitch tracks what it has).
+        # LOW-5 (2026-11-21): a corrupt/malformed state file used
+        # to crash this whole check here (_load raises _StateError,
+        # _lane_state raises KeyError on a wrong-shape state).
+        # Now it reports "state unreadable — all lanes halted"
+        # and lets check_lane return state_error instead of dying.
+        try:
+            s = ks._load()
+            ls = ks._lane_state(s, lane)
+            existing = len(ls["trades"])
+            # Simple: replace with latest window (idempotent enough for daily check)
+            if pnls:
+                ls["trades"] = [{"ts": time.time(), "pnl": p} for p in pnls]
+                ks._save(s)
+        except Exception as e:
+            print(f"{lane}: state_error (killswitch state unreadable: "
+                  f"{type(e).__name__} — all lanes halted, no sync)")
+            continue
         result = ks.check_lane(lane)
         action = result["action"]
         n = result.get("n", 0)

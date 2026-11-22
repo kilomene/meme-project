@@ -36,7 +36,7 @@ from typing import Any, Dict, Optional, Tuple
 logger = logging.getLogger("forex_agent.daemon.telegram")
 
 CONFIRM_TTL_S = 180            # pending confirm lives 3 minutes
-CONFIRM_CODE_LEN = 6
+CONFIRM_CODE_LEN = 8           # 8 hex chars from token_hex(4)
 
 # Rate limits (per paired chat)
 READ_LIMIT = 15                # messages per window
@@ -74,6 +74,19 @@ class SecurityContext:
     def _env_allowlist(self) -> Tuple[Optional[str], Optional[str]]:
         return (os.environ.get("TELEGRAM_ALLOWED_CHAT_ID"),
                 os.environ.get("TELEGRAM_ALLOWED_USER_ID"))
+
+    def matches_env_allowlist(self, chat_id: Any, user_id: Any) -> bool:
+        """True only when the env allowlist is configured AND this
+        requester matches every allowlist value that is set. With no
+        allowlist configured nobody matches — /repair is never open."""
+        env_chat, env_user = self._env_allowlist()
+        if not env_chat and not env_user:
+            return False
+        if env_chat and str(chat_id) != str(env_chat):
+            return False
+        if env_user and str(user_id) != str(env_user):
+            return False
+        return True
 
     def try_pair(self, chat_id: Any, user_id: Any) -> Tuple[bool, str]:
         """Pair the first /start sender. Returns (ok, message)."""

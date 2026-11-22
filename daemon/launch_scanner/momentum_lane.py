@@ -656,11 +656,11 @@ def _consider_candidate(cand, now):
     if not mint:
         return _skip(mint, "no mint", True)
 
-    try:
-        if _ks.is_halted(LANE):
-            return _skip(mint, "momentum lane halted by killswitch", True)
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error — the old is_halted() escaped malformed state as a
+    # KeyError the except: pass swallowed, so entry proceeded.
+    if not _ks.gate(LANE):
+        return _skip(mint, "momentum lane halted by killswitch", True)
 
     with _ledger_lock():
         d = _read()
@@ -885,13 +885,12 @@ def scan_once(now=None, pools=None, networks=("solana",), scanner=None):
 def _scan_once(out, now, pools, networks, scanner):
     now = time.time() if now is None else now
     ensure_ledger()
-    try:
-        if _ks.is_halted(LANE):
-            logger.warning("momentum scan: lane halted by killswitch "
-                           "— no entries (exits still run)")
-            return out
-    except Exception:
-        pass
+    # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
+    # error (see the entry gate above).
+    if not _ks.gate(LANE):
+        logger.warning("momentum scan: lane halted by killswitch "
+                       "— no entries (exits still run)")
+        return out
     if pools is None:
         pools = fetch_pools(networks)
     out["pools"] = len(pools)

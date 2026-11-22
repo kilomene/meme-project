@@ -266,8 +266,14 @@ _SAT.launches = {"STALE": sorted([
     int(NOW * 1000) - 30 * 3600 * 1000,
     int(NOW * 1000) - 47 * 3600 * 1000])}
 v = _eval(MINT_COPY, "Stale")
+# Conviction gate (2026-11-21, piece 1): this fixture is a WEAK
+# candidate (new deployer + slow curve + bear 50, mcap unknown),
+# so the gate reviews it instead of passing it — the rolling-24h
+# window itself is still the 0 counted mates, which is what this
+# test proves.
 check("filter: copycat mates 25-47h old PASS (rolling 24h window)",
-      v["verdict"] == "pass"
+      v["verdict"] == "review"
+      and v["reason"] == "conviction_review"
       and v["values"].get("ticker_others_24h") == 0)
 _SAT.launches = {}
 
@@ -290,8 +296,13 @@ _SAT.launches = {"EDGE": sorted([
     int(NOW * 1000) - 86400 * 1000,      # exactly 24h: excluded
     int(NOW * 1000) - 86399 * 1000])}    # 1s inside: counted
 v = _eval(MINT_COPY, "Edge")
+# Conviction gate (2026-11-21, piece 1): this fixture is a WEAK
+# candidate (new deployer + slow curve + bear 50), so the gate
+# reviews it instead of passing it — the copycat boundary itself
+# is still the 1 counted mate, which is what this test proves.
 check("filter: copycat mate at exactly 24h does NOT count",
-      v["verdict"] == "pass"
+      v["verdict"] == "review"
+      and v["reason"] == "conviction_review"
       and v["values"].get("ticker_others_24h") == 1)
 _SAT.launches = {}
 
@@ -360,8 +371,43 @@ check("rule A: entry at 31s REJECTED slow_entry",
 
 _fake_curve_stats.mint = MINT_OK
 v = GS.evaluate_candidate(eng, _aged_cand(MINT_OK, "OKONE", 120), NOW)
-check("rule A: backfill-late entry at 120s REJECTED slow_entry",
+check("rule A: stream entry at 120s REJECTED slow_entry",
       v["verdict"] == "reject" and v["reason"] == "slow_entry")
+
+# Rule A on GT-backfill (2026-11-21, exit-study Rule 1): the
+# backfill exemption is gone — a backfill row is gated on the
+# same 30s bar (age = now - created_ts, the pool's creation
+# second). Backfill rows are minutes old by construction, so
+# in practice backfill is detection-only.
+MINT_BF = "SelMintBF1111111111111111111111111111111pump"
+_birth(MINT_BF, TRADER_OK, NOW - 600)
+GS._INDEX["by_mig"][MINT_BF] = {"pool": "PoolBF", "ts": NOW - 120}
+_CURVE[MINT_BF] = {"trades": 80, "created_ts": NOW - 600,
+                   "oldest_sig": "sig-bf", "capped": False,
+                   "exhausted": True}
+
+
+def _bf_cand(age_s):
+    return {"mint": MINT_BF, "symbol": "BFONE",
+            "created_ts": NOW - age_s,
+            "dex": "pumpswap", "pool_address": "PoolBF",
+            "reserve_usd": 8000.0, "fdv_usd": 70000.0,
+            "source": "geckoterminal-backfill"}
+
+
+_fake_curve_stats.mint = MINT_BF
+v = GS.evaluate_candidate(eng, _bf_cand(120), NOW)
+check("rule A: backfill entry at 120s REJECTED slow_entry",
+      v["verdict"] == "reject" and v["reason"] == "slow_entry"
+      and abs(v["values"].get("grad_age_s", -1) - 120) < 1
+      and v["values"].get("canonical_basis")
+      == "recorder_migration_match")
+
+_fake_curve_stats.mint = MINT_BF
+v = GS.evaluate_candidate(eng, _bf_cand(10), NOW)
+check("rule A: backfill entry at 10s PASSES (fresh backfill still enters)",
+      v["verdict"] == "pass"
+      and abs(v["values"].get("grad_age_s", -1) - 10) < 1)
 
 c_noage = _stream_cand(MINT_OK, "OKONE")
 del c_noage["created_ts"]

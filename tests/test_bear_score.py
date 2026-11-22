@@ -144,6 +144,11 @@ TRADER_HI = "BearTraderHi11111111111111111111111111111111"
 TRADER_SER = "BearTraderSer111111111111111111111111111111"
 
 eng = GS.make_engine()
+# Isolate the engine: the conviction gate enqueues WEAK candidates
+# into the review queue under the engine's ledger dir — a temp dir
+# keeps test fixtures out of the LIVE review queue (2026-11-21).
+_eng_home = tempfile.mkdtemp(prefix="bear-eng-")
+eng.LEDGER_PATH = os.path.join(_eng_home, "grad_select_ledger.json")
 eng.quote_price = lambda chain, mint, spot_index=None: 0.001
 eng._fresh_tape = lambda mint: {"usd_liquidity": 5000.0,
                                 "usd_market_cap": 60000.0,
@@ -231,13 +236,23 @@ check("journal: filter reject ALSO carries a bear_score field",
 
 # High-bear but filter-passing: deployer 0 (+25), ttg 700 (+15),
 # curve 200 trades (+5), fast age (+0), copycat 0 (+0) = 45.
+# Conviction gate (2026-11-21, piece 1): this fixture is WEAK on
+# its OTHER components too (new deployer + slow curve), so the
+# conviction gate reviews it — the bear score itself still never
+# rejects alone (BEAR_GATE_THRESHOLD stays None; there is no
+# "bear_score" reject reason). The bear score is journaled, and
+# bear is one of eight conviction components, never a solo gate.
 v_hi = _eval(MINT_HI, "BEARHI")
-check("gate: high-bear candidate (score 45) still PASSES — journal-only",
-      v_hi["verdict"] == "pass"
+check("gate: high-bear candidate (score 45) reviews — conviction, "
+      "not bear",
+      v_hi["verdict"] == "review"
+      and v_hi["reason"] == "conviction_review"
       and v_hi["values"]["bear_score"]["bear_score"] == 45
       and v_hi["values"]["bear_score"]["contributions"] == {
           "deployer": 25, "copycat": 0, "curve_speed": 15,
           "curve_trades": 5, "entry_speed": 0})
+check("gate: standalone bear gate is still off (journal-only)",
+      GS.BEAR_GATE_THRESHOLD is None)
 
 # Fail-soft: a raising scorer must not change the verdict.
 _orig = GS._bear.score_features

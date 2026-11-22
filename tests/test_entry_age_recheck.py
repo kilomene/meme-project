@@ -8,7 +8,11 @@ slow_entry ever journaled. The re-check (grad_select.
 recheck_entry_age, called from both lanes' _scan_once between the
 filter stage and the entry stage) recomputes the age at entry time
 for stream candidates and rejects slow/unknown ones, journaled,
-popped, and marked dead. Backfill exempt, same as Rule A.
+popped, and marked dead. Backfill gated the same way since
+2026-11-21 (exit-study Rule 1): the backfill exemption is gone,
+so a backfill row older than 30s is rejected as slow_entry and
+one with no created_ts as unknown_grad_age, exactly like a
+stream candidate.
 
 Plain script: run with the repo venv python from the repo root.
 No network, no live state.
@@ -79,9 +83,9 @@ passed = [
     _cand("nocreated", "pumpportal-migration"),               # unknown
     _cand("future60", "pumpportal-migration", future_s=60),   # unknown
     _cand("future4", "pumpportal-migration", future_s=4),     # keep (<5s skew)
-    _cand("bf1000", "geckoterminal-backfill", age_s=1000),    # keep (exempt)
-    _cand("bfnone", "geckoterminal-backfill"),                # keep (exempt)
-    _cand("nosource", "", age_s=500),                         # keep (not stream)
+    _cand("bf1000", "geckoterminal-backfill", age_s=1000),    # slow_entry
+    _cand("bfnone", "geckoterminal-backfill"),                # unknown_grad_age
+    _cand("nosource", "", age_s=500),                         # slow_entry
 ]
 ledger = {"watchlist": {c["mint"]: dict(c) for c in passed},
           "dead_mints": {}}
@@ -91,51 +95,52 @@ out = {"select_rejected": 0, "select_reasons": {}}
 result = gs.recheck_entry_age(passed, eng, out, entry_now=NOW)
 
 kept = {c["mint"] for c in result}
-check("keeps fresh stream + boundary + skew + backfill + no-source",
-      kept == {"fresh10", "edge30", "future4", "bf1000", "bfnone",
-               "nosource"}, str(sorted(kept)))
-check("returns a new list without the stale five",
-      len(result) == 6, str(len(result)))
+check("keeps fresh stream + boundary + skew only",
+      kept == {"fresh10", "edge30", "future4"}, str(sorted(kept)))
+check("returns a new list without the stale eight",
+      len(result) == 3, str(len(result)))
 
 d = eng._read()
 j = d.get("select_journal") or {}
 counts = j.get("counts") or {}
-check("journal counts slow_entry=3", counts.get("slow_entry") == 3,
+check("journal counts slow_entry=5", counts.get("slow_entry") == 5,
       str(counts))
-check("journal counts unknown_grad_age=2",
-      counts.get("unknown_grad_age") == 2, str(counts))
+check("journal counts unknown_grad_age=3",
+      counts.get("unknown_grad_age") == 3, str(counts))
 day = time.strftime("%Y-%m-%d", time.gmtime(NOW + 3600))
 by_day = (j.get("counts_by_day") or {}).get(day) or {}
 check("journal counts_by_day matches",
-      by_day.get("slow_entry") == 3
-      and by_day.get("unknown_grad_age") == 2, str(by_day))
+      by_day.get("slow_entry") == 5
+      and by_day.get("unknown_grad_age") == 3, str(by_day))
 recent = {r["mint"]: r for r in (j.get("recent") or [])}
-check("journal recent holds all five rejects",
+check("journal recent holds all eight rejects",
       set(recent) == {"slow301", "slow45", "slow261", "nocreated",
-                      "future60"}, str(sorted(recent)))
+                      "future60", "bf1000", "bfnone", "nosource"},
+      str(sorted(recent)))
 check("journal recent marks stage=entry_recheck",
       all((r.get("values") or {}).get("stage") == "entry_recheck"
           for r in recent.values()), str(recent))
 check("journal recent records grad_age_s",
       recent["slow261"].get("values", {}).get("grad_age_s") == 261.0,
       str(recent.get("slow261")))
-check("watchlist popped the five stale",
+check("watchlist popped the eight stale",
       set(d["watchlist"]) == kept, str(sorted(d["watchlist"])))
 dead = d.get("dead_mints") or {}
-check("dead_mints holds the five stale",
+check("dead_mints holds the eight stale",
       set(dead) == {"slow301", "slow45", "slow261", "nocreated",
-                    "future60"}, str(sorted(dead)))
+                    "future60", "bf1000", "bfnone", "nosource"},
+      str(sorted(dead)))
 check("dead_mints reason carries select: slow_entry",
       dead["slow45"].get("reason") == "select: slow_entry",
       str(dead.get("slow45")))
 check("dead_mints reason carries select: unknown_grad_age",
       dead["nocreated"].get("reason") == "select: unknown_grad_age",
       str(dead.get("nocreated")))
-check("out select_rejected == 5", out.get("select_rejected") == 5,
+check("out select_rejected == 8", out.get("select_rejected") == 8,
       str(out))
 check("out select_reasons match",
-      out.get("select_reasons") == {"slow_entry": 3,
-                                    "unknown_grad_age": 2}, str(out))
+      out.get("select_reasons") == {"slow_entry": 5,
+                                    "unknown_grad_age": 3}, str(out))
 
 # No-op path: all fresh -> same list, no journal created.
 ledger2 = {"watchlist": {"a": _cand("a", "pumpportal-migration",

@@ -149,7 +149,8 @@ HELP_TEXT = (
     "/heliuskey <key> — wire in your Helius API key (checks it first)\n"
     "/sethelius2 <key> — second Helius key, research-only (wallet discovery)\n\n"
     "Immediate safety:\n"
-    "/halt [reason] — engage kill switch now\n\n"
+    "/halt [reason] — engage kill switch now\n"
+    "/repair — re-pair this chat (allowlist only)\n\n"
     "Live trading can never be enabled from here."
 )
 
@@ -176,12 +177,26 @@ def handle_message(ctx: HandlerContext, chat_id: Any, user_id: Any,
             ok, msg = sec.try_pair(chat_id, user_id)
             ctx.send(chat_id, "✅ Paired. This chat is now the control channel.\n\n" + HELP_TEXT
                      if ok else "⛔ " + msg, None)
+        elif first in ("/repair", "repair"):
+            # Repair is allowlist-gated inside the handler: the
+            # allowlisted owner may re-pair an unpaired bot, anyone
+            # else is denied there and the pairing stays untouched.
+            _cmd_repair(ctx, chat_id, user_id, update_id, [])
         else:
             audit = sec.note_unauthorized(chat_id, user_id)
             ctx.publish(audit, "WARNING")
         return
 
     if not sec.is_authorized(chat_id, user_id):
+        # The allowlisted owner may /repair from a different chat even
+        # while another chat holds the pairing (that is the point of
+        # repair); every other stranger is dropped as before.
+        if text.split()[0].lower() in ("/repair", "repair"):
+            if not sec.check_rate(chat_id, mutating=True):
+                ctx.send(chat_id, "⏳ Slow down — rate limit hit. Try again in a few seconds.", None)
+                return
+            _cmd_repair(ctx, chat_id, user_id, update_id, [])
+            return
         ctx.publish(sec.note_unauthorized(chat_id, user_id), "WARNING")
         return
 
@@ -200,7 +215,7 @@ def handle_message(ctx: HandlerContext, chat_id: Any, user_id: Any,
     args = parts[1:]
 
     mutating = cmd in ("trade", "close", "closeall", "resume", "confirm",
-                       "halt", "add", "sethelius", "heliuskey")
+                       "halt", "add", "sethelius", "heliuskey", "repair")
     if not sec.check_rate(chat_id, mutating=mutating):
         ctx.send(chat_id, "⏳ Slow down — rate limit hit. Try again in a few seconds.", None)
         return
@@ -464,6 +479,29 @@ def _cmd_start(ctx, chat_id, user_id, update_id, args):
                        else ("✅ Paired. " if ok else "⛔ " + msg) + "\n\n" + HELP_TEXT), None)
 
 
+def _cmd_repair(ctx, chat_id, user_id, update_id, args):
+    """``/repair`` — re-pair the control channel to this chat.
+
+    Gated on the env allowlist (TELEGRAM_ALLOWED_CHAT_ID /
+    TELEGRAM_ALLOWED_USER_ID): only the allowlisted owner may break
+    and re-make the pairing. Anyone else is denied and audited, and
+    the pairing is untouched. Never open: with no allowlist
+    configured, every request is denied. The pairing flow itself
+    (try_pair / re_pair) is unchanged.
+    """
+    if not ctx.security.matches_env_allowlist(chat_id, user_id):
+        ctx.send(chat_id,
+                 "⛔ Repair denied: this chat is not in the configured allowlist.",
+                 None)
+        ctx.publish(ctx.security.note_unauthorized(chat_id, user_id),
+                    "WARNING")
+        return
+    ok, msg = ctx.security.re_pair(chat_id, user_id)
+    ctx.send(chat_id, ("✅ Repaired. This chat is now the paired control channel.\n\n" + HELP_TEXT
+                       if ok else "⛔ " + msg), None)
+    _audit(ctx, chat_id, user_id, update_id, "repair", msg, ok)
+
+
 def _cmd_help(ctx, chat_id, user_id, update_id, args):
     ctx.send(chat_id, HELP_TEXT, None)
 
@@ -621,12 +659,27 @@ def _helius_key_file() -> Path:
 
 
 def _write_helius_key(key: str) -> None:
-    """Atomically write the key with 0600 perms; never logs the key."""
+    """Atomically write the key with 0600 perms; never logs the key.
+
+    The temp file is created with os.open(..., 0o600) under a
+    pid-unique name, so no other process can pre-create or read it
+    (no shared fixed tmp name, no umask window)."""
     path = _helius_key_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(key.strip() + "\n")
-    os.chmod(tmp, 0o600)
+    tmp = path.with_name("%s.tmp.%d" % (path.name, os.getpid()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(key.strip() + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     os.replace(tmp, path)
     os.chmod(path, 0o600)
     # reset this process's cached key so verification + polling use it
@@ -693,12 +746,27 @@ def _helius_discovery_key_file() -> Path:
 
 
 def _write_helius_discovery_key(key: str) -> None:
-    """Atomically write the research key with 0600 perms; never logs it."""
+    """Atomically write the research key with 0600 perms; never logs it.
+
+    The temp file is created with os.open(..., 0o600) under a
+    pid-unique name, so no other process can pre-create or read it
+    (no shared fixed tmp name, no umask window)."""
     path = _helius_discovery_key_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(key.strip() + "\n")
-    os.chmod(tmp, 0o600)
+    tmp = path.with_name("%s.tmp.%d" % (path.name, os.getpid()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(key.strip() + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     os.replace(tmp, path)
     os.chmod(path, 0o600)
     # reset this process's cached discovery key so verification uses it
@@ -717,8 +785,9 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
     The research key funds the wallet-discovery sweep and other heavy
     one-off research on its own rate-limit budget, so they never
     contend with (or starve) the live signals on the main key.
-    Same handling as /sethelius: straight to a 0600 file, verified
-    with getSlot, command message scrubbed, never logged.
+    The key is verified with getSlot BEFORE anything is saved, so a
+    bad paste can never land in the key file; it is written to a
+    0600 file, the command message is scrubbed, and it is never logged.
     """
     if not args or not args[0].strip():
         ctx.send(chat_id,
@@ -735,26 +804,37 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
         _audit(ctx, chat_id, user_id, update_id, "sethelius2",
                "rejected: malformed", False)
         return
+    # Verify BEFORE saving: a rejected key must never reach the key file.
+    ok, detail = _verify_helius_key(key)
+    if not ok:
+        ctx.send(chat_id,
+                 "⚠️ I tested that key with Helius and it didn't pass: %s\n"
+                 "Nothing was saved — check the key on helius.dev and "
+                 "run /sethelius2 again." % detail, None)
+        _audit(ctx, chat_id, user_id, update_id, "sethelius2",
+               "rejected: verification failed", False)
+        # Scrub the command message even on failure — the paste is
+        # still a secret-shaped string sitting in chat history.
+        if ctx.delete_message and ctx.message_id:
+            try:
+                ctx.delete_message(chat_id, ctx.message_id)
+            except Exception:
+                pass
+        return
     try:
         _write_helius_discovery_key(key)
     except Exception as exc:
         logger.exception("sethelius2: key file write failed")
-        ctx.send(chat_id, "⚠️ Couldn't save the key: %s" % exc, None)
+        ctx.send(chat_id, "⚠️ Key is valid but I couldn't save it: %s"
+                 % exc, None)
         _audit(ctx, chat_id, user_id, update_id, "sethelius2",
                "write failed", False)
         return
-    ok, detail = _verify_helius_key(key)
-    if ok:
-        ctx.send(chat_id,
-                 "✅ Research key saved and verified (chain slot %s).\n"
-                 "Wallet discovery can now run on its own budget — "
-                 "say the word and I'll start the hunt." % detail, None)
-    else:
-        ctx.send(chat_id,
-                 "⚠️ Key saved, but verification failed: %s\n"
-                 "Check the key on helius.dev and run /sethelius2 again."
-                 % detail, None)
-    _audit(ctx, chat_id, user_id, update_id, "sethelius2", "saved", ok)
+    ctx.send(chat_id,
+             "✅ Research key verified and saved (chain slot %s).\n"
+             "Wallet discovery can now run on its own budget — "
+             "say the word and I'll start the hunt." % detail, None)
+    _audit(ctx, chat_id, user_id, update_id, "sethelius2", "saved", True)
     # scrub the command message so the key doesn't sit in chat history
     if ctx.delete_message and ctx.message_id:
         try:
@@ -766,8 +846,9 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
 def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
     """/sethelius <key> — wire in the Helius API key.
 
-    The key goes straight into the daemon's 0600 key file, is verified
-    with a cheap getSlot call, and the user's message is scrubbed.
+    The key is verified with a cheap getSlot call BEFORE anything is
+    saved, so a bad paste can never land in the key file; it then goes
+    into the daemon's 0600 key file, and the user's message is scrubbed.
     The key is never echoed, logged, or journaled anywhere.
     """
     if not args or not args[0].strip():
@@ -783,27 +864,38 @@ def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
         _audit(ctx, chat_id, user_id, update_id, "sethelius",
                "rejected: malformed", False)
         return
+    # Verify BEFORE saving: a rejected key must never reach the key file.
+    ok, detail = _verify_helius_key(key)
+    if not ok:
+        ctx.send(chat_id,
+                 "⚠️ I tested that key with Helius and it didn't pass: %s\n"
+                 "Nothing was saved — check the key on helius.dev and "
+                 "run /sethelius again." % detail, None)
+        _audit(ctx, chat_id, user_id, update_id, "sethelius",
+               "rejected: verification failed", False)
+        # Scrub the command message even on failure — the paste is
+        # still a secret-shaped string sitting in chat history.
+        if ctx.delete_message and ctx.message_id:
+            try:
+                ctx.delete_message(chat_id, ctx.message_id)
+            except Exception:
+                logger.warning("sethelius: message scrub failed", exc_info=True)
+        return
     try:
         _write_helius_key(key)
     except Exception as exc:
         logger.exception("sethelius: key file write failed")
-        ctx.send(chat_id, "⚠️ Couldn't save the key: %s" % exc, None)
+        ctx.send(chat_id, "⚠️ Key is valid but I couldn't save it: %s"
+                 % exc, None)
         _audit(ctx, chat_id, user_id, update_id, "sethelius",
                "write failed", False)
         return
-    ok, detail = _verify_helius_key(key)
-    if ok:
-        ctx.send(chat_id,
-                 "✅ Helius key saved and verified (chain slot %s).\n"
-                 "Fast launch detection can now use it — just say the word "
-                 "in the main chat and I'll restart the scanner to pick it up."
-                 % detail, None)
-    else:
-        ctx.send(chat_id,
-                 "⚠️ Key saved, but verification failed: %s\n"
-                 "Check the key on helius.dev and run /sethelius again."
-                 % detail, None)
-    _audit(ctx, chat_id, user_id, update_id, "sethelius", "saved", ok)
+    ctx.send(chat_id,
+             "✅ Helius key verified and saved (chain slot %s).\n"
+             "Fast launch detection can now use it — just say the word "
+             "in the main chat and I'll restart the scanner to pick it up."
+             % detail, None)
+    _audit(ctx, chat_id, user_id, update_id, "sethelius", "saved", True)
     # scrub the command message so the key doesn't sit in chat history
     if ctx.delete_message and ctx.message_id:
         try:
@@ -1809,6 +1901,7 @@ def _cmd_filters(ctx, chat_id, user_id, update_id, args):
 
 _COMMANDS: Dict[str, Callable] = {
     "start": _cmd_start,
+    "repair": _cmd_repair,
     "help": _cmd_help,
     "status": _cmd_status,
     "health": _cmd_status,
