@@ -3,6 +3,7 @@ boost wiring, and the Telegram card line. No network — Helius RPC is
 mocked."""
 
 import json
+import os
 import time
 import unittest
 from pathlib import Path
@@ -149,6 +150,56 @@ class SmartMoneyCardTest(unittest.TestCase):
         from daemon.telegram import alerts
         card = alerts._launch({"tier": "runner", "symbol": "TKN"})
         self.assertNotIn("🧠", card)
+
+
+class ApiKeyFallbackTest(unittest.TestCase):
+    """2026-11-22 dead-key fix: when the main Helius key file is
+    absent (quarantined after it started returning HTTP 401),
+    api_key() falls back to the discovery key so the wallet poll
+    keeps working instead of going dark. No network — key files
+    only."""
+
+    def setUp(self):
+        self.tmp = Path("/tmp/smartmoney-key-test-%d"
+                        % int(time.time() * 1e6))
+        (self.tmp / "helius").mkdir(parents=True)
+        self.main = self.tmp / "helius" / "api_key"
+        self.disc = self.tmp / "helius" / "api_key_discovery"
+        self._old_env = (os.environ.pop("HELIUS_API_KEY", None),
+                         os.environ.pop("HELIUS_API_KEY_DISCOVERY",
+                                        None))
+        self.p1 = patch.object(smartmoney, "_KEY_FILE", self.main)
+        self.p2 = patch.object(smartmoney, "_DISCOVERY_KEY_FILE",
+                               self.disc)
+        self.p1.start()
+        self.p2.start()
+        self.addCleanup(self.p1.stop)
+        self.addCleanup(self.p2.stop)
+        self.addCleanup(smartmoney.reset_key_caches)
+
+    def tearDown(self):
+        for name, val in (("HELIUS_API_KEY", self._old_env[0]),
+                          ("HELIUS_API_KEY_DISCOVERY",
+                           self._old_env[1])):
+            if val is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = val
+
+    def test_main_key_wins_when_present(self):
+        self.main.write_text("main-key-123\n")
+        self.disc.write_text("disc-key-456\n")
+        smartmoney.reset_key_caches()
+        self.assertEqual(smartmoney.api_key(), "main-key-123")
+
+    def test_discovery_fallback_when_main_absent(self):
+        self.disc.write_text("disc-key-456\n")
+        smartmoney.reset_key_caches()
+        self.assertEqual(smartmoney.api_key(), "disc-key-456")
+
+    def test_none_when_both_absent(self):
+        smartmoney.reset_key_caches()
+        self.assertIsNone(smartmoney.api_key())
 
 
 if __name__ == "__main__":

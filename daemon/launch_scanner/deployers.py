@@ -75,6 +75,11 @@ _TIMEOUT = 20
 
 _RPC_URL = "https://mainnet.helius-rpc.com/?api-key={key}"
 _KEY_FILE = _HOME / "helius" / "api_key"
+# Fallback when the main key file is absent (2026-11-22 dead-key
+# fix): the main key started returning HTTP 401 and was
+# quarantined; deployer checks must keep working on the remaining
+# live key instead of going dark.
+_DISCOVERY_KEY_FILE = _HOME / "helius" / "api_key_discovery"
 _key_cache: Optional[str] = None
 _key_checked = False
 
@@ -87,7 +92,16 @@ OUTCOMES = ("hit_2x", "rug", "dead")
 # ----------------------------------------------------------------------
 
 def api_key() -> Optional[str]:
-    """Helius key from the 0600 file or env. Cached; None when absent."""
+    """Helius key from the 0600 file or env. Cached; None when absent.
+
+    2026-11-22 (dead-key fix): when the main key file is absent
+    (quarantined after it started returning HTTP 401), fall back
+    to the discovery key so deployer checks keep working on the
+    remaining live key instead of going dark. The fallback shares
+    the discovery key's pacer bucket with the reserves path — more
+    contention than a dedicated key, but functional; a dedicated
+    main key is restored by putting a valid key back in the main
+    key file and restarting."""
     global _key_cache, _key_checked
     if _key_checked:
         return _key_cache
@@ -98,6 +112,17 @@ def api_key() -> Optional[str]:
             key = _KEY_FILE.read_text().strip()
         except OSError:
             key = ""
+    if not key:
+        key = os.environ.get("HELIUS_API_KEY_DISCOVERY", "").strip()
+        if not key:
+            try:
+                key = _DISCOVERY_KEY_FILE.read_text().strip()
+            except OSError:
+                key = ""
+        if key:
+            logger.warning(
+                "deployers: main Helius key absent, using "
+                "discovery key fallback")
     _key_cache = key or None
     return _key_cache
 

@@ -13,6 +13,9 @@ exec python3 "$W/github-deploy/push_repo.py" "$W/Forex-agent/Forex-agent-main" \
   --extra "$W/temporal-edge-validator:tools/temporal-edge-validator" \
   --extra "$W/custom-connectors/custom.legacy-helius:tools/connectors/helius" \
   --extra "$W/custom-connectors/custom.legacy-telegram:tools/connectors/telegram" \
+  --extra "$W/custom-connectors/custom.alchemy:tools/connectors/alchemy" \
+  --extra "$W/custom-connectors/custom.chainstack:tools/connectors/chainstack" \
+  --extra "$W/reports/shadow-live-2026-11-22/*.py:tools/scripts/reports/shadow-live-2026-11-22" \
   --extra "$W/github-deploy:tools/github-deploy" \
   --extra "$W/agentlink-deploy:tools/agentlink-deploy" \
   --extra "$W/phone-test/bundle:tools/phone-test" \

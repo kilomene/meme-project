@@ -75,6 +75,7 @@ PUBLIC_URL = "https://api.mainnet-beta.solana.com"
 PUBLIC_WSS_URL = "wss://api.mainnet-beta.solana.com"
 ALCHEMY_HTTPS_TMPL = "https://solana-mainnet.g.alchemy.com/v2/{key}"
 ALCHEMY_WSS_TMPL = "wss://solana-mainnet.streaming.alchemy.com/v2/{key}"
+CHAINSTACK_HTTPS_TMPL = "https://solana-mainnet.core.chainstack.com/{key}"
 HELIUS_WSS_TMPL = "wss://mainnet.helius-rpc.com/?api-key={key}"
 
 
@@ -192,14 +193,36 @@ def alchemy_key(home=None):
 
 def chainstack_endpoint(home=None):
     """CHAINSTACK_ENDPOINT env var, else
-    $HOME/.forex-agent/chainstack/endpoint file. Returns the full
-    endpoint URL (https://solana-mainnet.core.chainstack.com/<id>)."""
+    $HOME/.forex-agent/chainstack/endpoint file (full URL), else
+    built from $HOME/.forex-agent/chainstack/api_key (the node
+    auth_key): https://solana-mainnet.core.chainstack.com/<key>.
+    Returns the full endpoint URL (or None when nothing is
+    configured). The api_key fallback covers the disk key file the
+    VM fix created (2026-11-22) — before it, a disk key alone left
+    the adapter unconfigured (first live shadow comparison §7).
+    Callers that pass home=FOREX_AGENT_HOME (the runtime dir)
+    instead of the user home are covered by the second api_key
+    lookup below."""
     env = os.environ.get("CHAINSTACK_ENDPOINT", "").strip()
     if env:
         return env
     home = home or os.path.expanduser("~")
-    return _read_key_file(os.path.join(home, ".forex-agent", "chainstack",
-                                      "endpoint"))
+    endpoint = _read_key_file(os.path.join(
+        home, ".forex-agent", "chainstack", "endpoint"))
+    if endpoint:
+        return endpoint
+    key = _read_key_file(os.path.join(
+        home, ".forex-agent", "chainstack", "api_key"))
+    if not key:
+        # home=FOREX_AGENT_HOME calling convention: same file, one
+        # level up (mirrors how alchemy_key reads {home}/alchemy/).
+        key = _read_key_file(os.path.join(home, "chainstack", "api_key"))
+    if not key:
+        return None
+    if key.startswith("http://") or key.startswith("https://"):
+        # A full URL stored in the key file by mistake: use as-is.
+        return key
+    return CHAINSTACK_HTTPS_TMPL.format(key=key)
 
 
 def alchemy_url(home=None):

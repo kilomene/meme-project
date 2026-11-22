@@ -80,6 +80,21 @@ def _helius_quiet_active():
         return False
 
 
+def _quiet_probe_pending():
+    """True while a post-quiet probe is unclaimed (quiet expired,
+    single probe not yet taken). The watcher must not claim the
+    probe with a WSS handshake — the probe has to be a cheap RPC
+    read, not a handshake (a 429 handshake would re-enter 12h
+    quiet on a handshake's evidence). Fail-open False when the
+    guard module is unavailable. Patchable in tests."""
+    if _guard_mod is None:
+        return False
+    try:
+        return bool(_guard_mod.quiet_probe_pending())
+    except Exception:
+        return False
+
+
 def _wss_bucket():
     """Shared-guard bucket for the key the WSS handshake uses, or ""
     when the watcher falls back to the public endpoint (no Helius
@@ -236,6 +251,8 @@ class ArmedWatcher:
         backoff = 2.0
         guard_hot_logged = False
         quiet_logged = False
+        probe_logged = False
+        pacer_logged = False
         while not self._stop.is_set():
             # Helius quiet period (2026-11-20): pause WSS handshake
             # attempts entirely — the handshake itself 429s while
@@ -256,6 +273,22 @@ class ArmedWatcher:
                     break
                 continue
             quiet_logged = False
+            # Post-quiet probe pending (2026-11-22): quiet expired
+            # and the single probe is unclaimed — let an RPC caller
+            # claim and resolve it first. The probe must be a cheap
+            # RPC read, not a WSS handshake.
+            if _quiet_probe_pending():
+                if not probe_logged:
+                    logger.warning(
+                        "armed_watch: Helius quiet probe pending — "
+                        "pausing WSS handshake until an RPC caller "
+                        "resolves the probe")
+                    probe_logged = True
+                self._set_state("STALE")
+                if self._stop.wait(5.0):
+                    break
+                continue
+            probe_logged = False
             guard = _shared_guard()
             bucket = _wss_bucket() if guard is not None else ""
             if bucket:
@@ -285,6 +318,35 @@ class ArmedWatcher:
                         break
                     continue
             guard_hot_logged = False
+            # Pacer gate (2026-11-22): the handshake is a Helius
+            # call on the same key, so it takes a pacer token like
+            # every other Helius call — this serialises reconnect
+            # herds across the fleet (before this gate the
+            # handshakes bypassed the pacer entirely: 1,026
+            # handshake 429s in 48h, invisible to the spike
+            # monitor, while the guard alone let every watcher
+            # reconnect at once when it cleared). No token -> wait
+            # and retry the loop; the guard/quiet checks above run
+            # again first. Fail-open: without the pacer module the
+            # watcher behaves as before (guard-gated handshakes).
+            if bucket and _guard_mod is not None:
+                try:
+                    _paced = bool(_guard_mod.pacer_acquire(
+                        bucket, wait_s=0))
+                except Exception:
+                    _paced = True
+                if not _paced:
+                    if not pacer_logged:
+                        logger.warning(
+                            "armed_watch: Helius pacer throttled — "
+                            "skipping WSS handshake, exit pricing on "
+                            "polled quotes")
+                        pacer_logged = True
+                    self._set_state("STALE")
+                    if self._stop.wait(5.0):
+                        break
+                    continue
+            pacer_logged = False
             try:
                 self._serve()
             except Exception as e:
@@ -299,6 +361,16 @@ class ArmedWatcher:
                     # evidence about HTTP health.
                     try:
                         guard.report_ratelimited(bucket)
+                    except Exception:
+                        pass
+                    # 2026-11-22: also engage the pacer — before
+                    # this a handshake 429 never reached the pacer,
+                    # so the spike monitor, the auto-quiet and the
+                    # RPC backoff were all blind to the largest
+                    # single source of Helius 429 responses.
+                    try:
+                        if _guard_mod is not None:
+                            _guard_mod.pacer_report(bucket, False)
                     except Exception:
                         pass
                 logger.warning("armed_watch connection failed: %s", e)

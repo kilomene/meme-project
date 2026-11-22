@@ -857,6 +857,13 @@ class SharedPacer:
         # the single probe (quiet_admit); everyone else is refused
         # until its verdict, which report() resolves. A broken
         # quiet file fails open (quiet_admit returns "open").
+        # quiet_admit() is called ONCE per acquire (2026-11-22):
+        # it is the claim — calling it again from the same process
+        # would read as a second caller and refuse, and in a
+        # multi-threaded daemon two threads would both read as the
+        # probe holder. The wait loop below re-checks quiet with
+        # the READ-ONLY quiet_active() instead, which is safe to
+        # repeat and is what catches quiet engaging mid-wait.
         decision = quiet_admit()
         if decision == "refuse":
             return False
@@ -867,6 +874,17 @@ class SharedPacer:
                 else _PACER_WAIT_S
         deadline = time.time() + max(0.0, wait_s)
         while True:
+            # Re-check quiet on EVERY loop iteration (2026-11-22
+            # fix): quiet may have engaged while this caller
+            # waited for a token, and a single check at entry
+            # could otherwise let a caller take a token and call
+            # into an active quiet period. This is read-only —
+            # quiet cannot engage AND expire inside one acquire's
+            # wait budget (quiet lasts 1h/12h, waits last at most
+            # 20s), so the admission decision from the single
+            # quiet_admit() above stays valid throughout.
+            if quiet_active():
+                return False
             now = time.time()
             outcome = self._transact(bucket,
                                      lambda st, t: self._try_take(

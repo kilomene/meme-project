@@ -23,9 +23,15 @@ closes: 51.6% win, mean +$14.88/close):
   * SIT-OUT: regime COLD AND (the last 5 closes all lost OR the
     last 10 closes net < -$100). A cold regime alone halves size;
     a cold regime PLUS a bleeding tape stops entries. The sit-out
-    lifts automatically when the next assessment recovers — it is
-    an entry pause, NOT a killswitch halt (halting rules and the
-    human-only re-enable are untouched).
+    is BOUNDED: it lasts at most SIT_OUT_MAX_SECONDS (12h) from
+    its start, then lifts even if the evidence has not recovered —
+    with no entries possible while sitting out, no new closes can
+    land, so an unbounded sit-out could never lift on its own (a
+    latched gate, fixed 2026-11-22). A re-trigger needs FRESH
+    evidence: only closes that landed after the sit-out started
+    count toward the next trigger. It is an entry pause, NOT a
+    killswitch halt (halting rules and the human-only re-enable
+    are untouched).
 
 PAPER ONLY: the stakes scaled here are paper stakes. Live10 is
 never touched — the demo mirror normalizes scaled paper P&L back
@@ -50,6 +56,12 @@ COLD_WIN_RATE_MAX = 0.40
 # Sit-out bar (on top of COLD).
 SIT_OUT_STREAK = 5
 SIT_OUT_LAST10_NET_MAX = -100.0
+# Maximum sit-out duration: a sit-out that runs this long lifts
+# even if the evidence has not recovered (see sit_out()). The
+# bound is what keeps the gate from latching forever — while
+# sitting out the lane cannot enter, so no new closes can land
+# and the evidence that triggered the sit-out can never change.
+SIT_OUT_MAX_SECONDS = 12 * 3600
 
 # Stake multipliers by regime.
 MULTIPLIERS = {"COLD": 0.5, "NORMAL": 1.0, "HOT": 1.5}
@@ -172,7 +184,8 @@ def effective_max_open(base_max_open, regime):
         return int(base_max_open or 0)
 
 
-def sit_out(closes, now=None):
+def sit_out(closes, now=None, sit_out_started_ts=None,
+            fresh_after_ts=None):
     """Should the lane stop entering? Returns {"sit_out": bool,
     "reason": str, "regime": str, "evidence": {...}}.
 
@@ -180,8 +193,28 @@ def sit_out(closes, now=None):
     bleeding (last SIT_OUT_STREAK closes all lost, or the last 10
     closes net below SIT_OUT_LAST10_NET_MAX). A cold regime alone
     halves size (it does not sit out); a hot/normal regime never
-    sits out. Never raises."""
+    sits out. Never raises.
+
+    BOUNDED (fix 2026-11-22): when sit_out_started_ts is given
+    and now is at least SIT_OUT_MAX_SECONDS past it, the gate
+    lifts ("sit_out_expired") even though the evidence is
+    unchanged — no new closes can land while sitting out, so
+    waiting for the evidence to "recover" would latch the gate
+    forever. fresh_after_ts restricts the evidence to closes
+    that landed after that timestamp, so a re-trigger needs
+    FRESH closes: the stale closes that caused an expired
+    sit-out cannot re-engage it. Both new parameters are
+    optional; callers that pass neither get the original
+    behaviour."""
     try:
+        if fresh_after_ts is not None:
+            try:
+                cutoff = float(fresh_after_ts)
+                closes = [c for c in (closes or [])
+                          if isinstance(c, dict)
+                          and float(c.get("close_ts") or 0) > cutoff]
+            except Exception:
+                pass
         reg = assess(closes, now=now)
         pnls = _pnls(closes)
         last10 = pnls[-10:]
@@ -198,6 +231,15 @@ def sit_out(closes, now=None):
                 len(pnls) >= SIT_OUT_STREAK
                 and all(p <= 0 for p in pnls[-SIT_OUT_STREAK:])),
         }
+        if sit_out_started_ts is not None and now is not None:
+            try:
+                age = float(now) - float(sit_out_started_ts)
+            except Exception:
+                age = 0.0
+            if age >= SIT_OUT_MAX_SECONDS:
+                evidence["sit_out_age_s"] = round(age, 1)
+                return {"sit_out": False, "reason": "sit_out_expired",
+                        "regime": reg["regime"], "evidence": evidence}
         if reg["regime"] != "COLD":
             return {"sit_out": False, "reason": "regime_not_cold",
                     "regime": reg["regime"], "evidence": evidence}

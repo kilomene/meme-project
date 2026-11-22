@@ -57,7 +57,15 @@ _discovery_guard = helius_ratelimit.new_guard()
 
 
 def api_key() -> Optional[str]:
-    """Helius key from the 0600 file or env. Cached; None when absent."""
+    """Helius key from the 0600 file or env. Cached; None when absent.
+
+    2026-11-22 (dead-key fix): when the main key file is absent
+    (quarantined after it started returning HTTP 401), fall back
+    to the discovery key file directly (not via
+    discovery_api_key(), keeping the two readers acyclic) so the
+    wallet poll keeps working on the remaining live key instead
+    of going dark. Restoring a dedicated main key takes a valid
+    key back in the main key file plus a restart."""
     global _key_cache, _key_checked
     if _key_checked:
         return _key_cache
@@ -68,6 +76,17 @@ def api_key() -> Optional[str]:
             key = _KEY_FILE.read_text().strip()
         except OSError:
             key = ""
+    if not key:
+        key = os.environ.get("HELIUS_API_KEY_DISCOVERY", "").strip()
+        if not key:
+            try:
+                key = _DISCOVERY_KEY_FILE.read_text().strip()
+            except OSError:
+                key = ""
+        if key:
+            logger.warning(
+                "smartmoney: main Helius key absent, using "
+                "discovery key fallback")
     _key_cache = key or None
     return _key_cache
 

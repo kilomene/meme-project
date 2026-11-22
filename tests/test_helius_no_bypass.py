@@ -45,6 +45,27 @@ def check(name, cond):
 # Helius URL (handed to a paced caller), holds config, uses WSS only,
 # or is dormant.
 ALLOWLIST = {
+    "daemon/intelligence/acquisition/helius_parsed_events.py": (
+        False, "NOT LIVE — Parsed Events REST client calls Helius "
+        "HTTPS directly via its injected opener with NO pacer token "
+        "and NO pacer_report on 429; gated by selective_use_check "
+        "and imported by no running daemon (three-provider program, "
+        "shadow-only). MUST be paced through the shared pacer "
+        "before any live use"),
+    "daemon/intelligence/acquisition/helius_preprocessed.py": (
+        False, "pure decoding/state, opens no socket and makes no "
+        "HTTP calls; WSS host appears in docstring only"),
+    "daemon/intelligence/acquisition/helius_streams.py": (
+        False, "filter builders + notification parsing only; NOT "
+        "LIVE, no Helius connection made; WSS host appears in "
+        "templates/docstrings only"),
+    "daemon/intelligence/acquisition/provider_capabilities.py": (
+        False, "capability matrix data only; endpoint strings are "
+        "data, no calls"),
+    "daemon/intelligence/acquisition/providers/base.py": (
+        False, "generic JSON-RPC transport for all providers "
+        "(Helius/Alchemy/Chainstack/public); pacing is the caller's "
+        "job — the Helius adapter goes through paced reserves.rpc"),
     "daemon/launch_scanner/reserves.py": (
         True, "paced choke point: rpc() acquires a token before "
         "_rpc_attempt"),
@@ -72,8 +93,9 @@ ALLOWLIST = {
         False, "builds the Helius URL only to hand it to the paced "
         "LogStream; its own urlopen calls are Telegram/DexScreener"),
     "daemon/launch_scanner/armed_watch.py": (
-        False, "Helius WSS URL only (websocket, not HTTP RPC); "
-        "no urlopen"),
+        True, "WSS handshake paced since 2026-11-22 "
+        "(pacer_acquire before connect, pacer_report on a 429 "
+        "handshake); no HTTP RPC urlopen"),
     "daemon/launch_scanner/robust_http.py": (
         False, "per-host timeout config only; no Helius calls"),
     "scripts/nightly-grader": (

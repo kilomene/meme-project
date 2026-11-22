@@ -14,8 +14,16 @@ Rules under test:
 """
 
 import os
+import tempfile
 import unittest
 import unittest.mock
+
+# Isolated home (2026-11-22): the suite must not read live fleet
+# state — with auto-quiet active in the real home, pacer_acquire
+# refused and test_discovery_rpc_uses_own_bucket failed. Same
+# pattern as test_armed_watch_guard.py.
+_TMP_HOME = tempfile.mkdtemp(prefix="helius-dualkey-test-")
+os.environ["FOREX_AGENT_HOME"] = _TMP_HOME
 
 from daemon.launch_scanner import helius_ratelimit, smartmoney
 
@@ -55,6 +63,11 @@ class RateGuardTest(unittest.TestCase):
 class DiscoveryKeyTest(unittest.TestCase):
     def setUp(self):
         smartmoney.reset_key_caches()
+        # Fresh guard + pacer singletons on the isolated home, so a
+        # singleton created earlier (e.g. by another module in a
+        # shared pytest process) cannot point at live fleet state.
+        helius_ratelimit.reset_for_tests()
+        helius_ratelimit.reset_pacer_for_tests()
         self._env = dict(os.environ)
         os.environ.pop("HELIUS_API_KEY_DISCOVERY", None)
         os.environ.pop("HELIUS_API_KEY", None)

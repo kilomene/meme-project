@@ -243,6 +243,48 @@ check("chainstack wss url reuses the endpoint host",
 del os.environ["ALCHEMY_API_KEY"]
 del os.environ["CHAINSTACK_ENDPOINT"]
 
+# ---------------- Chainstack endpoint from disk api_key (fallback) -----
+# First live shadow comparison §7: the adapter wanted
+# CHAINSTACK_ENDPOINT env or an endpoint file; the VM fix created
+# chainstack/api_key instead, leaving the adapter unconfigured.
+# Resolution order: env > endpoint file > api_key file.
+_cs_dir = os.path.join(HOME, ".forex-agent", "chainstack")
+os.makedirs(_cs_dir, exist_ok=True)
+with open(os.path.join(_cs_dir, "api_key"), "w") as fh:
+    fh.write("testnodekey-not-real\n")
+check("chainstack endpoint built from disk api_key alone",
+      B.chainstack_endpoint(home=HOME)
+      == "https://solana-mainnet.core.chainstack.com/testnodekey-not-real")
+check("chainstack configured from disk api_key alone",
+      make_adapter("chainstack", home=HOME).configured())
+check("chainstack wss url built from disk api_key alone",
+      (RC.wss_url("chainstack", home=HOME) or "").startswith(
+          "wss://solana-mainnet.core.chainstack.com/"))
+os.environ["CHAINSTACK_ENDPOINT"] = "https://chainstack.example.invalid/abc"
+check("chainstack env endpoint still wins over api_key file",
+      B.chainstack_endpoint(home=HOME)
+      == "https://chainstack.example.invalid/abc")
+del os.environ["CHAINSTACK_ENDPOINT"]
+with open(os.path.join(_cs_dir, "endpoint"), "w") as fh:
+    fh.write("https://chainstack.example.invalid/xyz")
+check("chainstack endpoint file still wins over api_key file",
+      B.chainstack_endpoint(home=HOME)
+      == "https://chainstack.example.invalid/xyz")
+os.remove(os.path.join(_cs_dir, "endpoint"))
+os.remove(os.path.join(_cs_dir, "api_key"))
+check("chainstack unconfigured again once api_key file removed",
+      not make_adapter("chainstack", home=HOME).configured())
+_fx_dir = os.path.join(HOME, "chainstack")
+os.makedirs(_fx_dir, exist_ok=True)
+with open(os.path.join(_fx_dir, "api_key"), "w") as fh:
+    fh.write("testnodekey-not-real\n")
+check("chainstack endpoint from api_key under FOREX_AGENT_HOME home",
+      B.chainstack_endpoint(home=HOME)
+      == "https://solana-mainnet.core.chainstack.com/testnodekey-not-real")
+os.remove(os.path.join(_fx_dir, "api_key"))
+check("chainstack unconfigured after FOREX_AGENT_HOME key removed",
+      not make_adapter("chainstack", home=HOME).configured())
+
 # ---------------- Helius adapter via stubbed reserves (LAST) ----------------
 saved_pkg = sys.modules.get("daemon.launch_scanner")
 saved_res = sys.modules.get("daemon.launch_scanner.reserves")

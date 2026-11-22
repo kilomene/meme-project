@@ -151,6 +151,48 @@ r = R.sit_out(_closes([-10.0] * 10))
 check("sit_out: <20 closes never sits out",
       r["sit_out"] is False)
 
+# ---------------- bounded sit-out (fix 2026-11-22) -----------------
+# A sit-out that has run past SIT_OUT_MAX_SECONDS (12h) lifts
+# even though the evidence is unchanged: while sitting out no
+# new closes can land, so the frozen evidence could never
+# recover on its own (the 2026-11-21 latch).
+_now = 1700000000.0 + 50 * 3600.0
+check("sit_out: 12h bound constant",
+      R.SIT_OUT_MAX_SECONDS == 12 * 3600)
+r = R.sit_out(so, now=_now,
+              sit_out_started_ts=_now - 13 * 3600)
+check("sit_out: 13h-old sit-out expires (lifts)",
+      r["sit_out"] is False and r["reason"] == "sit_out_expired")
+r = R.sit_out(so, now=_now,
+              sit_out_started_ts=_now - 12 * 3600)
+check("sit_out: exactly 12h old expires (bound is >=)",
+      r["sit_out"] is False and r["reason"] == "sit_out_expired")
+r = R.sit_out(so, now=_now,
+              sit_out_started_ts=_now - 11 * 3600)
+check("sit_out: 11h-old sit-out still active",
+      r["sit_out"] is True and r["reason"] == "loss_streak")
+# No start given -> original behaviour (unbounded callers such
+# as grad.py keep the old semantics).
+r = R.sit_out(so, now=_now)
+check("sit_out: no start given keeps original behaviour",
+      r["sit_out"] is True and r["reason"] == "loss_streak")
+
+# Fresh evidence: only closes after the baseline count toward a
+# re-trigger, so the stale closes that caused an expired
+# sit-out cannot re-engage it.
+_old_last_ts = 1700000000.0 + 24 * 3600.0
+r = R.sit_out(so, now=_now, fresh_after_ts=_old_last_ts + 25 * 3600.0)
+check("sit_out: stale closes fenced off by baseline do NOT "
+      "re-trigger",
+      r["sit_out"] is False)
+_old = _closes([5.0] * 25, start_ts=1700000000.0)
+_fresh = _closes([-10.0] * 25,
+                 start_ts=1700000000.0 + 25 * 3600.0)
+r = R.sit_out(_old + _fresh, now=_now,
+              fresh_after_ts=1700000000.0 + 24 * 3600.0)
+check("sit_out: fresh losing closes after baseline DO re-trigger",
+      r["sit_out"] is True and r["reason"] == "loss_streak")
+
 print("")
 if fails:
     print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))

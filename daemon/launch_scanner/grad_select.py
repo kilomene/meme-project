@@ -1780,23 +1780,108 @@ def _stamp_detection(engine, mint, source, values, ff=None):
 
 def _sit_out_check(engine, now):
     """Sit-out gate for the scan loop (advanced build, piece 2 +
-    sit-out, 2026-11-21). Returns (sitting_out, info): True when
-    the lane's regime is COLD and the recent tape is bleeding, so
-    the scan loop returns early WITHOUT spending filter RPC on
-    candidates that will not enter. Exits still run (the trader
-    loop calls poll_exits separately). The decision is journaled
-    into the ledger's sit_out_log (bounded 50, at most one entry
-    per hour) so sitting out is a visible decision, not silence.
-    Fail-open: any error returns (False, {}) — a broken sit-out
-    check must never stop entries by itself. Never raises."""
+    sit-out, 2026-11-21; bounded 2026-11-22). Returns (sitting_out,
+    info): True when the lane's regime is COLD and the recent tape
+    is bleeding, so the scan loop returns early WITHOUT spending
+    filter RPC on candidates that will not enter. Exits still run
+    (the trader loop calls poll_exits separately). The decision is
+    journaled into the ledger's sit_out_log (bounded 50, at most
+    one entry per hour) so sitting out is a visible decision, not
+    silence.
+
+    BOUNDED (fix 2026-11-22): a sit-out lasts at most
+    SIT_OUT_MAX_SECONDS (12h) from its start (ledger
+    sit_out_started_ts, backfilled from the first sit_out_log
+    entry for a sit-out that began before this field existed),
+    then lifts even though the evidence has not recovered — with
+    no entries possible while sitting out, no new closes can
+    land, so an unbounded gate latches forever (the 2026-11-21
+    20:10 UTC sit-out logged the identical line 19 times over
+    ~18h). When a sit-out ends (expiry or recovery) the ledger's
+    sit_out_baseline_ts records its start, and only closes that
+    landed after that baseline count toward a re-trigger, so the
+    same stale closes can never re-engage the gate. Fail-open:
+    any error returns (False, {}) — a broken sit-out check must
+    never stop entries by itself. Never raises."""
     try:
         if _regime is None:
             return False, {}
         with engine._ledger_lock():
             d = engine._read()
-            info = _regime.sit_out(d.get("closes") or [])
-            if not info.get("sit_out"):
+            closes = d.get("closes") or []
+            started = d.get("sit_out_started_ts")
+            try:
+                started = float(started) if started is not None \
+                    else None
+            except Exception:
+                started = None
+            baseline = d.get("sit_out_baseline_ts")
+            try:
+                baseline = float(baseline) if baseline is not None \
+                    else None
+            except Exception:
+                baseline = None
+            # Backfill the start of a sit-out that began before
+            # sit_out_started_ts existed: the first journaled
+            # sit-out entry is its start (the 2026-11-21 latch
+            # logged 19 contiguous hourly entries from 20:10 UTC).
+            # Two guards: the entry must be NEWER than the
+            # baseline (entries at or before it belong to an
+            # already-ended sit-out — re-deriving them would
+            # re-expire on every scan), and the last entry must
+            # be recent (a live sit-out journals hourly; a stale
+            # log is a sit-out that already ended).
+            if started is None:
+                log = d.get("sit_out_log")
+                if isinstance(log, list) and log:
+                    try:
+                        first_ts = float(log[0].get("ts") or 0) \
+                            or None
+                        last_ts = float(log[-1].get("ts") or 0) \
+                            or None
+                    except Exception:
+                        first_ts = last_ts = None
+                    if (first_ts is not None
+                            and last_ts is not None
+                            and last_ts >= now - 7200
+                            and (baseline is None
+                                 or first_ts > baseline)):
+                        started = first_ts
+            info = _regime.sit_out(
+                closes, now=now, sit_out_started_ts=started,
+                fresh_after_ts=baseline)
+            if info.get("reason") == "sit_out_expired":
+                # Bound reached: lift now, and fence the stale
+                # closes off from any re-trigger.
+                d["sit_out_baseline_ts"] = started
+                d["sit_out_started_ts"] = None
+                engine._write(d)
+                logger.warning(
+                    "sit-out expired: %s sat out %.1fh (started %s) "
+                    "— 12h bound reached, entries resume; re-trigger "
+                    "needs fresh closes after the sit-out started",
+                    LANE,
+                    (now - started) / 3600.0 if started else 0.0,
+                    started)
                 return False, info
+            if not info.get("sit_out"):
+                if started is not None:
+                    # Evidence recovered while sitting out: lift and
+                    # fence the triggering closes off as above.
+                    d["sit_out_baseline_ts"] = started
+                    d["sit_out_started_ts"] = None
+                    engine._write(d)
+                    logger.warning(
+                        "sit-out lifted: %s evidence recovered "
+                        "(regime %s) — entries resume",
+                        LANE, info.get("regime") or "")
+                return False, info
+            # Sitting out: record the start on first engagement.
+            dirty = False
+            if started is None:
+                started = now
+                d["sit_out_started_ts"] = started
+                dirty = True
             # Journal at most once per hour (a sit-out spans many
             # scan cycles; the log records the decision, not the
             # cycles).
@@ -1815,17 +1900,20 @@ def _sit_out_check(engine, now):
                             "regime": info.get("regime") or "COLD",
                             "evidence": info.get("evidence") or {}})
                 d["sit_out_log"] = log[-50:]
-                engine._write(d)
                 ev = info.get("evidence") or {}
                 logger.warning(
                     "sit-out: %s %s (regime %s, expectancy %.2f, "
                     "loss streak %d, last-10 net %.2f) — no entries "
-                    "until the evidence recovers",
+                    "until the evidence recovers or the 12h bound "
+                    "is reached",
                     LANE, info.get("reason") or "",
                     info.get("regime") or "COLD",
                     ev.get("expectancy") or 0,
                     ev.get("loss_streak") or 0,
                     ev.get("last10_net") or 0)
+                dirty = True
+            if dirty:
+                engine._write(d)
             return True, info
     except Exception:
         return False, {}

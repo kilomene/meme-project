@@ -11,6 +11,13 @@ processes. Exit pricing is unaffected (exempt polled fallback).
 
 Plain script: run with the repo venv python. No network, no live
 state, no real keys (fake key via env, temp FOREX_AGENT_HOME).
+
+2026-11-22: the handshake also takes a pacer token and a 429
+handshake engages the pacer (before that, 1,026 handshake 429s
+in 48h were invisible to the spike monitor and the auto-quiet).
+Cases reset the pacer for isolation — the pacer is fleet-shared
+state in the temp home, and a cooldown left by an earlier case
+is real behaviour, not test pollution.
 """
 import os
 import sys
@@ -123,6 +130,16 @@ try:
           len(guard.report_calls) == 1, str(guard.report_calls))
     check("429: guard engaged on the WSS key bucket",
           guard.report_calls == [expect_bucket], str(guard.report_calls))
+    # 2026-11-22: the handshake 429 also engages the pacer — the
+    # event is counted (spike monitor / auto-quiet can see it) and
+    # the bucket is in pacer cooldown (no token until it clears).
+    check("429: pacer recorded the handshake 429",
+          helius_ratelimit.recent_429_count(expect_bucket) == 1,
+          "count=%d" % helius_ratelimit.recent_429_count(expect_bucket))
+    check("429: pacer refuses a token while in cooldown",
+          helius_ratelimit.pacer_acquire(expect_bucket, wait_s=0)
+          is False)
+    helius_ratelimit.reset_pacer_for_tests()
 
     # --- 2. guard hot at start -> zero attempts; resumes on expiry --
     guard2 = FakeGuard(cooldown_s=30.0)
@@ -147,12 +164,38 @@ try:
     aw._shared_guard = lambda: guard3
     FakeWS.attempts = 0
     FakeWS.error = "connection refused"
+    helius_ratelimit.reset_pacer_for_tests()
     _w, alive = _run_watcher(5.5)
     check("non-429: thread exits on stop", not alive)
     check("non-429: retries via local backoff (>=2 attempts)",
           FakeWS.attempts >= 2, "attempts=%d" % FakeWS.attempts)
     check("non-429: guard never engaged",
           guard3.report_calls == [], str(guard3.report_calls))
+    check("non-429: pacer never engaged (no 429 reported)",
+          helius_ratelimit.recent_429_count(expect_bucket) == 0,
+          "count=%d" % helius_ratelimit.recent_429_count(expect_bucket))
+
+    # --- 4. pacer cooldown blocks the handshake; reset restores it --
+    # The guard is cool here, so the pacer is the only gate: a
+    # pacer backoff (set by an earlier 429) must hold the handshake
+    # at zero attempts, and a fresh pacer must let it through.
+    guard4 = FakeGuard(cooldown_s=30.0)
+    aw._shared_guard = lambda: guard4
+    FakeWS.attempts = 0
+    FakeWS.error = ("websocket handshake rejected: "
+                    "HTTP/1.1 429 Too Many Requests")
+    helius_ratelimit.reset_pacer_for_tests()
+    helius_ratelimit.pacer().report(expect_bucket, False)
+    _w, alive = _run_watcher(3.0)
+    check("pacer: 0 attempts while pacer in cooldown",
+          FakeWS.attempts == 0, "attempts=%d" % FakeWS.attempts)
+    check("pacer: thread exits on stop", not alive)
+    helius_ratelimit.reset_pacer_for_tests()
+    FakeWS.attempts = 0
+    _w, alive = _run_watcher(3.0)
+    check("pacer: 1 attempt after pacer reset",
+          FakeWS.attempts == 1, "attempts=%d" % FakeWS.attempts)
+    check("pacer: thread exits on stop", not alive)
 finally:
     aw._shared_guard = _ORIG_GUARD_FN
     aw.WSClient = _ORIG_WS

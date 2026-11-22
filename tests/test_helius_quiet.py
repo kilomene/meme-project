@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -129,6 +130,64 @@ def test_quiet_admit_states():
         check("admit: clear re-opens",
               rl.quiet_clear("done") is not None
               and rl.quiet_admit() == "open")
+
+
+def _seed_bucket(home, bucket, tokens, age_s=0.0):
+    """Write one pacer bucket's state directly (test-only seeding):
+    `tokens` as of `age_s` seconds ago, so the next transact
+    refills from there. Top-level shape is {"buckets": {...}}."""
+    path = os.path.join(home, "helius_pacer.json")
+    try:
+        with open(path) as fh:
+            state = json.load(fh)
+    except Exception:
+        state = {}
+    buckets = state.get("buckets") or {}
+    buckets[bucket] = {
+        "tokens": tokens,
+        "updated_ts": time.time() - age_s,
+        "cooldown_until": 0.0,
+        "probe_claimed_until": 0.0,
+        "recent_429": [],
+    }
+    with open(path, "w") as fh:
+        json.dump({"buckets": buckets}, fh)
+
+
+def test_pacer_rechecks_quiet_while_waiting():
+    """2026-11-22: quiet engaging while a caller waits for a token
+    must refuse the token — a single check at entry is not enough.
+    Seed a bucket at 0.0 tokens aged 18s (refills to ~0.9, so the
+    first acquire iteration sleeps ~2s for the last token), start
+    acquire(wait_s=5) in a thread, engage quiet 0.5s in, expect
+    False. Control run with no quiet expects True after ~2s."""
+    with _Ctx() as ctx:
+        bucket = "bkt-midwait-1"
+        _seed_bucket(ctx.home, bucket, 0.0, age_s=18.0)
+        got = []
+        t = threading.Thread(
+            target=lambda: got.append(
+                rl.pacer_acquire(bucket, wait_s=5)))
+        t.start()
+        time.sleep(0.5)
+        rl.quiet_set(1, "mid-wait test")
+        t.join(timeout=8)
+        check("mid-wait: acquire returns False when quiet engages "
+              "mid-wait", got == [False])
+        check("mid-wait: thread finished", not t.is_alive())
+        # Control: same setup, no quiet -> the token arrives.
+        rl.quiet_clear("control")
+        rl.reset_pacer_for_tests()
+        _seed_bucket(ctx.home, bucket, 0.0, age_s=18.0)
+        got2 = []
+        t2 = threading.Thread(
+            target=lambda: got2.append(
+                rl.pacer_acquire(bucket, wait_s=5)))
+        t2.start()
+        t2.join(timeout=8)
+        check("mid-wait: acquire returns True with no quiet",
+              got2 == [True])
+        check("mid-wait: control thread finished", not t2.is_alive())
 
 
 def test_pacer_refuses_while_quiet():
@@ -380,6 +439,7 @@ def main():
     test_quiet_state_roundtrip()
     test_quiet_admit_states()
     test_pacer_refuses_while_quiet()
+    test_pacer_rechecks_quiet_while_waiting()
     test_probe_success_clears_quiet()
     test_probe_429_reenters_quiet()
     test_probe_report_by_non_holder_ignored()
