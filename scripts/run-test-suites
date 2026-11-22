@@ -205,6 +205,10 @@ def main(argv=None):
     env = dict(os.environ)
     env["PYTHONPATH"] = REPO + (os.pathsep + env["PYTHONPATH"]
                                 if env.get("PYTHONPATH") else "")
+    # Phase 3: suite traffic must never pollute the live router
+    # shadow journal (reserves.rpc observes every call). Test runs
+    # run with the observer off; live daemons never set this.
+    env["ROUTER_SHADOW_OFF"] = "1"
     include_live = bool(args.include_live
                         or os.environ.get("RUN_LIVE_TESTS") == "1")
     red = []

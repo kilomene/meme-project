@@ -67,16 +67,62 @@ JOURNAL_FILE = "acquisition_provider_usage.jsonl"
 WARN_PCT = 0.80
 STOP_NONESSENTIAL_PCT = 0.95
 
-# Per-account threshold overrides: {account: {"warn_pct": ..., ...}}.
+# Per-account threshold overrides: {account: {"warn_pct": ...,
+# "stop_nonessential_pct": ..., "daily_amount": ...}}.
 # Empty by default; an override must carry a recorded reason.
 BUDGET_OVERRIDES = {}
+
+# Per-feature hard budgets (Phase 3): {(account, feature): amount}
+# in the account's own unit, per calendar month. Empty by default —
+# a feature budget must be set deliberately by the operator (there
+# is no safe invented default: parsed-events at 10 credits/call and
+# parsed-streams at unknown per-message cost cannot share one
+# number). When set, nonessential traffic for that feature stops at
+# STOP_NONESSENTIAL_PCT of the feature budget; essential traffic is
+# never stopped (see usage_tracker.EMERGENCY_POLICY).
+FEATURE_BUDGETS = {}
+
+
+def set_feature_budget(account, feature, amount, reason=""):
+    """Operator action: set a monthly hard budget for one feature.
+    Returns the stored amount. Recorded in the module config (the
+    operator's deployment config is the source of truth for budget
+    numbers, as with BUDGET_OVERRIDES)."""
+    FEATURE_BUDGETS[(account, feature)] = {
+        "amount": amount, "reason": reason}
+    return amount
+
+
+def feature_budget_for(account, feature):
+    """Monthly hard budget for one feature, or None when unset."""
+    rec = FEATURE_BUDGETS.get((account, feature))
+    return (rec or {}).get("amount")
+
+
+def daily_budget_for(account):
+    """Daily hard budget for one account, in its own unit.
+
+    Operator-configured ONLY, via
+    BUDGET_OVERRIDES[account]["daily_amount"]. The default is None
+    (unenforced): there is no safe invented default — monthly/30
+    would trip the daily stop on any legitimate single-day bulk
+    spend (e.g. a backfill) and contradict the established policy
+    that deployer traffic stays allowed at 80% of the monthly
+    budget. When an operator sets a daily amount, the tracker stops
+    nonessential traffic at 95% of it, exactly like the monthly
+    stop; essential traffic is never stopped."""
+    override = BUDGET_OVERRIDES.get(account, {})
+    daily = override.get("daily_amount")
+    if daily is not None:
+        return daily
+    return None
 
 # Helius feature names for per-feature consumption (§7: "per-feature
 # consumption"). Standard RPC reads are one feature; the specialised
 # Helius products are tracked separately because they are the
 # end-state Helius role and the expensive part of the account.
 HELIUS_FEATURES = ("standard_rpc", "parsed_streams", "parsed_events",
-                   "laserstream_wss")
+                   "preprocessed_observation", "laserstream_wss")
 
 
 def feature_for(provider, workload):
@@ -88,6 +134,8 @@ def feature_for(provider, workload):
             return "parsed_streams"
         if workload == "complex_tx_parse":
             return "parsed_events"
+        if workload == "preprocessed_observation":
+            return "preprocessed_observation"
         return "standard_rpc"
     return workload
 
@@ -138,6 +186,9 @@ def _default_account_record(account):
         "rate_limited": 0,
         "timeouts": 0,
         "cost_spent": 0,
+        "day": time.strftime("%Y-%m-%d", time.gmtime()),
+        "daily_calls": 0,
+        "daily_cost_spent": 0,
         "cached_calls": 0,
         "by_feature": {},
         "by_method": {},
@@ -265,7 +316,17 @@ class UsageStore:
                 rec["by_method"] = {}
                 rec["warned_at"] = None
                 rec["month"] = month
+            # Daily rollover (Phase 3): daily counters reset on the
+            # UTC calendar day; the monthly counters above are
+            # untouched. Records written before Phase 3 have no
+            # "day" key — they start a fresh day, never a crash.
+            day = time.strftime("%Y-%m-%d", time.gmtime(ts))
+            if rec.get("day") != day:
+                rec["day"] = day
+                rec["daily_calls"] = 0
+                rec["daily_cost_spent"] = 0
             rec["calls"] += 1
+            rec["daily_calls"] = rec.get("daily_calls", 0) + 1
             if kind == "ok":
                 rec["ok"] += 1
             elif kind == "rate_limited":
@@ -278,6 +339,8 @@ class UsageStore:
                 rec["cached_calls"] += 1
             if cost is not None and not cached:
                 rec["cost_spent"] += cost
+                rec["daily_cost_spent"] = \
+                    rec.get("daily_cost_spent", 0) + cost
             feature = feature_for(provider, workload)
             feat = rec["by_feature"].setdefault(
                 feature, {"calls": 0, "cost": 0})
@@ -336,6 +399,9 @@ class UsageStore:
                 "budget_amount": amount,
                 "budget_pct": (round(pct, 4) if pct is not None else None),
                 "budget_enforced": budget["enforced"],
+                "daily_cost_spent": rec.get("daily_cost_spent", 0),
+                "daily_budget": daily_budget_for(account),
+                "daily_calls": rec.get("daily_calls", 0),
                 "warned": rec.get("warned_at") is not None,
                 "disabled": bool(rec.get("disabled")),
                 "disabled_reason": rec.get("disabled_reason"),

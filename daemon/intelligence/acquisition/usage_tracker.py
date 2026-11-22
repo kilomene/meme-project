@@ -50,6 +50,8 @@ from .provider_usage import (
     WARN_PCT,
     UsageStore,
     budget_for,
+    daily_budget_for,
+    feature_budget_for,
     feature_for,
 )
 from .request_scheduler import (
@@ -67,6 +69,22 @@ logger = logging.getLogger(
 # never stopped here.
 NONESSENTIAL_PRIORITIES = (PRIORITY_DEPLOYER, PRIORITY_BACKGROUND)
 ESSENTIAL_PRIORITIES = (PRIORITY_CRITICAL, PRIORITY_CARD)
+
+# Emergency policy (Phase 3, explicit): when a budget is exhausted,
+# NONESSENTIAL traffic stops and ESSENTIAL traffic CONTINUES — an
+# entry/exit-critical read or a safety screen is never silently
+# dropped by this manager. The over-budget essential spend is
+# visible in budget_status() (pct > 1.0, essential_over_budget True)
+# and is an OPERATOR decision: disable the account, accept the
+# spend, or move the workload. Essential traffic past 100% never
+# auto-disables an account and never silently degrades to a cheaper
+# provider (a substitute would change the meaning of the read).
+EMERGENCY_POLICY = (
+    "budgets stop NONESSENTIAL traffic at 95% (monthly, daily, or "
+    "per-feature). ESSENTIAL traffic (critical/card) is never "
+    "stopped by this manager; over-budget essential spend is "
+    "reported (pct > 1.0) for an operator decision — disable the "
+    "account or accept the spend. No silent provider substitution.")
 
 
 class UsageTracker:
@@ -116,12 +134,17 @@ class UsageTracker:
     # -- budget checks --------------------------------------------------
     def budget_status(self, account):
         """{"spent", "amount", "unit", "pct", "enforced", "warn",
-        "stop_nonessential", "disabled"} for one account."""
+        "stop_nonessential", "disabled", "daily_*",
+        "essential_over_budget"} for one account."""
         rec = self.store.get(account)
         budget = budget_for(account)
         amount = budget["amount"]
         spent = rec.get("cost_spent", 0)
         pct = (spent / amount) if amount else None
+        daily_amount = daily_budget_for(account)
+        daily_spent = rec.get("daily_cost_spent", 0)
+        daily_pct = ((daily_spent / daily_amount)
+                     if daily_amount else None)
         return {
             "account": account,
             "spent": spent,
@@ -135,15 +158,47 @@ class UsageTracker:
                 amount is not None
                 and spent >= amount * budget["stop_nonessential_pct"]),
             "stop_nonessential_pct": budget["stop_nonessential_pct"],
+            "daily_spent": daily_spent,
+            "daily_amount": daily_amount,
+            "daily_pct": (round(daily_pct, 4)
+                          if daily_pct is not None else None),
+            "daily_stop_nonessential": bool(
+                daily_amount is not None and daily_spent >=
+                daily_amount * budget["stop_nonessential_pct"]),
+            "essential_over_budget": bool(
+                amount is not None and spent > amount),
             "disabled": bool(rec.get("disabled")),
             "disabled_reason": rec.get("disabled_reason"),
         }
 
-    def nonessential_allowed(self, account, priority):
+    def feature_status(self, account, feature):
+        """Budget status for one feature: {"spent", "amount", "pct",
+        "stop_nonessential", "enforced"}. Unset budget -> enforced
+        False, pct None (recorded, never stopped)."""
+        amount = feature_budget_for(account, feature)
+        spent = self.per_feature(account).get(feature, {}).get("cost", 0)
+        pct = (spent / amount) if amount else None
+        return {
+            "account": account, "feature": feature,
+            "spent": spent, "amount": amount,
+            "pct": (round(pct, 4) if pct is not None else None),
+            "enforced": amount is not None,
+            "stop_nonessential": bool(
+                amount is not None and spent >=
+                amount * STOP_NONESSENTIAL_PCT),
+            "stop_nonessential_pct": STOP_NONESSENTIAL_PCT,
+        }
+
+    def nonessential_allowed(self, account, priority, workload=None,
+                             provider=None):
         """False when a NONESSENTIAL priority must be stopped: the
-        account is disabled, or its spend passed the stop threshold.
-        Essential priorities are always allowed here (see module
-        docstring). Returns (allowed, reason_or_None)."""
+        account is disabled, or its MONTHLY, DAILY, or per-FEATURE
+        spend passed the stop threshold. Essential priorities are
+        always allowed here (see module docstring + EMERGENCY_POLICY).
+        Returns (allowed, reason_or_None). Reasons:
+        account_disabled | budget_stop_nonessential |
+        daily_budget_stop_nonessential |
+        feature_budget_stop_nonessential:<feature>."""
         if self.account_disabled(account):
             return False, "account_disabled"
         if priority not in NONESSENTIAL_PRIORITIES:
@@ -151,6 +206,14 @@ class UsageTracker:
         status = self.budget_status(account)
         if status["stop_nonessential"]:
             return False, "budget_stop_nonessential"
+        if status["daily_stop_nonessential"]:
+            return False, "daily_budget_stop_nonessential"
+        if workload is not None:
+            feature = feature_for(provider or "helius", workload)
+            fstatus = self.feature_status(account, feature)
+            if fstatus["stop_nonessential"]:
+                return False, ("feature_budget_stop_nonessential:%s"
+                               % feature)
         return True, None
 
     def warn_pending(self, account):

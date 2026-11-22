@@ -362,7 +362,7 @@ def last_rpc_source():
     return getattr(_LAST_SOURCE, "value", None)
 
 
-def rpc(method, params, timeout=12, exempt=False):
+def _rpc_impl(method, params, timeout=12, exempt=False):
     """One JSON-RPC call with endpoint failover. None on failure.
 
     Failures are LOGGED per endpoint (host + exception type + HTTP
@@ -483,6 +483,34 @@ def rpc(method, params, timeout=12, exempt=False):
                 return _try_public(body, method, public_urls, timeout)
             break
     return _try_public(body, method, public_urls, timeout)
+
+
+def rpc(method, params, timeout=12, exempt=False):
+    """One JSON-RPC call with endpoint failover. Return contract
+    unchanged: result or None (see _rpc_impl).
+
+    Phase 3 (shadow-first wiring): after the live call executes
+    EXACTLY as before, the central router's routing decision for
+    this call is recorded against the provider that actually served
+    it (``daemon.intelligence.acquisition.shadow_observer``). The
+    observer asks the router for a PURE decision (``route()`` — no
+    transport, no network) and appends one JSONL line; it never
+    sends, retries, or changes a request. The hook is best-effort
+    and can never break the live path: any failure disables the
+    observer for the process and the result is returned untouched.
+    """
+    import time as _time
+    _start = _time.monotonic()
+    result = _rpc_impl(method, params, timeout=timeout, exempt=exempt)
+    try:
+        from daemon.intelligence.acquisition import shadow_observer
+        shadow_observer.observe_live_call(
+            method, params, served=last_rpc_source(),
+            kind=("ok" if result is not None else "error"),
+            elapsed=_time.monotonic() - _start)
+    except Exception:
+        pass
+    return result
 
 
 # Public-RPC fallback transition journal (advanced build, piece 10,

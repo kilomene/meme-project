@@ -183,12 +183,21 @@ def _read_key_file(path):
 
 
 def alchemy_key(home=None):
-    """ALCHEMY_API_KEY env var, else $HOME/alchemy/api_key file."""
+    """ALCHEMY_API_KEY env var, else $HOME/alchemy/api_key file,
+    else $HOME/.forex-agent/alchemy/api_key (the runtime-home
+    convention where the VM fix wrote the disk key, 2026-11-22).
+    The dual lookup mirrors chainstack_endpoint: callers pass
+    either the user home or FOREX_AGENT_HOME and the key is found
+    either way (previously home=None missed the key entirely)."""
     env = os.environ.get("ALCHEMY_API_KEY", "").strip()
     if env:
         return env
     home = home or os.path.expanduser("~")
-    return _read_key_file(os.path.join(home, "alchemy", "api_key"))
+    key = _read_key_file(os.path.join(home, "alchemy", "api_key"))
+    if key:
+        return key
+    return _read_key_file(os.path.join(
+        home, ".forex-agent", "alchemy", "api_key"))
 
 
 def chainstack_endpoint(home=None):

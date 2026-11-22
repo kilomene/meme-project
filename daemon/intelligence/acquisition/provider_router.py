@@ -153,6 +153,23 @@ WORKLOAD_TIMEOUTS = {
     PREPROCESSED_OBSERVATION: 12,
 }
 
+# Routing modes (Phase 3). The mode is the ONE switch that decides
+# which allocation the router enforces — there is no second copy of
+# the rules anywhere else.
+#   "shadow"    — Helius is the live leg and leads P0–P2 work (the
+#                 mode this program runs in; Alchemy/Chainstack
+#                 carry NO live workload).
+#   "end_state" — Alchemy-first (routine reads, signature history,
+#                 routine recovery), Chainstack for recent reads +
+#                 independent verification, Helius ONLY for its
+#                 specialised products (Parsed Streams / Parsed
+#                 Events). Built and unit-tested in Phase 3; the
+#                 shadow program owns any cutover, workload by
+#                 workload, on evidence.
+ROUTING_MODE_SHADOW = "shadow"
+ROUTING_MODE_END_STATE = "end_state"
+ROUTING_MODES = (ROUTING_MODE_SHADOW, ROUTING_MODE_END_STATE)
+
 # Helius priorities.
 P0 = "P0"
 P1 = "P1"
@@ -335,6 +352,25 @@ def _end_state_order(workload, method, hints, window_slots=None):
     if workload == INDEPENDENT_VERIFICATION:
         return ["chainstack", "alchemy", "public"]
     return []
+
+
+def end_state_order(workload, method, hints=None, window_slots=None):
+    """The Alchemy-first candidate order for one workload (the
+    end-state allocation, built in Phase 3, NOT cut over).
+
+    Routine account/tx reads, signature history and routine
+    recovery go Alchemy-first; Chainstack serves recent reads and
+    independent verification of known signatures (its Developer
+    plan cannot serve getSignaturesForAddress / getProgramAccounts
+    — capability filtering drops those, never retries them);
+    Helius appears ONLY for its specialised products (Parsed
+    Streams / Parsed Events), which return ["helius"] via
+    candidate_order, never via this function. This is a VIEW of
+    the routing rules for the shadow program's cutover decisions,
+    not a second copy — _end_state_order() is the implementation.
+    """
+    return _end_state_order(workload, method, hints or {},
+                            window_slots)
 
 
 def candidate_order(workload, method, hints=None, helius_enabled=True,
@@ -558,14 +594,42 @@ class ProviderRouter:
 
     def __init__(self, home=None, helius_enabled=True, transport=None,
                  chainstack_recent_window_slots=None, cache=None,
-                 usage_tracker=None, health=None, now=None):
+                 usage_tracker=None, health=None, now=None,
+                 mode=None):
+        """mode="shadow" (default): Helius leads, the live leg.
+        mode="end_state": Alchemy-first, Helius absent from ordinary
+        routing (specialised products only). When mode is None (the
+        default) it is DERIVED from ``helius_enabled`` — True ->
+        shadow, False -> end_state — so the pre-Phase-3
+        ``helius_enabled=False`` contract (used by the router,
+        workload, and benchmark suites) keeps working unchanged.
+        An explicit mode wins over helius_enabled; a mismatch is
+        logged, never silently reinterpreted."""
+        if mode is None:
+            mode = (ROUTING_MODE_SHADOW if helius_enabled
+                    else ROUTING_MODE_END_STATE)
+        if mode not in ROUTING_MODES:
+            raise ValueError("unknown routing mode %r" % (mode,))
+        if (mode == ROUTING_MODE_END_STATE) != (not helius_enabled):
+            logger.warning(
+                "provider router: mode=%r disagrees with "
+                "helius_enabled=%r; mode wins", mode, helius_enabled)
+        self.mode = mode
+        self.helius_enabled = (mode == ROUTING_MODE_SHADOW)
         self.home = home
-        self.helius_enabled = helius_enabled
         self._transport = transport
         self.chainstack_recent_window_slots = chainstack_recent_window_slots
         self.cache = cache if cache is not None else ResponseCache(now=now)
         self.usage = usage_tracker or UsageTracker(home=home)
         self.health = health or HealthMonitor(home=home)
+        # Health counters survive a restart (Phase 3): a provider
+        # that was down / quota-exhausted before the restart is
+        # still down after it. A corrupt/missing file restores to
+        # empty health; never raises.
+        try:
+            self.health.restore()
+        except Exception:
+            pass
         self.breaker = CircuitBreaker(now=now)
         self._now = now
         self._adapters = {}
@@ -617,12 +681,12 @@ class ProviderRouter:
         # is not an RPC call at all.
         declared = hints.get("workload")
         if declared == PREPROCESSED_OBSERVATION:
-            return {"workload": declared, "helius_priority": P0,
+            return {"mode": self.mode, "workload": declared, "helius_priority": P0,
                     "primary": None, "fallbacks": [], "candidates": [],
                     "refused": True,
                     "refusal_reason": PREPROCESSED_REFUSAL}
         if declared == PARSED_TX_STREAM:
-            return {"workload": declared, "helius_priority": None,
+            return {"mode": self.mode, "workload": declared, "helius_priority": None,
                     "primary": None, "fallbacks": [], "candidates": [],
                     "refused": True,
                     "refusal_reason": (
@@ -631,12 +695,12 @@ class ProviderRouter:
         workload, prio, err = classify_workload(method, params, hints,
                                                 priority)
         if err is not None:
-            return {"workload": None, "helius_priority": None,
+            return {"mode": self.mode, "workload": None, "helius_priority": None,
                     "primary": None, "fallbacks": [],
                     "candidates": [], "refused": True,
                     "refusal_reason": err}
         if workload == PREPROCESSED_OBSERVATION:
-            return {"workload": workload, "helius_priority": P0,
+            return {"mode": self.mode, "workload": workload, "helius_priority": P0,
                     "primary": None, "fallbacks": [], "candidates": [],
                     "refused": True,
                     "refusal_reason": PREPROCESSED_REFUSAL}
@@ -654,10 +718,10 @@ class ProviderRouter:
             else:
                 reason = ("no provider can serve %s on its free tier"
                           % method)
-            return {"workload": workload, "helius_priority": prio,
+            return {"mode": self.mode, "workload": workload, "helius_priority": prio,
                     "primary": None, "fallbacks": [], "candidates": [],
                     "refused": True, "refusal_reason": reason}
-        return {"workload": workload, "helius_priority": prio,
+        return {"mode": self.mode, "workload": workload, "helius_priority": prio,
                 "primary": order[0], "fallbacks": order[1:],
                 "candidates": order, "refused": False,
                 "refusal_reason": None}
@@ -763,19 +827,23 @@ class ProviderRouter:
                                  "note": "circuit breaker open"})
                 continue
             allowed, budget_reason = self.usage.nonessential_allowed(
-                account, priority)
+                account, priority, workload=workload, provider=provider)
             if not allowed:
                 attempts.append({"provider": provider, "kind": "skipped",
                                  "elapsed_s": 0.0,
                                  "note": budget_reason})
-                if budget_reason == "budget_stop_nonessential":
+                if budget_reason in (
+                        "budget_stop_nonessential",
+                        "daily_budget_stop_nonessential") or \
+                        (budget_reason or "").startswith(
+                            "feature_budget_stop_nonessential"):
                     stop_pct = self.usage.budget_status(account).get(
                         "stop_nonessential_pct") or 0.0
                     last = rpc_mod._result(
                         None, "rate_limited", 0.0, provider,
-                        note="budget stop: nonessential traffic refused "
-                             "at %.0f%% of monthly budget"
-                             % (100.0 * stop_pct))
+                        note="budget stop (%s): nonessential traffic "
+                             "refused at %.0f%% of budget"
+                             % (budget_reason, 100.0 * stop_pct))
                 continue
             # Response cache (idempotent reads only; no quota spent).
             cached = self.cache.get(provider, method, params)
@@ -827,7 +895,24 @@ class ProviderRouter:
                              "elapsed_s": round(result["elapsed"], 4),
                              "note": result.get("note")})
             self.health.record_rpc(result)
+            breaker_was = self.breaker.status(provider)["state"]
             self.breaker.record(provider, result)
+            # Health survives a restart (Phase 3): persist when the
+            # breaker trips open or a monthly-quota 429 marks the
+            # provider down. Persisting on every call would be a
+            # disk write per RPC; state changes are the durable
+            # events.
+            breaker_now = self.breaker.status(provider)["state"]
+            if breaker_now == "open" and breaker_was != "open":
+                try:
+                    self.health.persist()
+                except Exception:
+                    pass
+            if result.get("rate_limit_kind") == "monthly_quota":
+                try:
+                    self.health.persist()
+                except Exception:
+                    pass
             cost = adapter.cost(method)
             # The journal records the fallback that actually served
             # (or attempted) this request — not just cache hits.

@@ -39,6 +39,7 @@ import time
 logger = logging.getLogger("forex_agent.daemon.intelligence.acquisition.provider_health")
 
 ALERT_FILE = "acquisition_public_fallback_alert.json"
+HEALTH_FILE = "acquisition_provider_health.json"
 MAX_SAMPLES = 500
 WINDOW_S = 3600.0
 
@@ -164,6 +165,65 @@ class HealthMonitor:
 
     def snapshot(self):
         return {name: p.as_dict() for name, p in self.providers.items()}
+
+    # -- durable health (Phase 3) -------------------------------------
+    # In-process samples (latency lists) do not survive a restart.
+    # persist()/restore() keep the COUNTERS and the monthly-quota-down
+    # latch in a small atomic JSON file so a restart does not forget
+    # that a provider was down or quota-exhausted, and so the
+    # watchdog / status readers can see health without the router
+    # process. Latency samples are NOT persisted (they are a window,
+    # not state); latency_stats() restarts empty after a restore.
+    # Never raises; a corrupt file restores to empty health.
+    def persist(self):
+        path = os.path.join(self.home, HEALTH_FILE)
+        data = {"ts": time.time(),
+                "providers": {name: {
+                    "configured": p.configured,
+                    "calls": p.calls, "errors": p.errors,
+                    "rpc_429s": p.rpc_429s,
+                    "wss_handshake_429s": p.wss_handshake_429s,
+                    "timeouts": p.timeouts,
+                    "monthly_quota_down": p.monthly_quota_down,
+                    "last_success": p.last_success,
+                    "last_error": p.last_error}
+                    for name, p in self.providers.items()}}
+        tmp = "%s.tmp.%d" % (path, os.getpid())
+        try:
+            with open(tmp, "w") as fh:
+                json.dump(data, fh)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        except OSError:
+            logger.warning("could not persist provider health file")
+        return data
+
+    def restore(self):
+        path = os.path.join(self.home, HEALTH_FILE)
+        try:
+            with open(path) as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        restored = {}
+        for name, rec in (data.get("providers") or {}).items():
+            if not isinstance(rec, dict):
+                continue
+            p = self.provider(name)
+            p.configured = bool(rec.get("configured", False))
+            p.calls = int(rec.get("calls") or 0)
+            p.errors = int(rec.get("errors") or 0)
+            p.rpc_429s = int(rec.get("rpc_429s") or 0)
+            p.wss_handshake_429s = int(rec.get("wss_handshake_429s") or 0)
+            p.timeouts = int(rec.get("timeouts") or 0)
+            p.monthly_quota_down = bool(rec.get("monthly_quota_down"))
+            p.last_success = rec.get("last_success")
+            p.last_error = rec.get("last_error")
+            restored[name] = p.as_dict()
+        return restored
 
     # -- public-fallback-only alert -------------------------------------
     def public_fallback_only(self, configured_providers):

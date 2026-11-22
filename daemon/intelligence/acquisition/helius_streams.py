@@ -648,12 +648,22 @@ class HeliusParsedStreamClient:
     """
 
     def __init__(self, wss_url=None, router=None, ws_factory=None,
-                 on_event=None, now=None):
+                 on_event=None, now=None, usage_store=None):
         self._wss_url = wss_url  # never logged (carries the key)
         self._router = router
         self._factory = ws_factory or self._default_factory
         self._on_event = on_event
         self._now = now
+        # Persistent usage accounting (Phase 3, D-07): when a
+        # UsageStore is injected, every received event (1 credit
+        # each, CREDITS_PER_EVENT), every verified event, and every
+        # handshake 429 is recorded to the flock-guarded store, so
+        # the counts survive a process restart. Without it the
+        # in-memory counters below are the only record (the old
+        # behaviour — kept for tests that construct the client
+        # standalone). Recording never raises and never blocks the
+        # stream: a store failure is logged once per call site.
+        self._usage_store = usage_store
         self._wanted = {}      # label -> {filter, options, priority,
         #                        local_id, server_id}
         self._next_local_id = 1
@@ -774,6 +784,48 @@ class HeliusParsedStreamClient:
         except Exception:
             logger.warning("parsed-stream subscribe send failed")
 
+    def _record_usage(self, method, kind, cost=None, elapsed=0.0):
+        """One persistent usage line (D-07). Never raises."""
+        store = self._usage_store
+        if store is None:
+            return None
+        try:
+            return store.record(
+                account="helius_main", provider="helius",
+                method=method, workload=PARSED_TX_STREAM,
+                priority=PRIORITY_CARD, helius_priority=None,
+                cost=cost, kind=kind, elapsed=elapsed)
+        except Exception:
+            logger.warning("parsed-stream usage record failed",
+                           exc_info=True)
+            return None
+
+    def record_verified_event(self, event=None):
+        """A consumer verified one received event against the own
+        decoder. Increments the in-memory counter AND the persistent
+        store (D-07). Previously events_verified was never
+        incremented anywhere — only initialised and reported — so
+        the counter was permanently zero; this is the increment
+        site."""
+        self.events_verified += 1
+        self._record_usage("parsed_streams/verified", "ok",
+                           cost=None)
+        return self.events_verified
+
+    def persistent_stats(self):
+        """Persistent counters from the UsageStore (None when no
+        store is attached): calls + cost for the parsed_streams
+        feature this month, surviving restarts."""
+        store = self._usage_store
+        if store is None:
+            return None
+        rec = store.get("helius_main")
+        feat = (rec.get("by_feature") or {}).get("parsed_streams", {})
+        return {"calls": feat.get("calls", 0),
+                "cost": feat.get("cost", 0),
+                "month": rec.get("month"),
+                "account_calls": rec.get("calls", 0)}
+
     def _on_message(self, _ws, message):
         self.last_message_ts = self._time()
         try:
@@ -790,10 +842,15 @@ class HeliusParsedStreamClient:
         if kind == "notification":
             event = payload
             self.events_received += 1
+            # 1 credit per delivered event (CREDITS_PER_EVENT).
+            self._record_usage("parsed_streams/event", "ok",
+                               cost=CREDITS_PER_EVENT)
             if event.get("slot") is not None:
                 self.last_slot = event["slot"]
             if event["verification_status"] == VERIFICATION_UNDECODED:
                 self.events_undecoded += 1
+            if event["verification_status"] == VERIFICATION_VERIFIED:
+                self.events_verified += 1
             if self._on_event:
                 self._on_event(event)
             return
@@ -802,6 +859,8 @@ class HeliusParsedStreamClient:
                            payload.get("code"), payload.get("message"))
             if payload.get("code") == ERR_RATE_LIMITED:
                 self.handshake_429s += 1
+                self._record_usage("parsed_streams/handshake",
+                                   "rate_limited")
             return
 
     def _on_open(self, _ws):
@@ -827,6 +886,8 @@ class HeliusParsedStreamClient:
         text = str(error)
         if "429" in text or "Too Many Requests" in text:
             self.handshake_429s += 1
+            self._record_usage("parsed_streams/handshake",
+                               "rate_limited")
         else:
             logger.warning("parsed-stream WS error: %s", text[:200])
 
@@ -861,6 +922,8 @@ class HeliusParsedStreamClient:
         except Exception as exc:
             if "429" in str(exc):
                 self.handshake_429s += 1
+                self._record_usage("parsed_streams/handshake",
+                                   "rate_limited")
             return False
         return True
 
@@ -912,7 +975,7 @@ class HeliusParsedStreamClient:
         self.connected = False
 
     def stats(self):
-        return {"provider": "helius", "stream": "parsed_streams",
+        out = {"provider": "helius", "stream": "parsed_streams",
                 "connected": self.connected,
                 "connect_attempts": self.connect_attempts,
                 "reconnects": self.reconnects,
@@ -926,3 +989,8 @@ class HeliusParsedStreamClient:
                 "last_connect_ts": self.last_connect_ts,
                 "last_disconnect_ts": self.last_disconnect_ts,
                 "last_message_ts": self.last_message_ts}
+        # Persistent (restart-surviving) counters alongside the
+        # in-memory ones, so a reader can tell a fresh process from
+        # a fresh month (D-07).
+        out["persistent"] = self.persistent_stats()
+        return out

@@ -419,30 +419,41 @@ if [ -f "$JOURNAL" ]; then
 fi
 
 python3 - "$HEARTBEAT" "$after" "$actions" <<'PYEOF'
-import json, sys, datetime
-# Preserve the realtime "beats" section (2026-10-23): the trading
-# arm and realtime-sync beat into this same file every 2 seconds
-# (daemon/launch_scanner/heartbeat.py). The watchdog owns
-# checked_at/daemons/actions only — clobbering beats would blind
-# the cadence consumers (self-audit freshness check).
-hb = {}
+import fcntl, json, os, sys, datetime
+# Flock-guard the read-modify-write (2026-11-22): the 2s beaters
+# (daemon/launch_scanner/heartbeat.py) hold heartbeat.json.lock for
+# every write. This writer did not, so a beater could read the old
+# doc after this write's read and write it back, clobbering the new
+# checked_at/daemons (observed 2026-11-22 17:54: the 17:54:54 run's
+# update was lost, heartbeat stayed at 17:49:26 with stale PIDs).
+# Same lock path as heartbeat.py: HEARTBEAT_PATH + ".lock".
+# The read-modify-write merge preserves the realtime "beats"
+# section the trading arm writes every 2 seconds.
+lf = open(sys.argv[1] + ".lock", "w")
 try:
-    with open(sys.argv[1]) as f:
-        old = json.load(f)
-    if isinstance(old, dict):
-        hb = old
-except Exception:
+    fcntl.flock(lf, fcntl.LOCK_EX)
     hb = {}
-hb.update({
-    "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    "daemons": sys.argv[2].splitlines(),
-    "actions": sys.argv[3],
-})
-tmp = sys.argv[1] + ".tmp"
-with open(tmp, "w") as f:
-    json.dump(hb, f, indent=2)
-import os
-os.replace(tmp, sys.argv[1])
+    try:
+        with open(sys.argv[1]) as f:
+            old = json.load(f)
+        if isinstance(old, dict):
+            hb = old
+    except Exception:
+        hb = {}
+    hb.update({
+        "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "daemons": sys.argv[2].splitlines(),
+        "actions": sys.argv[3],
+    })
+    tmp = sys.argv[1] + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(hb, f, indent=2)
+    os.replace(tmp, sys.argv[1])
+finally:
+    try:
+        fcntl.flock(lf, fcntl.LOCK_UN)
+    finally:
+        lf.close()
 PYEOF
 
 echo "$(ts) watchdog | actions: $actions" >> "$WLOG"

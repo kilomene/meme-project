@@ -103,13 +103,50 @@ class HeliusParsedEventsClient:
     "elapsed": float, "note": str|None}.
     """
 
-    def __init__(self, api_key=None, http_timeout=20, _opener=None):
+    def __init__(self, api_key=None, http_timeout=20, _opener=None,
+                 usage_store=None):
         self._api_key = api_key or os.environ.get(
             "HELIUS_API_KEY", "").strip() or None
         self.http_timeout = http_timeout
         self._opener = _opener or urllib.request.urlopen
         self.calls = 0
         self.credits_spent = 0
+        # Persistent usage accounting (Phase 3, D-07): when a
+        # UsageStore is injected, every successful call (10 credits)
+        # is recorded against helius_main / parsed_events, so the
+        # spend survives a process restart. Without it the in-memory
+        # counters below are the only record. Never raises.
+        self._usage_store = usage_store
+
+    def _record_usage(self, api_method, kind, cost=None, elapsed=0.0):
+        store = self._usage_store
+        if store is None:
+            return None
+        try:
+            return store.record(
+                account="helius_main", provider="helius",
+                method="parsed_events/%s" % api_method,
+                workload="complex_tx_parse", priority="card",
+                helius_priority="P2", cost=cost, kind=kind,
+                elapsed=elapsed)
+        except Exception:
+            logger.warning("parsed-events usage record failed",
+                           exc_info=True)
+            return None
+
+    def persistent_stats(self):
+        """Persistent counters from the UsageStore (None when no
+        store is attached): calls + cost for the parsed_events
+        feature this month, surviving restarts."""
+        store = self._usage_store
+        if store is None:
+            return None
+        rec = store.get("helius_main")
+        feat = (rec.get("by_feature") or {}).get("parsed_events", {})
+        return {"calls": feat.get("calls", 0),
+                "cost": feat.get("cost", 0),
+                "month": rec.get("month"),
+                "account_calls": rec.get("calls", 0)}
 
     def configured(self):
         return bool(self._api_key)
@@ -168,6 +205,16 @@ class HeliusParsedEventsClient:
         return {"kind": kind, "result": result, "elapsed": elapsed,
                 "credits": credits, "note": note}
 
+    def _ok(self, api_method, result, elapsed):
+        """Success result + persistent usage record (D-07): one
+        call, CREDITS_PER_REQUEST credits, against helius_main /
+        parsed_events. The in-memory counters above stay the
+        process-local mirror."""
+        out = self._result("ok", result, elapsed)
+        self._record_usage(api_method, "ok",
+                           cost=CREDITS_PER_REQUEST, elapsed=elapsed)
+        return out
+
     def _guard(self, reason):
         ok, note = selective_use_check(reason)
         if not ok:
@@ -214,7 +261,7 @@ class HeliusParsedEventsClient:
             if event is not None:
                 event["source"] = "helius_parsed_events"
                 normalized.append(event)
-        return self._result("ok", normalized, elapsed)
+        return self._ok("transactions", normalized, elapsed)
 
     def transaction_history(self, address, reason, limit=None,
                             pagination_token=None):
@@ -249,7 +296,7 @@ class HeliusParsedEventsClient:
                 normalized.append(event)
         out = {"transactions": normalized,
                "paginationToken": resp.get("paginationToken")}
-        return self._result("ok", out, elapsed)
+        return self._ok("transaction-history", out, elapsed)
 
     def scan_history(self, address, reason, program_id=None, mint=None,
                      limit=None):
@@ -289,7 +336,7 @@ class HeliusParsedEventsClient:
                 normalized.append(event)
         out = {"transactions": normalized,
                "paginationToken": resp.get("paginationToken")}
-        return self._result("ok", out, elapsed)
+        return self._ok("scan", out, elapsed)
 
     def list_idl_versions(self, program_id, reason):
         """Every IDL version the catalog has for a program."""
@@ -301,7 +348,7 @@ class HeliusParsedEventsClient:
         if kind != "ok":
             return self._result(kind, None, elapsed,
                                 note="parsed-events request failed")
-        return self._result("ok", body, elapsed)
+        return self._ok("idl", body, elapsed)
 
     def get_idl(self, program_id, slot, reason):
         """The IDL in effect for a program at a slot."""
@@ -313,7 +360,7 @@ class HeliusParsedEventsClient:
         if kind != "ok":
             return self._result(kind, None, elapsed,
                                 note="parsed-events request failed")
-        return self._result("ok", body, elapsed)
+        return self._ok("idl", body, elapsed)
 
     # -- verification ---------------------------------------------------
     def verify(self, event, raw_tx, decoder=None):
@@ -327,4 +374,5 @@ class HeliusParsedEventsClient:
                 "configured": self.configured(),
                 "calls": self.calls,
                 "credits_spent": self.credits_spent,
-                "credits_per_request": CREDITS_PER_REQUEST}
+                "credits_per_request": CREDITS_PER_REQUEST,
+                "persistent": self.persistent_stats()}

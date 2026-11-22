@@ -147,13 +147,50 @@ class PreprocessedLifecycle:
     a socket and never touch confirmed state on their own.
     """
 
-    def __init__(self, now=None):
+    def __init__(self, now=None, usage_store=None):
         self._now = now
         self._preliminary = {}   # signature -> PreliminaryRecord
         self._verified = {}      # signature -> verified record
         self._conflicts = []     # conflict records
         self.observed = 0
         self.verified_count = 0
+        # Persistent usage accounting (Phase 3, D-07): when a
+        # UsageStore is injected, stage-1 observations and stage-2
+        # verifications are recorded against helius_main /
+        # preprocessed_observation with cost None (the credit cost
+        # is UNKNOWN/unmeasured for this program — see module
+        # docstring; never recorded as 0 or 0.1). The stream itself
+        # stays DISABLED; these counters cover the lifecycle object
+        # only. Recording never raises.
+        self._usage_store = usage_store
+
+    def _record_usage(self, method, kind, elapsed=0.0):
+        store = self._usage_store
+        if store is None:
+            return None
+        try:
+            return store.record(
+                account="helius_main", provider="helius",
+                method=method, workload="preprocessed_observation",
+                priority="card", helius_priority="P0", cost=None,
+                kind=kind, elapsed=elapsed)
+        except Exception:
+            return None
+
+    def persistent_stats(self):
+        """Persistent counters from the UsageStore (None when no
+        store is attached): calls for the preprocessed_observation
+        feature this month, surviving restarts."""
+        store = self._usage_store
+        if store is None:
+            return None
+        rec = store.get("helius_main")
+        feat = (rec.get("by_feature") or {}).get(
+            "preprocessed_observation", {})
+        return {"calls": feat.get("calls", 0),
+                "cost": feat.get("cost", 0),
+                "month": rec.get("month"),
+                "account_calls": rec.get("calls", 0)}
 
     def _time(self):
         return self._now() if self._now else time.time()
@@ -171,6 +208,7 @@ class PreprocessedLifecycle:
         rec = _preliminary_record(decoded, self._time())
         self._preliminary[rec["signature"]] = rec
         self.observed += 1
+        self._record_usage("preprocessed/observe", "ok")
         return rec, None
 
     def preliminary(self, signature):
@@ -245,6 +283,7 @@ class PreprocessedLifecycle:
         del self._preliminary[signature]
         self._verified[signature] = verified
         self.verified_count += 1
+        self._record_usage("preprocessed/verify", "ok")
         return verified, None
 
     def verified(self, signature):
@@ -301,4 +340,5 @@ class PreprocessedLifecycle:
                 "observed_preliminary": self.observed,
                 "preliminary_pending": len(self._preliminary),
                 "verified": len(self._verified),
-                "conflicts": len(self._conflicts)}
+                "conflicts": len(self._conflicts),
+                "persistent": self.persistent_stats()}

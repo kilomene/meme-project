@@ -35,6 +35,7 @@ Every probe result is a plain dict: {"probe": ..., "status":
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -191,6 +192,213 @@ def probe_alchemy_health(home=None):
     return {"probe": "alchemy_health", "status": "failed",
             "detail": "Alchemy health probe kind=%s" % res["kind"],
             "http_status": res.get("http_status")}
+
+
+def helius_quiet_active(home=None):
+    """True when the Helius auto-quiet flag is active right now.
+    Read from ~/.forex-agent/helius_quiet.json (the live pacer's
+    own file); any read failure means 'unknown' -> treated as
+    active (fail closed: the probe skips the Helius leg rather
+    than adding load during a possible quiet)."""
+    import os
+    home = home or os.environ.get("FOREX_AGENT_HOME") \
+        or os.path.expanduser("~/.forex-agent")
+    path = os.path.join(home, "helius_quiet.json")
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except Exception:
+        return True
+    if not isinstance(data, dict):
+        return True
+    if not data.get("active"):
+        return False
+    until = data.get("until") or 0
+    try:
+        return time.time() < float(until)
+    except (TypeError, ValueError):
+        return True
+
+
+def probe_slot_commitments(home=None, rounds=5, pause_s=21.0,
+                           sleep=time.sleep):
+    """D-16 explicit-commitment probe (Phase 3).
+
+    getSlot with EXPLICIT commitments (processed / confirmed /
+    finalized) on Alchemy, Helius, and public, in near-simultaneous
+    pairs per round: for each round and each commitment, one
+    getSlot per provider, back to back, recording slot + wall ts.
+    Lag is computed per (round, commitment) pair as
+    alchemy_slot - helius_slot (and alchemy - public), so the
+    number is a same-moment difference, not a drifted comparison.
+
+    Volume: rounds * 3 commitments * 3 providers calls (5 rounds
+    = 45 calls). Helius goes through the live reserves transport
+    (pacer 1 call/20s/key); pause_s=21s between rounds keeps the
+    probe inside the pacer. When Helius auto-quiet is active the
+    Helius leg is SKIPPED (recorded, not failed) — the probe never
+    adds load during a quiet. The Helius adapter cannot tell a
+    public-fallback serve from a Helius serve, so the actual
+    serving leg is read from reserves.last_rpc_source() after each
+    Helius call and recorded (a public-served 'helius' call is
+    labelled as public, never as Helius).
+
+    Returns {"probe": "slot_commitments", "rounds": [...],
+    "lag": {commitment: {"vs_helius": [...], "vs_public": [...],
+    "median": ..., "mean": ..., "n": ...}}, "skipped_helius": bool,
+    "method": ...}. Never raises; never logs key material.
+    """
+    commitments = ("processed", "confirmed", "finalized")
+    providers = ("alchemy", "helius", "public")
+    # Default home is the runtime home (FOREX_AGENT_HOME), where
+    # the disk keys live — home=None would make the Alchemy adapter
+    # look under ~/alchemy/ and report unconfigured (found live in
+    # the first probe run: all 15 Alchemy calls unconfigured).
+    home = home or os.environ.get("FOREX_AGENT_HOME") \
+        or os.path.expanduser("~/.forex-agent")
+    quiet = helius_quiet_active(home=home)
+    out_rounds = []
+    for rnd in range(rounds):
+        round_rec = {"round": rnd, "calls": {}}
+        for commitment in commitments:
+            for provider in providers:
+                if provider == "helius" and quiet:
+                    round_rec["calls"][(provider, commitment)] = {
+                        "skipped": True,
+                        "reason": "helius auto-quiet active"}
+                    continue
+                try:
+                    res = rpc_mod.rpc(
+                        provider, "getSlot", [{"commitment": commitment}],
+                        timeout=12, home=home)
+                except Exception as exc:
+                    round_rec["calls"][(provider, commitment)] = {
+                        "kind": "error", "slot": None,
+                        "note": str(exc)[:120]}
+                    continue
+                served = provider
+                if provider == "helius":
+                    try:
+                        from daemon.launch_scanner import reserves
+                        src = reserves.last_rpc_source()
+                        if src == "public-rpc":
+                            served = "public (via helius adapter)"
+                    except Exception:
+                        pass
+                round_rec["calls"][(provider, commitment)] = {
+                    "kind": res.get("kind"),
+                    "slot": res.get("result"),
+                    "served": served,
+                    "elapsed_s": round(res.get("elapsed", 0.0), 3),
+                    "ts": time.time()}
+        out_rounds.append(round_rec)
+        if rnd < rounds - 1:
+            sleep(pause_s)
+    lag = {}
+    for commitment in commitments:
+        vs_h, vs_p = [], []
+        for rnd in out_rounds:
+            calls = rnd["calls"]
+            a = calls.get(("alchemy", commitment), {})
+            h = calls.get(("helius", commitment), {})
+            p = calls.get(("public", commitment), {})
+            if isinstance(a.get("slot"), int) \
+                    and isinstance(h.get("slot"), int) \
+                    and h.get("served") == "helius":
+                vs_h.append(a["slot"] - h["slot"])
+            if isinstance(a.get("slot"), int) \
+                    and isinstance(p.get("slot"), int):
+                vs_p.append(a["slot"] - p["slot"])
+        def _stats(vals):
+            if not vals:
+                return {"n": 0, "median": None, "mean": None,
+                        "min": None, "max": None, "values": []}
+            s = sorted(vals)
+            return {"n": len(vals),
+                    "median": s[len(s) // 2],
+                    "mean": round(sum(vals) / len(vals), 2),
+                    "min": s[0], "max": s[-1], "values": vals}
+        lag[commitment] = {"vs_helius": _stats(vs_h),
+                           "vs_public": _stats(vs_p)}
+    return {"probe": "slot_commitments",
+            "commitments": list(commitments),
+            "providers": list(providers),
+            "rounds": rounds,
+            "helius_quiet_active": quiet,
+            "skipped_helius": quiet,
+            "method": ("per (round, commitment): one getSlot per "
+                       "provider back to back; lag = alchemy_slot - "
+                       "other_slot on the same pair; Helius leg via "
+                       "live reserves transport, serving leg from "
+                       "reserves.last_rpc_source()"),
+            "lag": lag,
+            "raw_rounds": [
+                {("%s/%s" % k): v for k, v in r["calls"].items()}
+                for r in out_rounds]}
+
+
+def probe_chainstack_current(home=None):
+    """Phase 3 re-probe of Chainstack Developer Free (D-05 task 5).
+
+    Re-probes the methods the plan is claimed to support AND the
+    ones refused before — getSlot, getAccountInfo, getTransaction
+    (recent, known signature), getSignaturesForAddress,
+    getProgramAccounts — and records the ACTUAL current behaviour
+    (served / HTTP status / JSON-RPC error code / message). No
+    assumption from the Nov 22 probe is carried forward: a method
+    that was refused then is re-tested now. The getTransaction
+    target signature comes from the public endpoint (no key).
+    Returns a list of probe dicts. Never raises."""
+    import os
+    endpoint = rpc_mod.chainstack_endpoint(home=home)
+    if not endpoint:
+        return [{"probe": "chainstack_current",
+                 "status": "blocked",
+                 "detail": "no Chainstack endpoint configured"}]
+    out = []
+
+    def _one(name, method, params):
+        res = _probe_call(endpoint, method, params)
+        err = (res["body"] or {}).get("error") or {}
+        served = res["http_status"] == 200 \
+            and (res["body"] or {}).get("result") is not None
+        out.append({"probe": "chainstack_%s" % name,
+                    "method": method,
+                    "status": "ok" if served else "failed",
+                    "detail": "served" if served else
+                    "not served on current plan",
+                    "http_status": res["http_status"],
+                    "error_code": err.get("code"),
+                    "error_message": str(err.get("message", ""))[:200],
+                    "elapsed_s": res["elapsed_s"]})
+        return res
+
+    _one("getSlot", "getSlot", [])
+    _one("getAccountInfo", "getAccountInfo",
+         [PROBE_MINT, {"encoding": "jsonParsed"}])
+    sig = None
+    pub = _probe_call(rpc_mod.PUBLIC_URL, "getSignaturesForAddress",
+                      [PUMP_PROGRAM, {"limit": 1}])
+    if pub["http_status"] == 200 and (pub["body"] or {}).get("result"):
+        sig = pub["body"]["result"][0]["signature"]
+    if sig:
+        _one("getTransaction_recent", "getTransaction",
+             [sig, {"encoding": "jsonParsed",
+                    "maxSupportedTransactionVersion": 0}])
+    else:
+        out.append({"probe": "chainstack_getTransaction_recent",
+                    "method": "getTransaction", "status": "failed",
+                    "detail": "no probe signature from public "
+                              "getSignaturesForAddress",
+                    "http_status": pub["http_status"],
+                    "error_code": ((pub["body"] or {}).get("error")
+                                   or {}).get("code")})
+    _one("getSignaturesForAddress", "getSignaturesForAddress",
+         [PUMP_PROGRAM, {"limit": 1}])
+    _one("getProgramAccounts", "getProgramAccounts",
+         [PUMP_PROGRAM, {"encoding": "base64",
+                         "filters": [{"dataSize": 100}]}])
+    return out
 
 
 def run_probes(home=None):
