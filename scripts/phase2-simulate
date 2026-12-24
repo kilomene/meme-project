@@ -2,7 +2,7 @@
 """Phase 2 simulation harness (2026-11-17, Batch 3).
 
 Validates the Phase 2 pre-signed templates + CU limits BEFORE
-any devnet run — the "prove it on paper first" gate. Adapted
+any devnet run, the "prove it on paper first" gate. Adapted
 from the pumpfun-bonkfun-bot reference (tools/simulate_v2_trades.py,
 tools/simulate_bot_buy_path.py):
 
@@ -20,7 +20,7 @@ tools/simulate_bot_buy_path.py):
 What it runs on: canned Jupiter-shaped swap txs built offline
 with a FIXED dummy keypair (never a real key), with
 ComputeBudget instructions the harness builds BY HAND from raw
-bytes (discriminator + little-endian ints) — deliberately NOT
+bytes (discriminator + little-endian ints), deliberately NOT
 via solders' set_compute_unit_price helper, whose docstring
 says micro-lamports and is wrong for the v1 total-lamports
 model (see the Batch 3 v1 audit in fee_policy.py). The CU price
@@ -30,7 +30,7 @@ the total the tx pays is exactly the policy fee. The round-trip
 
 Honest limits, stated up front:
   * The canned swap instruction data is a shape mock, not a real
-    Jupiter swap — the simulation WILL error (invalid instruction
+    Jupiter swap, the simulation WILL error (invalid instruction
     data) and its unitsConsumed is untrustworthy (a failed sim's
     units are never used as an estimate). The harness therefore
     reports CU consumption as NOT PROVEN until it runs on a real
@@ -40,14 +40,14 @@ Honest limits, stated up front:
     fee round-trip.
   * The declared CU limit (not consumed units) is checked against
     the venue budgets: a limit below its venue's budget fails the
-    run — the tx could run out of CU on the real venue.
+    run, the tx could run out of CU on the real venue.
   * Default RPC is the public mainnet-beta endpoint (free, no
     key). --rpc points it at devnet/another node; --no-sim runs
     the structural report only.
 
 Exit 0: structural checks pass AND the sim call completed
 (returned a result, even an error result). Exit 1: a structural
-check fails, or the sim endpoint is unreachable (loud — the
+check fails, or the sim endpoint is unreachable (loud, the
 harness must not silently pretend it simulated).
 """
 
@@ -83,7 +83,7 @@ FAILS = []
 
 def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name
-          + ((" — " + detail) if detail and not cond else ""))
+          + ((", " + detail) if detail and not cond else ""))
     if not cond:
         FAILS.append(name)
     return cond
@@ -116,7 +116,7 @@ def _cu_price_ix(total_fee_lamports: int, limit: int):
     / limit), because the v0 ComputeBudget price is micro-lamports
     PER CU while the policy fee is TOTAL lamports. Writing the
     total straight into the price field would misprice the fee by
-    the CU limit — the exact trap the v1 audit documents."""
+    the CU limit, the exact trap the v1 audit documents."""
     from solders.instruction import AccountMeta, Instruction
     from solders.pubkey import Pubkey
     price = (int(total_fee_lamports) * 1_000_000) // int(limit)
@@ -129,7 +129,7 @@ def _canned_swap_tx(kp, input_mint, output_mint, cu_limit: int,
                     total_fee_lamports: int):
     """Jupiter-shaped versioned tx with ComputeBudget first.
 
-    One swap instruction (shape mock — data b"\\x00\\x01", not a
+    One swap instruction (shape mock, data b"\\x00\\x01", not a
     real Jupiter swap) plus CU limit + CU price. Deterministic
     for a fixed keypair: same bytes every run."""
     from solders.hash import Hash
@@ -168,7 +168,7 @@ class SimulationHarness:
 
     rpc_simulate(b64) is the injectable simulation call (default:
     POST simulateTransaction to the RPC url with sigVerify False,
-    replaceRecentBlockhash True, commitment processed — the
+    replaceRecentBlockhash True, commitment processed, the
     reference's parameters). confirm(sig) always returns
     "UNCONFIRMED"."""
 
@@ -186,7 +186,7 @@ class SimulationHarness:
                       "replaceRecentBlockhash": True,
                       "commitment": "processed",
                       # simulateTransaction defaults to base58
-                      # encoding (unlike sendTransaction) — the
+                      # encoding (unlike sendTransaction), the
                       # tx here is base64, so state it.
                       "encoding": "base64"}],
             timeout=self.timeout)
@@ -292,7 +292,7 @@ def main():
     harness = SimulationHarness(args.rpc)
     if args.no_sim:
         print("SIMULATION SKIPPED (--no-sim): CU consumption NOT "
-              "PROVEN — run without --no-sim on a real swap tx.")
+              "PROVEN, run without --no-sim on a real swap tx.")
     else:
         try:
             health = _rpc_call(args.rpc, "getHealth", [])
@@ -330,13 +330,13 @@ def main():
                 if err == "InsufficientFundsForFee":
                     print("  NOTE: the dummy fee payer holds no SOL, "
                           "so the sim stops at fee validation "
-                          "(expected) — unitsConsumed stays "
+                          "(expected), unitsConsumed stays "
                           "untrustworthy and CU consumption stays NOT "
                           "PROVEN until this harness runs on a real "
                           "swap tx (devnet).")
                 else:
                     print("  NOTE: sim errored (canned swap data is a "
-                          "shape mock, not a real Jupiter swap) — "
+                          "shape mock, not a real Jupiter swap), "
                           "unitsConsumed is untrustworthy and CU "
                           "consumption stays NOT PROVEN until this "
                           "harness runs on a real swap tx (devnet).")
@@ -361,7 +361,7 @@ def main():
         print("\nSIMULATION HARNESS FAILED: %d check(s)" % len(FAILS))
         return 1
     print("\nSIMULATION HARNESS PASSED (structural + interception; "
-          "CU consumption NOT PROVEN — see SIM notes)")
+          "CU consumption NOT PROVEN, see SIM notes)")
     return 0
 
 

@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Signal Refinery Phase 2 — Ethereum breakout adapter (reworked 2026-10-18).
+"""Signal Refinery Phase 2, Ethereum breakout adapter (reworked 2026-10-18).
 
 Catches ESTABLISHED RUNNERS breaking out on volume and feeds the ONE
 destination: the existing degen lane, as cards. The user gambles their
 OWN real money on these cards.
 
 Why the rework: the old eth/new_pools source went stale (median pool age
-138 min vs the 90-min window — 83% of pools died on age alone), and in
+138 min vs the 90-min window, 83% of pools died on age alone), and in
 2026 Ethereum has no real memecoin launchpad; its runners are established
 coins breaking out on volume. So this feed hunts BREAKOUTS, not births.
 
 Source: GeckoTerminal eth/trending_pools (pages 1-2, 180s polls).
 
-Breakout-first funnel (HIGH bars kept — never lowered for more cards):
-  1. DISCOVERY: trending_pools — tokens the market is already watching.
+Breakout-first funnel (HIGH bars kept, never lowered for more cards):
+  1. DISCOVERY: trending_pools, tokens the market is already watching.
   2. SURVIVAL PRE-FILTER: liq >= $20k, mcap $500k-$50M (established
-     runners, not dust). No age window — breakouts have no age.
+     runners, not dust). No age window, breakouts have no age.
   3. BREAKOUT GATE: h1 volume >= 3x the pool's own h24 hourly average,
      h1 price change positive, h1 vol >= $10k, m15 buyers >= 10.
   4. MANIPULATION FILTERS: wash-spam guard, sell_presence
@@ -29,7 +29,7 @@ What this is NOT:
 - No paper entries, no paper lanes, no positions on Ethereum. The bot
   trades nothing from this feed; every buy stays manual. (The paper
   mirror hook is kept but its cost gate COST-BLOCKs $1 ETH entries at
-  ~400% — expected and correct; cards still fire for manual gambles.)
+  ~400%, expected and correct; cards still fire for manual gambles.)
 - Not a launch sniper: hunts volume breakouts on established runners.
 
 Guardrails:
@@ -222,7 +222,7 @@ def get_pools(pages):
 
 def passes_prefilter(pool):
     """Survival pre-filter on cheap fields: liq + established mcap zone.
-    No age window — breakouts have no age. (ok, reason)."""
+    No age window, breakouts have no age. (ok, reason)."""
     if pool["liq"] < MIN_LIQ_USD:
         return False, "liq < $25k"
     if not (MIN_MCAP_USD <= pool["mcap"] <= MAX_MCAP_USD):
@@ -345,7 +345,7 @@ def score_pool(pool):
 
 
 def tap_callback(mint):
-    """track:ethereum:er:<mint> — short code keeps it under Telegram's
+    """track:ethereum:er:<mint>, short code keeps it under Telegram's
     64-byte callback cap; the parser resolves "er" -> "eth-runner"."""
     try:
         from signal_bus import track_callback
@@ -458,7 +458,7 @@ def build_text(pool, score, reasons, safety_reason, lp_badge=""):
             buyers=m5.get("buyers", 0), age_min=pool["age_min"],
             buys_5m=m5.get("buys", 0), sells_5m=m5.get("sells", 0),
             safety=safety_reason, is_runner=True,
-            risk_note=("⛓ ETH breakout — established runner breaking out "
+            risk_note=("⛓ ETH breakout, established runner breaking out "
                        "on volume. The bot does not trade Ethereum; "
                        "this card is a signal only. 🐢 Slowest decay: "
                        "let the runner portion breathe. 💸 If this rugs, "
@@ -467,9 +467,9 @@ def build_text(pool, score, reasons, safety_reason, lp_badge=""):
             supply=supply,
         )
     lines = [
-        "🏃 ETH RUNNER — $%s (score %.0f/100)" % (pool["name"], score),
-        "⚡ ALREADY RUNNING — %d min old" % pool["age_min"],
-        "⚠️ HIGH RISK — real-money gamble, not a pick.",
+        "🏃 ETH RUNNER, $%s (score %.0f/100)" % (pool["name"], score),
+        "⚡ ALREADY RUNNING, %d min old" % pool["age_min"],
+        "⚠️ HIGH RISK, real-money gamble, not a pick.",
         "CA: %s" % pool["mint"],
         "mcap %s · liq %s" % (fmt(pool["mcap"] or pool["fdv"]),
                               fmt(pool["liq"])),
@@ -494,7 +494,7 @@ def main():
             # publishes nothing. Other chains never touched by this check.
             if not feed_live():
                 if not feed_paused_logged:
-                    logger.warning("eth feed PAUSED by kill switch — "
+                    logger.warning("eth feed PAUSED by kill switch, "
                                    "sleeping, no cards, no bus publish")
                     feed_paused_logged = True
                 time.sleep(120)

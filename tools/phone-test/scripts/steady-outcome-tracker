@@ -3,7 +3,7 @@
 
 Reads steady_signals.jsonl, and for each signal older than 1h/6h/24h
 without a recorded outcome, fetches the current price and records the
-multiple. This is how the steady lane earns its data — signals without
+multiple. This is how the steady lane earns its data, signals without
 outcomes are noise; signals with outcomes train the bandit.
 
 Outcome horizons: 1h, 6h, 24h multiples from signal price.

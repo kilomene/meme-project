@@ -6,7 +6,7 @@ When a coin shows ignition fingerprints (holder velocity spike +
 buy pressure + acceleration) AND passes the bundle veto (not a
 coordinated dump) AND passes RugCheck safety, Spark RECORDS a TTL'd
 ignition signal (spark_signals.json, 8-min TTL). It does NOT fire its
-own cards and does NOT open its own paper positions — per the user's
+own cards and does NOT open its own paper positions, per the user's
 explicit instruction, Spark feeds the lanes, it does not drop signals.
 
 Consumers: scripts/degen-v2-feed reads the signal via
@@ -51,7 +51,7 @@ except ImportError:
 def _helius_rpc_urls():
     """Authenticated Helius RPC URLs, preferred when the key files exist.
 
-    Main key first, discovery key as fallback — the main key hits its
+    Main key first, discovery key as fallback, the main key hits its
     monthly cap ("max usage reached"; smart-watcher's get_helius_key does
     the same main->discovery fallback for exactly this condition), and
     the public endpoints 403 getTransaction (jsonParsed), which would
@@ -147,7 +147,7 @@ def collect_push_mints():
     if not _HAS_LOGSTREAM:
         return []
     try:
-        # Authenticated Helius RPCs win when the key files exist — the
+        # Authenticated Helius RPCs win when the key files exist, the
         # public endpoints 403 getTransaction (jsonParsed), which silently
         # neuters push mint resolution, and the main key may be at its
         # monthly cap (discovery key is the fallback). Mirrors
@@ -237,7 +237,7 @@ def build_watchlist_token(mint, age_sec):
     """Build a token dict for a push-detected mint.
 
     Fetches pool data from GeckoTerminal by mint address. Returns None
-    if the pool isn't indexed yet (too early — will retry next run).
+    if the pool isn't indexed yet (too early, will retry next run).
     """
     try:
         d = get_json(
@@ -333,7 +333,7 @@ def main():
             seen.add(mint)
             if not ignited:
                 continue
-            # Daily signal cap (noise guard — lanes apply their own caps)
+            # Daily signal cap (noise guard, lanes apply their own caps)
             if _daily_count() >= MAX_SIGNALS_PER_DAY:
                 log.info("spark daily signal cap reached, skipping")
                 break

@@ -1,5 +1,5 @@
 #!/bin/bash
-# code-snapshot — rollback points for bot code (user directive 2026-10-21).
+# code-snapshot, rollback points for bot code (user directive 2026-10-21).
 #
 #   code-snapshot snapshot <label> <file...>   snapshot files (repo-relative
 #                                              or absolute under the repo)

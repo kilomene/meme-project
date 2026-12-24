@@ -6,15 +6,14 @@ smart-watcher bus fires are the TRIGGER, and a coin enters ONLY if
 it passes ALL FOUR grad_select evidence filters (serial deployer
 >= 3/24h rejected; fast curve TTG <= 3600s AND <= 250 curve
 signatures; canonical pools only; copycat tickers >= 3/24h
-rejected) — all fail-closed on unknown. NO safety gate, NO veto
+rejected), all fail-closed on unknown. NO safety gate, NO veto
 beyond those filters. $1 paper per coin, $100 bankroll, no daily
 cap, standard ladder exits (50%@2x / 25%@3x / 25% trail 30% /
--50% stop / 24h time stop), 25% cost gate. NO cards in v1 —
-measurement only.
+-50% stop / 24h time stop), 25% cost gate. NO cards in v1, measurement only.
 
 Detection: the normalized signal bus (~/.forex-agent/
 launch_scanner/signal_bus.jsonl), polled every ~2s; exits
-evaluated every ~5s by live quote (poll-only — no PumpPortal
+evaluated every ~5s by live quote (poll-only, no PumpPortal
 feed, no GeckoTerminal backfill, no armed watcher; this lane
 consumes fires, it does not hunt graduations).
 

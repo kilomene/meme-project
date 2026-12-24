@@ -8,13 +8,13 @@ Reads the P4 recorder files overlapping the window and, for every
 close in the chosen ledger whose close_ts falls in the window,
 checks two things:
 
-  1. Detection coverage — was there a migration/birth record for
+  1. Detection coverage, was there a migration/birth record for
      the mint at or before its entry_ts? (Migration items'
      `created_ts` is the stream receipt time; it is used as the
      seen/graduation time. Detection records are read with a 24h
      lookback before --from so a graduation just before the window
      still counts.)
-  2. Ladder reproduction — a simple ladder simulation over the
+  2. Ladder reproduction, a simple ladder simulation over the
      recorded quote snapshots (entry at the close's recorded
      entry_price; legs 50%@2x / 25%@3x / 25% trail-30% / -50% stop,
      constants imported from grad.py) versus the close's actual

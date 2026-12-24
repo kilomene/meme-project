@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# forex-backup-upload — push the newest local backup to Google Drive.
+# forex-backup-upload, push the newest local backup to Google Drive.
 #
 # Reads the Drive folder id from $FOREX_AGENT_HOME/backup-drive-folder-id
 # (written by the Drive wiring step; not a secret, just a folder id).

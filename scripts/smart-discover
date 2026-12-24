@@ -4,8 +4,7 @@
 The proven pattern: our 10th wallet was added because it was early on two
 big runners. This script traces a winner's EARLIEST on-chain buyers,
 vets them behaviorally, and stages PASS candidates in
-discovery_proposals.json for human approval. It never adds wallets —
-/smartadd (or the user) decides.
+discovery_proposals.json for human approval. It never adds wallets, /smartadd (or the user) decides.
 
 Usage:
     scripts/smart-discover <mint> [--symbol X] [--early-min 10]
@@ -20,7 +19,7 @@ Method (all on the research-only discovery Helius key, own rate bucket):
      Verdicts: PASS / FARMER (median hold <90s over 3+ roundtrips) /
      DORMANT (<5 recent swaps).
 
-Honest limits: no funding-source (pack) tracing in v1 — a documented gap.
+Honest limits: no funding-source (pack) tracing in v1, a documented gap.
 The 14-day rotation + follower grader catch bad additions. Slot-level
 first-block analysis is skipped (no free source); blockTime ordering is
 the proxy.
@@ -330,11 +329,11 @@ def main():
     t0 = buyers[0][1] if buyers else 0
     for wallet, bts, rank in buyers[:VET_TOP_N]:
         if wallet in tracked or wallet in existing:
-            print("• %s — already tracked/proposed, skip" % wallet[:10])
+            print("• %s, already tracked/proposed, skip" % wallet[:10])
             continue
         vet = vet_wallet(wallet, api_key)
         delay = max(0, bts - t0) if bts and t0 else 0
-        print("• %s rank#%d +%ds buy — %s (swaps=%d, med_hold=%ss, farmer=%.0f%%)" % (
+        print("• %s rank#%d +%ds buy, %s (swaps=%d, med_hold=%ss, farmer=%.0f%%)" % (
             wallet[:10], rank, delay, vet["verdict"], vet["n_swaps"],
             vet["median_hold_s"], vet["farmer_ratio"] * 100))
         time.sleep(0.3)

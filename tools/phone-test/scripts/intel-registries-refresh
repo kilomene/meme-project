@@ -11,7 +11,7 @@ either can be refreshed alone from Python.
 
 What it does:
   1. Seeds funding_clusters from the legacy deployer_funders cache
-     (known funders only — its nulls are unparsed, not unknown).
+     (known funders only, its nulls are unparsed, not unknown).
   2. Collects candidate wallets: dossier deployers (+ any
      buyer/wallet/trader/creator fields and safety-report top
      holders), the smart-wallet registry keys, and the deployer
@@ -27,13 +27,13 @@ What it does:
 Queue order (changed 2026-10-23): the original OLDEST-first order
 spent the whole first live batch (25 attempted, 0 resolved) on
 deep-history smart/census wallets whose first funding tx sits
-beyond the resolver's 1,000-signature walk bound — they record
+beyond the resolver's 1,000-signature walk bound, they record
 "unknown" and burn quota. Wallets seen in live dossiers are, by
 construction, recently active around a launch and are the
 freshest/shallowest population we hold, so they go first, newest
 dossier sighting first; non-dossier candidates follow, also
 newest first-seen first, and candidates with no known ts go last
-(the old sort treated ts=0 as OLDEST, i.e. first — exactly
+(the old sort treated ts=0 as OLDEST, i.e. first, exactly
 backwards for this resolver). The 1,000-signature bound itself is
 NOT raised: the Helius key is near its monthly cap.
   4. Rebuilds funding clusters and writes
@@ -88,7 +88,7 @@ def _collect_dossier_wallets(cands):
     """cands: wallet -> {"first_seen": ts, "dossier_ts": ts|None}.
     Walks live dossiers for deployers + any wallet-shaped fields
     actually present. dossier_ts is the wallet's LATEST dossier
-    sighting — the freshness signal the resolve queue sorts on."""
+    sighting, the freshness signal the resolve queue sorts on."""
     ddir = os.path.join(HOME, "dossiers")
     try:
         fns = [f for f in os.listdir(ddir) if f.endswith(".json")]
@@ -180,7 +180,7 @@ def order_resolve_queue(todo):
     """Sort (wallet, info) pairs for first-funder resolution.
 
     Fresh-dossier-first: (1) wallets seen in a live dossier before
-    all others, newest dossier sighting first — their histories are
+    all others, newest dossier sighting first, their histories are
     the shallowest we hold, so the bounded 1,000-signature walk can
     actually reach their first tx; (2) non-dossier wallets, newest
     first-seen first; (3) unknown-ts wallets last (ts=0/missing is

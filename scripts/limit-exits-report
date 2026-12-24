@@ -2,12 +2,12 @@
 """Limit-exits report (2026-11-21, exit-study follow-up).
 
 Compares the LIMIT-ORDER exit model against what the live lanes
-actually realized — per lane, from the paper ledgers. Read-only:
+actually realized, per lane, from the paper ledgers. Read-only:
 no ledger writes, no network, no live decisions. The limit model
 never exited anything; this script only replays the
 counterfactual from what the close records carry.
 
-MODEL (labelled as such everywhere — never measured P&L): each
+MODEL (labelled as such everywhere, never measured P&L): each
 close is replayed against its recorded peak_mult with its lane's
 ladder (limit_exits.peak_replay_mult): leg A banks at its target
 if the peak reached it, leg B the same, and the unbanked
@@ -17,7 +17,7 @@ close's fee treatment inside realized_mult.
 
 What this model can and cannot show:
 - CAN: rung banks the live poll missed. The exit study found
-  46% of hard-stop closes peaked >=1.5x before dying — those
+  46% of hard-stop closes peaked >=1.5x before dying, those
   are the closes where the model gains.
 - CANNOT: the hard-stop slippage saving (poll exit 0.26x vs
   limit-model stop fill 0.475x). The close record keeps only the
@@ -27,7 +27,7 @@ What this model can and cannot show:
   exit eval (see limit_exits.compare); it is shown here only as
   a separate, clearly-labelled stop-slippage BOUND (hard-stop
   closes, no leg banked per peak, remainder re-priced at
-  0.475x instead of realized_mult) — an upper bound, not a
+  0.475x instead of realized_mult), an upper bound, not a
   second delta, and NOT added to the model net.
 
 A close is skipped (counted, never estimated) when it lacks
@@ -132,7 +132,7 @@ def analyze(lane, home):
         if peak >= cfg["b"]["target"]:
             agg["banked_b"] += 1
         # Diagnostic (not part of the delta): rung overshoot the
-        # live poll captured — banked legs that filled ABOVE their
+        # live poll captured, banked legs that filled ABOVE their
         # target. The exact-rung model forfeits this by
         # construction, which is most of why the model delta reads
         # negative (see NOTE at the end of the report).
@@ -193,7 +193,7 @@ def main():
     if args.json:
         print(json.dumps(rows, indent=1))
         return 0
-    print("LIMIT-EXITS REPORT (MODEL — not measured P&L): ladder "
+    print("LIMIT-EXITS REPORT (MODEL, not measured P&L): ladder "
           "rungs as resting limit orders, remainder at the recorded "
           "realized_mult")
     print("Ledger home: %s" % home)
@@ -216,7 +216,7 @@ def main():
         print("  peak reached leg A target on %d closes, leg B on %d"
               % (r["banked_a"], r["banked_b"]))
         print("  rung overshoot live captured (banked legs filled "
-              "above target): $%.2f — the exact-rung model forfeits "
+              "above target): $%.2f, the exact-rung model forfeits "
               "this by construction"
               % r["rung_overshoot_usd"])
         print("  stop-slippage BOUND (not in the delta): %d "
@@ -244,12 +244,12 @@ def main():
           "It cannot show the stop-slippage saving (median stop "
           "close banks 0.26x vs the 0.475x limit-model stop fill) "
           "because closes keep only the last 10 quote-journal "
-          "entries — the full price path is not recoverable. "
+          "entries, the full price path is not recoverable. "
           "That saving is the separate BOUND above.")
     print("READ THE DELTA WITH CARE: it is negative mostly because "
           "the model credits banked legs at exactly the rung while "
           "live poll exits routinely bank ABOVE it (price runs past "
-          "the rung between polls) — pooled rung overshoot is "
+          "the rung between polls), pooled rung overshoot is "
           "$%.2f in this window, forfeited by the model by "
           "construction. A real resting limit order fills at the "
           "rung OR BETTER, so the exact-rung model understates "

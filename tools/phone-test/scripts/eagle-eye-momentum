@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Eagle Eye Engine 2 — Momentum: trending token scoring.
+"""Eagle Eye Engine 2, Momentum: trending token scoring.
 
-SILENT DATA LAYER — writes to SQLite, sends ZERO Telegram signals.
+SILENT DATA LAYER, writes to SQLite, sends ZERO Telegram signals.
 
 Owns stage='trending'. Polls trending tokens on tiers:
-- hot (50 tokens) @15s — score rising or candidates
-- warm (200 tokens) @60s — passed filters, quiet
-- cold (250 tokens) @5min — watchlist
+- hot (50 tokens) @15s, score rising or candidates
+- warm (200 tokens) @60s, passed filters, quiet
+- cold (250 tokens) @5min, watchlist
 
 Uses DexScreener batch (/tokens/v1/solana/{30 mints}, 300/min limit).
 Budget: ~15 calls/min (20x headroom).

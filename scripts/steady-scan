@@ -85,7 +85,7 @@ STEADY_LEDGER_PATH = os.path.join(HOME, "steady_ledger.json")
 STEADY_SIGNALS_PATH = os.path.join(HOME, "steady_signals.jsonl")
 
 # Per-mint signal cooldown: don't re-fire the same token every hour.
-# 12h default — a setup that hasn't meaningfully changed isn't a new signal.
+# 12h default, a setup that hasn't meaningfully changed isn't a new signal.
 STEADY_COOLDOWN_PATH = os.path.join(HOME, "steady_cooldown.json")
 SIGNAL_COOLDOWN_SEC = 12 * 3600
 
@@ -119,7 +119,7 @@ def btc_regime_ok():
     """Market-regime gate (2026-10-15 research): skip ALL steady signals
     when BTC 24h return < -5%. Buying memecoin dips in BTC selloffs is
     the #1 killer (90.5% of alts fail to recover). Fail-open on API
-    failure (log it) — a broken gate shouldn't silence the lane.
+    failure (log it), a broken gate shouldn't silence the lane.
     Returns (ok: bool, btc_24h_pct: float)."""
     try:
         d = get_json(
@@ -138,7 +138,7 @@ def btc_regime_ok():
 
 def record_signal(rec):
     """Append one signal record to the steady signal ledger (append-only,
-    fail-soft — a write failure must never break the scan or the card)."""
+    fail-soft, a write failure must never break the scan or the card)."""
     try:
         with open(STEADY_SIGNALS_PATH, "a") as f:
             f.write(json.dumps(rec) + "\n")
@@ -157,7 +157,7 @@ def get_pool_7d_range(pool_addr):
     """Get (7-day high, recent low, hours since high) from daily candles.
 
     Returns (0, 0, 0) on any fetch failure. The low is the minimum daily
-    low across the fetched candles — used for the bounce-off-lows check.
+    low across the fetched candles, used for the bounce-off-lows check.
     Hours-since-high powers the panic-flush filter: a 60%+ drawdown that
     developed in <=48h is panic (mean-reverting); over days it's a slow
     bleed (trending to zero).
@@ -246,19 +246,19 @@ def main():
     now = time.time()
     cooldown = _load_cooldown()
     ledger = _load_ledger()
-    # Exit monitoring ALWAYS runs first — a halted or gate-blocked lane
+    # Exit monitoring ALWAYS runs first, a halted or gate-blocked lane
     # still manages its open positions (entries stop, exits keep
     # running; same halt semantics as grad_raw/ceo). 2026-10-24 fix:
     # the old order returned on the killswitch BEFORE exits were
     # processed, so a halted lane's open positions would never be
-    # exit-monitored — and the documented consistency gate below was
+    # exit-monitored, and the documented consistency gate below was
     # never evaluated at all.
     exited = _check_steady_exits(ledger, now)
     for ev in exited:
         print(f"  EXIT: {ev}")
     # --- Entry gates, in order. Exits above are never gated. ---
     if not killswitch.gate("steady"):
-        print("steady halted by killswitch — entries skipped, exits ran")
+        print("steady halted by killswitch, entries skipped, exits ran")
         _save_cooldown(cooldown)
         _save_ledger(ledger)
         return
@@ -267,7 +267,7 @@ def main():
     if not regime_ok:
         print(f"steady regime-blocked: BTC 24h {btc_pct:+.1f}% < "
               f"{CFG.get('btc_regime_min_24h_pct', -5.0)}%"
-              " — entries skipped, exits ran")
+              ", entries skipped, exits ran")
         _save_cooldown(cooldown)
         _save_ledger(ledger)
         return
@@ -276,7 +276,7 @@ def main():
     gate = ledger.consistency_check()
     if not gate.get("pass"):
         print(f"steady consistency-gated: {gate.get('reason')} "
-              f"(n={gate.get('n')}) — entries skipped, exits ran")
+              f"(n={gate.get('n')}), entries skipped, exits ran")
         _save_cooldown(cooldown)
         _save_ledger(ledger)
         return
@@ -319,7 +319,7 @@ def main():
             # Enforced after scoring via smart_buyers_30m check below.
             zone_strong = dd > CFG.get("dd_zone_standard_max", 75.0)
             # Bounce off lows: real recovery % from the recent candle low.
-            # 0 when unknown (neutral — no points, no penalty).
+            # 0 when unknown (neutral, no points, no penalty).
             bounce = (100.0 * (price - low_recent) / low_recent
                       if low_recent > 0 else 0.0)
 

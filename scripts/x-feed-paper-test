@@ -5,7 +5,7 @@ Loads the fixture tests/data/x_feed_posts.json, runs the posts through
 the x_feed parser (daemon/launch_scanner/x_feed.py), and prints a
 candidate table + summary.
 
-TEST DATA ONLY: no network, no credentials, no X API. Parse only — it
+TEST DATA ONLY: no network, no credentials, no X API. Parse only, it
 writes NOTHING to the live signal bus (no publish call anywhere here).
 Stdlib-only, never raises.
 """
@@ -29,7 +29,7 @@ def main():
         print("FAIL: cannot read fixture %s: %s" % (FIXTURE, e))
         return 1
     candidates, stats = x_feed.parse_posts(posts)
-    print("X-FEED PAPER TEST — fixture only (no network, no live bus)")
+    print("X-FEED PAPER TEST, fixture only (no network, no live bus)")
     print("fixture: %s" % FIXTURE)
     print("")
     print("%-4s %-44s %-10s %-8s %s" % ("#", "MINT", "SYMBOL", "TS",

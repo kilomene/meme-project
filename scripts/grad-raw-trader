@@ -3,13 +3,13 @@
 
 Runs the graduation RAW lane (daemon/launch_scanner/grad_raw.py):
 grad_select's four evidence filters on entries (2026-11-10 filter
-port, user-ordered — before that date this lane bought EVERY
+port, user-ordered, before that date this lane bought EVERY
 graduation unfiltered), NO safety gate, $25 paper shots, the
 user's exit ladder, $100 paper bankroll, NO daily cap (the
 bankroll is the limit).
 
 Detection: a live PumpPortal migration WebSocket (graduations the
-second they happen — the gated lane lost KWH to GeckoTerminal's
+second they happen, the gated lane lost KWH to GeckoTerminal's
 ~10-minute indexing lag) plus a GeckoTerminal newest-pools backfill
 every ~60s over a 30-minute window for stream gaps. Exits are
 evaluated in this same loop (~5s cycle).
@@ -24,7 +24,7 @@ stay in this main loop at its normal cadence.
 Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "grad_raw", human-only re-enable).
 
-Paper only. NO Telegram cards — journal/ledger only, like the gated
+Paper only. NO Telegram cards, journal/ledger only, like the gated
 lane. Nothing here touches real money, keys, or the user's lanes.
 Free-only: PumpPortal public stream + GeckoTerminal + DexScreener.
 """
@@ -53,8 +53,7 @@ except ImportError as e:
     _HAS_DEPS = False
     _IMPORT_ERROR = e
 
-# P4 event recorder: fail-soft, like grad.py's reserves import —
-# a missing recorder never stops the lane.
+# P4 event recorder: fail-soft, like grad.py's reserves import, # a missing recorder never stops the lane.
 try:
     import recorder as _recorder
 except Exception:
@@ -88,8 +87,7 @@ def main():
     feed = _pp.PumpPortalFeed()
     feed.start()
 
-    # P1/P9a: armed positions (peak >= 1.5x) are priced by PUSH —
-    # accountSubscribe on their pool vaults; every swap re-prices
+    # P1/P9a: armed positions (peak >= 1.5x) are priced by PUSH, # accountSubscribe on their pool vaults; every swap re-prices
     # and re-evaluates exits on the event, not the 5s clock. The
     # loop's own poll remains as backstop with the same price_fn.
     def _armed_price_fn(chain, mint, spot_index=None):
@@ -121,7 +119,7 @@ def main():
     # The main loop below still polls (backstop); this thread polls
     # every ~10s while any position is <15 min old, so a slow scan
     # can no longer delay exits. Latency-only: the same poll_exits
-    # with the same price_fn — same decisions, same pricing, inside
+    # with the same price_fn, same decisions, same pricing, inside
     # the pacer. Fail-soft: a missing helper leaves the previous
     # cadence byte-identical.
     try:

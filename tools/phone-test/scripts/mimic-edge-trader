@@ -2,7 +2,7 @@
 """Mimic-edge trader daemon (2026-11-01, user-ordered redesign).
 
 Runs the mimic_edge lane (daemon/launch_scanner/mimic_edge.py): the
-traced outside bot's full edge on paper — filtered launch spray
+traced outside bot's full edge on paper, filtered launch spray
 (copycat ticker / serial deployer >= 3 in 24h rejected) from the
 live PumpPortal new-token stream, priced from the live quote at
 decision time with honest adverse fills (curve-direct first),
@@ -29,7 +29,7 @@ Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "mimic_edge", human-only
 re-enable).
 
-Paper only. NO Telegram cards — journal/ledger only. Nothing here
+Paper only. NO Telegram cards, journal/ledger only. Nothing here
 touches real money, keys, or the user's lanes. Free-only:
 PumpPortal public stream + DexScreener/tape quotes.
 """

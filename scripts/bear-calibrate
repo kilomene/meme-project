@@ -4,36 +4,35 @@
 Scores the STORED closes of each grad lane (ledgers keep the
 last 500 closes per lane) with daemon/launch_scanner/bear_score
 and reports, per bear-score band, closes / wins / net pnl /
-expectancy — the evidence a gate decision has to rest on.
+expectancy, the evidence a gate decision has to rest on.
 
 Two scores per close, reported side by side:
-  * eval-only — exactly the features available at
+  * eval-only, exactly the features available at
     evaluate_candidate time (deployer, copycat, curve speed /
     trades, grad age). THIS is the score a gate would be decided
     on: the live scorer cannot see anything else.
-  * full — every feature the close record carries, i.e. eval-only
+  * full, every feature the close record carries, i.e. eval-only
     plus top-level entry liquidity (top-10 is never in stored
     closes, so it stays unknown in both). Reported for context
     only; a gate must not rest on features the live scorer lacks.
 
 Bands: 0-19 / 20-39 / 40-59 / 60-79 / 80-100, plus an "unknown
 heavy" line (closes whose eval-only score had < 3 known
-features — a low score there is a shrug, not an all-clear).
+features, a low score there is a shrug, not an all-clear).
 
 IN-SAMPLE by construction: the bands are tuned on the same
 stored closes they are measured on. A clean separation here
 justifies a JOURNAL-ONLY -> gate proposal, never the gate
 itself; the gate is proven only by a forward test on new
 closes. The script writes nothing to the ledgers and never
-touches entry behaviour — it only reads and prints.
+touches entry behaviour, it only reads and prints.
 
 POINT-IN-TIME (TradingAgents #7, 2026-11-17): tuning must never learn
 from forward-test outcomes. Before any band is computed, closes with
 close_ts >= the forward window start recorded in
 ~/.forex-agent/ab_forward.json are EXCLUDED from the training set
 (the excluded count is reported per lane), and the remaining training
-end (max close_ts) is asserted strictly before the forward start —
-a violation exits non-zero before anything is reported. The training
+end (max close_ts) is asserted strictly before the forward start, a violation exits non-zero before anything is reported. The training
 window (earliest/latest close_ts) is printed per lane so the numbers
 stay reproducible. When no forward window is recorded, no exclusion
 applies and that is stated in the output.
@@ -78,7 +77,7 @@ def calibrate_lane(lane, home=None, forward_start_ts=None):
     Point-in-time: closes with close_ts >= the forward window start
     (from <home>/ab_forward.json, unless ``forward_start_ts`` is given
     explicitly) are EXCLUDED from the training set and reported as
-    ``excluded_forward`` — tuning never learns from forward outcomes.
+    ``excluded_forward``, tuning never learns from forward outcomes.
     ``closes`` is the TRAINING close count; ``stored_closes`` is the
     raw ledger count. ``training_window`` is (earliest, latest, n)
     close_ts over the training set.
@@ -157,7 +156,7 @@ def print_lane(res):
         print("  forward window starts %s; training must end before it"
               % PIT.fmt_ts(fwd))
     else:
-        print("  forward window: none recorded (no ab_forward.json) — "
+        print("  forward window: none recorded (no ab_forward.json), "
               "no exclusion applied")
     lo, hi, _n = res.get("training_window") or (None, None, 0)
     if lo is not None and hi is not None:

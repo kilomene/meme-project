@@ -32,14 +32,14 @@ try:
 except ImportError:
     _HAS_HOLDERS = False
 # Eagle Eye integration: momentum confirmation from shared data layer.
-# Eagle Eye is SILENT (no signals) — lanes read its DB and decide.
+# Eagle Eye is SILENT (no signals), lanes read its DB and decide.
 try:
     import eagle_eye_db
     _HAS_EAGLE = True
 except ImportError:
     _HAS_EAGLE = False
 # Spark ignition feed: TTL'd ignition signals recorded by scripts/spark-feed.
-# Feed-only by user instruction — Spark never fires its own cards.
+# Feed-only by user instruction, Spark never fires its own cards.
 try:
     import spark as spark_mod
     _HAS_SPARK = True

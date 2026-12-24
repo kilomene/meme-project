@@ -6,7 +6,7 @@ instruction it resolves the new mint via getTransaction and appends it to
 $FOREX_AGENT_HOME/degen_ws_queue.jsonl, which degen-feed drains into its
 normal scoring pipeline (same hard filters, same RugCheck safety).
 
-Stdlib only — no pip packages (PEP 668 blocks system installs here).
+Stdlib only, no pip packages (PEP 668 blocks system installs here).
 Connects through the hatch egress proxy via HTTP CONNECT.
 
 RPC budget guard: mint resolution is capped at ~12 getTransaction/min
@@ -15,7 +15,7 @@ so this prototype cannot starve the other daemons' Helius budget.
 
 STATUS 2026-10-12 ~13:28 WAT: DISABLED BY RATE LIMIT. The wss upgrade
 handshake (wss://mainnet.helius-rpc.com) returns HTTP 429 on the free
-tier — websocket streaming is not usable on this key right now. The
+tier, websocket streaming is not usable on this key right now. The
 stdlib WS client itself was verified working (proxy CONNECT + TLS OK);
 only Helius's 429 blocks it. Fallback in use: degen-feed polls
 GeckoTerminal new_pools every 5s (measured: 12/13 clean 200s, no 429s).

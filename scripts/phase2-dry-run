@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 dry-run (runs ON THIS VM — no key file, no network send,
+"""Phase 2 dry-run (runs ON THIS VM, no key file, no network send,
 no deployment marker).
 
 Exercises the Phase 2 execution pieces end to end in-process:
@@ -8,7 +8,7 @@ Exercises the Phase 2 execution pieces end to end in-process:
     with the math shown;
   * signed-tx template: build from a canned Jupiter-style swap tx
     (a minimal valid versioned tx constructed in-process with an
-    ephemeral keypair — no real Jupiter call), reuse, mismatch
+    ephemeral keypair, no real Jupiter call), reuse, mismatch
     refusal, expiry, invalidation;
   * Jito bundle: tip tx + sendBundle payload built in dry-run mode
     (the client NEVER posts) and printed for inspection.
@@ -56,10 +56,10 @@ def check(name, cond, detail=""):
     global _PASSED
     if cond:
         _PASSED += 1
-        print("PASS: %s%s" % (name, (" — " + detail) if detail else ""))
+        print("PASS: %s%s" % (name, (", " + detail) if detail else ""))
     else:
         _FAILED.append(name)
-        print("FAIL: %s%s" % (name, (" — " + detail) if detail else ""))
+        print("FAIL: %s%s" % (name, (", " + detail) if detail else ""))
 
 
 def _b58encode(raw: bytes) -> str:
@@ -209,7 +209,7 @@ def main():
                         for t in res["payload"]["params"][0]]]
     print(json.dumps(shown, indent=2))
     print("NOTE: a bundle id is acceptance, not landing. A bundle "
-          "that never lands is UNKNOWN — reconcile from on-chain "
+          "that never lands is UNKNOWN, reconcile from on-chain "
           "balances before retrying.")
 
     if _FAILED:

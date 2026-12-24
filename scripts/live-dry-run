@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mainnet dry-run (Step 6, run by the USER on the deployment
-machine — never by the builder, never on the build VM).
+machine, never by the builder, never on the build VM).
 
 Builds real Jupiter quotes and simulates real swap transactions
 on mainnet with NO send: the executor stays in dry-run mode and
@@ -10,7 +10,7 @@ path) and sell quote + tx-build checks (token -> SOL).
 
 Honest limit (plan Step 6 wording vs reality): a sell
 SIMULATION cannot succeed until the wallet actually holds the
-token — simulation checks the token balance, so a pre-shakedown
+token, simulation checks the token balance, so a pre-shakedown
 sell simulation fails for insufficient balance even when the
 route is fine. This script therefore treats the sell side as a
 quote + route check (Jupiter returns a swap transaction =
@@ -78,7 +78,7 @@ def main():
         os.path.join(home, "live", "keypair.json"))
     expected = os.environ.get("MEMECOIN_WALLET_PUBKEY", "").strip()
     if not expected:
-        logger.warning("MEMECOIN_WALLET_PUBKEY is not set — refusing")
+        logger.warning("MEMECOIN_WALLET_PUBKEY is not set, refusing")
         return 1
     executor = MainnetExecutor(
         key_provider=FileKeyProvider(key_file),
@@ -96,7 +96,7 @@ def main():
         return 1
     sol_price = executor.sol_price_usd()
     if not sol_price or sol_price <= 0:
-        logger.warning("SOL price unknown — cannot size the stake")
+        logger.warning("SOL price unknown, cannot size the stake")
         return 1
     stake_lamports = int(args.stake_usd / sol_price * 1_000_000_000)
     logger.warning("live dry-run: wallet %s, SOL $%.2f, stake %d "
@@ -123,7 +123,7 @@ def main():
                         latencies[-1])
                 else:
                     buy_fail += 1
-                    logger.warning("BUY SIM %s #%d: NOT simulated — "
+                    logger.warning("BUY SIM %s #%d: NOT simulated, "
                                    "this should never happen in "
                                    "dry-run", mint[:12], i + 1)
             except BrokerError as e:
@@ -136,8 +136,7 @@ def main():
             # Sell side: one dry-run execute_swap. Its failure
             # reason classifies the outcome: no_route /
             # over-cap impact = no route (a real failure);
-            # simulate_failed = route OK but simulation failed —
-            # expected until the wallet holds the token.
+            # simulate_failed = route OK but simulation failed, # expected until the wallet holds the token.
             try:
                 res = executor.execute_swap(mint, SOL_MINT, 1_000_000)
                 sell_route_ok += 1
@@ -169,7 +168,7 @@ def main():
         sell_sim_ok, sell_sim_fail, avg_lat)
     if buy_fail or sell_route_fail:
         logger.warning("live dry-run FAILED: %d buy failures, %d "
-                       "sell route failures — do not proceed to "
+                       "sell route failures, do not proceed to "
                        "Step 7", buy_fail, sell_route_fail)
         return 1
     logger.warning("live dry-run PASSED: entry path simulates cleanly "

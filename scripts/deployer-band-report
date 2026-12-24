@@ -2,9 +2,8 @@
 """Deployer-band forward paper-test report (2026-11-20).
 
 Reads the grad_select, grad_raw, tranche and tranche_protect paper
-ledgers and splits FORWARD closes — closes with entry_ts >= the
-window start recorded in ~/.forex-agent/deployer_band_forward.json —
-by the deployer_band stamp (entry_features.deployer_band: "0" =
+ledgers and splits FORWARD closes, closes with entry_ts >= the
+window start recorded in ~/.forex-agent/deployer_band_forward.json, by the deployer_band stamp (entry_features.deployer_band: "0" =
 brand-new deployer, "1-2" = 1-2 launches in the trailing 24h,
 "3+" = 3 or more, "unknown" = the count could not be read at
 entry). The stamp is journal-only instrumentation added 2026-11-20;
@@ -15,9 +14,9 @@ expectancy per close. It also reports progress toward 100 forward
 closes.
 
 VERDICT RULE (hard): while fewer than 100 forward closes exist it
-prints "NO VERDICT — only N/100 forward closes" and NOTHING that
+prints "NO VERDICT, only N/100 forward closes" and NOTHING that
 adopts or rejects any band. At >= 100 closes it reports the numbers
-only — the adopt/reject decision is a human decision, never this
+only, the adopt/reject decision is a human decision, never this
 script's. There is no other verdict logic anywhere in this build.
 
 The state file is created on first use (started_ts = now, with a
@@ -25,8 +24,7 @@ The state file is created on first use (started_ts = now, with a
 start. Read-only against the ledgers; writes only
 deployer_band_forward.json. Stdlib-only, never raises.
 
-POINT-IN-TIME (TradingAgents #7, 2026-11-17): the report asserts —
-rather than assuming — that every close it counts as forward has
+POINT-IN-TIME (TradingAgents #7, 2026-11-17): the report asserts, rather than assuming, that every close it counts as forward has
 entry_ts >= the window start, and that the counted total matches the
 summary. A violation exits non-zero before anything is reported, so
 a future edit can never silently let a pre-window close into the
@@ -46,7 +44,7 @@ import point_in_time as PIT
 try:
     from zoneinfo import ZoneInfo
     _WAT = ZoneInfo("Africa/Lagos")
-except Exception:  # pragma: no cover — zoneinfo is stdlib 3.9+
+except Exception:  # pragma: no cover, zoneinfo is stdlib 3.9+
     _WAT = timezone.utc
 
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
@@ -65,7 +63,7 @@ def load_state(create=True):
     """Return the forward-window state dict.
 
     Creates it on first use with started_ts = now (never backfilled).
-    Never raises — a missing/unreadable state defaults to starting now.
+    Never raises, a missing/unreadable state defaults to starting now.
     """
     try:
         with open(STATE_PATH) as f:
@@ -211,14 +209,14 @@ def main():
             raise PIT.PointInTimeError(
                 "POINT-IN-TIME VIOLATION: forward summary counted %d "
                 "closes but %d closes carry entry_ts >= window start "
-                "%s — the report's counted set does not match its "
+                "%s, the report's counted set does not match its "
                 "summary." % (total["total"], len(counted),
                              PIT.fmt_ts(started_ts)))
     except PIT.PointInTimeError as e:
         print(str(e), file=sys.stderr)
         return 2
 
-    print("DEPLOYER-BAND FORWARD PAPER TEST — report "
+    print("DEPLOYER-BAND FORWARD PAPER TEST, report "
           "(paper only, instrument-only)")
     print("window start: %s (epoch %.0f)" % (started_wat, started_ts))
     print("forward closes counted: entry_ts >= started_ts, "
@@ -226,10 +224,10 @@ def main():
     if counted:
         earliest = min(_num_entry_ts(c) for c in counted)
         print("point-in-time check: %d forward closes counted, earliest "
-              "entry %s >= window start — OK"
+              "entry %s >= window start, OK"
               % (len(counted), PIT.fmt_ts(earliest)))
     else:
-        print("point-in-time check: 0 forward closes counted — "
+        print("point-in-time check: 0 forward closes counted, "
               "nothing to verify against the window start")
     print("")
     for lane in ("grad_select", "grad_raw", "tranche",
@@ -246,11 +244,11 @@ def main():
     print("")
     n = total["total"]
     if n < required:
-        print("NO VERDICT — only %d/%d forward closes. "
+        print("NO VERDICT, only %d/%d forward closes. "
               "No adopt/reject verdict before %d forward closes."
               % (n, required, required))
     else:
-        print("FORWARD WINDOW COMPLETE — %d/%d forward closes reached. "
+        print("FORWARD WINDOW COMPLETE, %d/%d forward closes reached. "
               "Numbers above only; adopt/reject is a human decision, "
               "never this script's." % (n, required))
     return 0

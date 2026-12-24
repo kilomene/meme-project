@@ -6,7 +6,7 @@ Why this exists: the "plain scripts, never pytest" convention was
 false for 10 files (8 rely on tests/conftest.py's path bootstrap,
 which only applies under pytest; 2 more are pytest-only), and
 test_lifecycle.py silently "passed" for months while executing
-zero checks — a green run could mean nothing ran. This runner is
+zero checks, a green run could mean nothing ran. This runner is
 the gate: a suite is green only when it exits 0 AND executes >= 1
 check; anything else fails the run.
 
@@ -15,7 +15,7 @@ Usage:
     scripts/run-test-suites --suite test_grad.py --suite test_grad_raw.py
     scripts/run-test-suites --dir /tmp/suite-fixtures --timeout 60
 
-Conventions (each suite is run exactly once, sequentially — never
+Conventions (each suite is run exactly once, sequentially, never
 concurrently; concurrent full-suite runs have flaked on this VM):
   * Plain suites run with the venv python, cwd=repo root,
     PYTHONPATH=repo root (so the conftest-dependent files import
@@ -160,7 +160,7 @@ def _tail(output, limit=300):
 # suite. Opt in with --include-live or RUN_LIVE_TESTS=1 (and the
 # suite itself requires its own env var, e.g.
 # RUN_LIVE_HELIUS_TEST=1). A suite named explicitly with --suite is
-# still run — the operator asked for it by name — but it self-skips
+# still run, the operator asked for it by name, but it self-skips
 # (LIVE-SKIP) without its own opt-in env var.
 LIVE_SUITES = frozenset({"test_intelligence_router_live_helius.py"})
 
@@ -218,7 +218,7 @@ def main(argv=None):
     for suite_path in suites:
         name = os.path.basename(suite_path)
         # Live-provider suites never run in a default (unfiltered)
-        # listing — they spend live quota (D-08). Explicit --suite
+        # listing, they spend live quota (D-08). Explicit --suite
         # naming still runs the file; the suite itself self-skips
         # without its own opt-in env var.
         if (name in LIVE_SUITES and not include_live

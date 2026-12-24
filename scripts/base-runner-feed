@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Signal Refinery Phase 1 — Base runner adapter (2026-10-17).
+"""Signal Refinery Phase 1, Base runner adapter (2026-10-17).
 
 Catches runners on BASE and feeds the ONE destination: the existing degen
 lane, as cards. The user gambles their OWN real money on these cards, so
 Base carries a HIGHER bar than Solana (fraud base rate, 1-holder mass,
-cheap wash — the per-chain roles from nova-design.md).
+cheap wash, the per-chain roles from nova-design.md).
 
 What this is NOT:
 - No paper entries, no paper lanes, no positions on Base. The bot trades
   nothing from this feed; every buy stays manual.
-- Not a launch sniper: it hunts MIDDLES, not births — coins already
+- Not a launch sniper: it hunts MIDDLES, not births, coins already
   running with a current volume surge, with a continuation check
   confirming the run has room left (inverted whale-exit markers).
   Pool age is not a filter on the trending source (it ranks by surge,
@@ -19,7 +19,7 @@ What this is NOT:
 
 Six stages (per-chain retune of the nova-design.md funnel):
   1. DISCOVERY: GeckoTerminal base/trending_pools (pages 1-2) PLUS the
-     Aerodrome Slipstream dex pool list (pages 1-2) — new_pools proved
+     Aerodrome Slipstream dex pool list (pages 1-2), new_pools proved
      dust-dominated (73 pools, 0 passes, 2026-10-18) and missed
      Aerodrome entirely (~half of Base DEX volume). Rate-safe:
      4 req / 120 s poll.
@@ -41,7 +41,7 @@ Guardrails:
 - Own daily card budget: MAX_CARDS_PER_DAY = 1. Solana's feed is
   untouched (its own counter, its own budget).
 - Every fired signal is published to the normalized signal bus with
-  chain="base", source="base-runner" — cards carry chain + source
+  chain="base", source="base-runner", cards carry chain + source
   provenance and the tap journal attributes the user's manual buys.
 
 Free-only: stdlib HTTP, free public APIs (GeckoTerminal, GoPlus,
@@ -100,7 +100,7 @@ MAX_CARDS_PER_DAY = 1  # Phase 1: higher bar, tiny budget; Solana untouched
 # ---- survival pre-filter knobs (HIGHER bar than Solana's degen-feed) ----
 MIN_AGE_MIN = 10        # runners, not births
 # No max age: trending_pools ranks by *current* volume surge, not
-# recency — pool age is not a quality signal on this source. Live
+# recency, pool age is not a quality signal on this source. Live
 # 2026-10-18: a 12h cap killed 100% of trending pools (youngest was
 # 23h old; median ~514d). The $20M mcap cap + buyer/volume filters
 # exclude blue chips; the surge itself is the "already running" proof.
@@ -162,7 +162,7 @@ def _fetch_trending(page):
 
 
 def _fetch_aerodrome(page):
-    # Aerodrome Slipstream (concentrated liquidity) — verified live
+    # Aerodrome Slipstream (concentrated liquidity), verified live
     # 2026-10-18: slug "aerodrome-slipstream" returns 20 pools/page;
     # bare "aerodrome" returns 0.
     return _http("https://api.geckoterminal.com/api/v2/networks/base/dexes/"
@@ -299,7 +299,7 @@ def check_safety(mint):
         return False, "safety error: %s" % e, {}
     if rep.get("unknown"):
         # User contract (2026-10-11): "I don't want rug coin". Unknown
-        # safety never sends a card — same fail-closed rule as the
+        # safety never sends a card, same fail-closed rule as the
         # Solana degen-feed.
         return False, "SAFETY BLOCK: safety unknown (GoPlus unreachable)", {}
     if not rep.get("passed"):
@@ -354,7 +354,7 @@ def positive_evidence(pool):
 
 
 def continuation_ok(pool):
-    """Stage 6: inverted whale-exit markers — the run has room left."""
+    """Stage 6: inverted whale-exit markers, the run has room left."""
     m5, m15 = pool["tx"]["m5"], pool["tx"]["m15"]
     bs5, bs15 = _buy_share(m5), _buy_share(m15)
     if bs5 < MIN_BUY_SHARE_M5:
@@ -412,7 +412,7 @@ def score_pool(pool, ev_hits):
     elif pool["vol"]["m5"] >= pool["vol"]["m15"] / 3:
         score += 8
 
-    # FDV zone (0-10): middles — big enough to be real, small enough
+    # FDV zone (0-10): middles, big enough to be real, small enough
     # to run. Trending runners run bigger than fresh launches, so the
     # zone stretches to $20M (partial credit past $5M).
     mcap = pool["mcap"]
@@ -547,15 +547,15 @@ def build_text(pool, score, reasons, safety_reason, lp_badge=""):
             buys_5m=m5.get("buys", 0), sells_5m=m5.get("sells", 0),
             safety=safety_reason, is_runner=True, lp_lock=lp_badge,
             supply=supply,
-            risk_note=("⛓ BASE runner — the bot does not trade Base; "
+            risk_note=("⛓ BASE runner, the bot does not trade Base; "
                        "this card is a signal only. 💸 If this rugs, "
                        "you lose your full stake."),
             chain="base", source="base-runner",
         )
     lines = [
-        "🏃 BASE RUNNER — $%s (score %.0f/100)" % (pool["name"], score),
-        "⚡ ALREADY RUNNING — %d min old" % pool["age_min"],
-        "⚠️ HIGH RISK — real-money gamble, not a pick.",
+        "🏃 BASE RUNNER, $%s (score %.0f/100)" % (pool["name"], score),
+        "⚡ ALREADY RUNNING, %d min old" % pool["age_min"],
+        "⚠️ HIGH RISK, real-money gamble, not a pick.",
         "CA: %s" % pool["mint"],
         "mcap %s · liq %s" % (fmt(pool["mcap"] or pool["fdv"]),
                               fmt(pool["liq"])),
@@ -586,7 +586,7 @@ def main():
             # publishes nothing. Solana is never touched by this check.
             if not feed_live():
                 if not feed_paused_logged:
-                    logger.warning("base feed PAUSED by kill switch — "
+                    logger.warning("base feed PAUSED by kill switch, "
                                    "sleeping, no cards, no bus publish")
                     feed_paused_logged = True
                 time.sleep(120)

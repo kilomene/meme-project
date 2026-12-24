@@ -3,7 +3,7 @@
 
 Runs the momentum paper lane (daemon/launch_scanner/
 momentum_lane.py): $1 paper shots on runners from the EXISTING
-momentum feed — GeckoTerminal trending pools qualified by
+momentum feed, GeckoTerminal trending pools qualified by
 momentum.MomentumScanner (lowcap + established), the same fetch +
 qualifier the main scanner's _momentum_scan uses in-process. Entry
 re-checks the runner rule from fresh tape, the fail-closed safety
@@ -16,7 +16,7 @@ Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "momentum", human-only
 re-enable).
 
-Paper only. NO Telegram cards — journal/ledger only. Nothing here
+Paper only. NO Telegram cards, journal/ledger only. Nothing here
 touches real money, keys, or the user's lanes.
 Free-only: GeckoTerminal + DexScreener public endpoints.
 """
@@ -55,7 +55,7 @@ def main():
         logger.warning("momentum-trader deps missing: %s", _IMPORT_ERROR)
         return 1
     state = _mom.ensure_ledger()
-    # Register the lane's trial (idempotent) — lanes historically
+    # Register the lane's trial (idempotent), lanes historically
     # registered via backfill only; this lane registers explicitly.
     _mom.register_trial()
     # Materialize the killswitch lane entry (not halted) so the lane
@@ -74,8 +74,7 @@ def main():
     # FASTER EXITS (2026-11-20, item 1b): dedicated exit-poll thread.
     # The main loop below still polls (backstop); this thread polls
     # every ~10s while any position is <15 min old, so a slow scan
-    # can no longer delay exits. Latency-only: the same poll_exits —
-    # same decisions, same pricing, inside the pacer. Fail-soft: a
+    # can no longer delay exits. Latency-only: the same poll_exits, # same decisions, same pricing, inside the pacer. Fail-soft: a
     # missing helper leaves the previous cadence byte-identical.
     try:
         import exit_cadence as _ec

@@ -206,7 +206,7 @@ def main():
         print(json.dumps(payload, indent=2))
         return 0
 
-    print("Exit-leakage re-measurement — closes since %s (epoch %.0f)"
+    print("Exit-leakage re-measurement, closes since %s (epoch %.0f)"
           % (since_iso, since))
     print("Give-back % = (peak_mult - realized_mult) / peak_mult x 100, "
           "median over closes with peak_mult >= 1.")

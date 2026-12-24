@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# backtest — replay recorded launch histories through entry/exit rules.
+# backtest, replay recorded launch histories through entry/exit rules.
 #
 # Usage:
 #   scripts/backtest [dataset] [--min-safety N] [--tp 2:0.5,5:0.25]
 #                    [--trailing N] [--time-stop-h N]
 #
 # Paper only, no network. With no recorded dataset yet it prints a note
-# and exits 0 — the recorder builds the dataset from live paper flow.
+# and exits 0, the recorder builds the dataset from live paper flow.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"

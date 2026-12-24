@@ -4,7 +4,7 @@
 Runs the moon-bag lane (daemon/launch_scanner/moon_lane.py):
 grad_raw's every-graduation spray with NO safety gate and NO veto,
 $1 paper shots, $100 paper bankroll, NO daily cap (the bankroll
-is the limit) — EXCEPT the exit: the final 25% leg rides a 50%
+is the limit), EXCEPT the exit: the final 25% leg rides a 50%
 trailing stop (not 30%) and there is NO 24h time stop. Legs A
 (50%@2x) and B (25%@3x) and the -50% hard stop are exactly
 grad_raw's. The experiment isolates the final-leg exit so the
@@ -21,7 +21,7 @@ stream-wake thread.
 Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "moon", human-only re-enable).
 
-Paper only. NO Telegram cards — journal/ledger only, like grad_raw
+Paper only. NO Telegram cards, journal/ledger only, like grad_raw
 v1. Nothing here touches real money, keys, or the user's lanes.
 Free-only: PumpPortal public stream + GeckoTerminal + DexScreener.
 """
@@ -50,8 +50,7 @@ except ImportError as e:
     _HAS_DEPS = False
     _IMPORT_ERROR = e
 
-# P4 event recorder: fail-soft, like grad.py's reserves import —
-# a missing recorder never stops the lane.
+# P4 event recorder: fail-soft, like grad.py's reserves import, # a missing recorder never stops the lane.
 try:
     import recorder as _recorder
 except Exception:
@@ -85,8 +84,7 @@ def main():
     feed = _pp.PumpPortalFeed()
     feed.start()
 
-    # P1/P9a: armed positions (peak >= 1.5x) are priced by PUSH —
-    # accountSubscribe on their pool vaults; every swap re-prices
+    # P1/P9a: armed positions (peak >= 1.5x) are priced by PUSH, # accountSubscribe on their pool vaults; every swap re-prices
     # and re-evaluates exits on the event, not the 5s clock. The
     # loop's own poll remains as backstop with the same price_fn.
     def _armed_price_fn(chain, mint, spot_index=None):

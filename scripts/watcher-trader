@@ -14,14 +14,13 @@ Realtime by construction:
     (F2 wired through the shared f2.check choke point).
   * Heartbeat: this daemon beats into
     ~/.forex-agent/run/heartbeat.json every 2 seconds (the user's
-    ordered cadence; shared daemon/launch_scanner/heartbeat.py —
-    merged with the watchdog's sections, never clobbering them).
+    ordered cadence; shared daemon/launch_scanner/heartbeat.py, merged with the watchdog's sections, never clobbering them).
 
 Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "watcher", human-only
 re-enable).
 
-Paper only. NO Telegram cards — smart-watcher already sends them;
+Paper only. NO Telegram cards, smart-watcher already sends them;
 this arm only trades. Nothing here touches real money or keys.
 """
 import logging
@@ -46,7 +45,7 @@ except ImportError as e:
     _HAS_DEPS = False
     _IMPORT_ERROR = e
 
-TICK_S = 1.0          # bus watch cadence — a fire is decided in-cycle
+TICK_S = 1.0          # bus watch cadence, a fire is decided in-cycle
 EXIT_EVERY_S = 5.0    # ladder evaluation cadence (rt_sync's sweep par)
 
 

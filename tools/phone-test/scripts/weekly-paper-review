@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weekly-paper-review — print the structured weekly paper-trading report.
+# weekly-paper-review, print the structured weekly paper-trading report.
 #
 # Paper only, no network. Real paper closes come from the live lane
 # ledgers (USD paper); the backtest dataset feeds the judge replays only.

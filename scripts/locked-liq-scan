@@ -9,21 +9,20 @@ Solana / Base / Ethereum, and fires their CAs into the degen lane as cards.
 Every buy stays manual; the bot never trades.
 
 Stages per pool:
-  1. Prefilter  — age 10-120 min, liquidity + mcap floors, known DEX only.
-  2. LP-LOCK    — the core filter, verified on-chain, fail-CLOSED:
+  1. Prefilter, age 10-120 min, liquidity + mcap floors, known DEX only.
+  2. LP-LOCK, the core filter, verified on-chain, fail-CLOSED:
        Solana (Raydium + PumpSwap): the CANDIDATE POOL'S OWN RugCheck
        market (matched by pool address) must show lp.lpLockedPct >= 90%.
        A locked different market never rescues an unlocked/unreported
        candidate market.
        Base/ETH (V2-style): lp_lock.check_lp_lock() == "locked"
        (LP tokens burned >=90%). V3/V4 concentrated pools can never pass
-       (no LP token to verify) — honest skip, not a guess.
-  3. Safety     — safety.check_token(), fail-CLOSED on unknown.
-  4. Momentum   — already running: m15 buys, buy/sell pressure, rising.
-  5. Score/tier — modest bar (the lock IS the filter); 1 card/day/chain.
+       (no LP token to verify), honest skip, not a guess.
+  3. Safety, safety.check_token(), fail-CLOSED on unknown.
+  4. Momentum, already running: m15 buys, buy/sell pressure, rising.
+  5. Score/tier, modest bar (the lock IS the filter); 1 card/day/chain.
 
-Solana scope note: pump.fun bonding-curve tokens are excluded on purpose —
-their liquidity is program-owned by construction, so a "locked liq" scan
+Solana scope note: pump.fun bonding-curve tokens are excluded on purpose, their liquidity is program-owned by construction, so a "locked liq" scan
 would match every launch and select nothing. Graduated tokens whose
 liquidity migrated to PumpSwap (and Raydium pairs) are where the lock is
 a real, checkable differentiator. The venue is NEVER trusted on its own:
@@ -276,7 +275,7 @@ def _market_matches_venue(market_type, dex):
 def _sol_market_for_pool(rep, pool):
     """The RugCheck market entry for THIS candidate pool, or (None, "").
 
-    Primary key: pool address — RugCheck markets[].pubkey is the AMM pool
+    Primary key: pool address, RugCheck markets[].pubkey is the AMM pool
     address, identical to the GeckoTerminal pool address (verified live,
     e.g. a graduated PumpSwap pool). If the candidate carries an address
     and no market matches it, the candidate's own market is unreported:
@@ -346,7 +345,7 @@ def check_safety(pool):
 
 
 def is_running(pool):
-    """Stage 4: already running — buys flowing, pressure positive."""
+    """Stage 4: already running, buys flowing, pressure positive."""
     m15 = pool["tx"]["m15"]
     if m15["buys"] < MIN_M15_BUYS:
         return False, "only %d m15 buys" % m15["buys"]
@@ -483,7 +482,7 @@ def build_text(pool, score, reasons, safety_reason, lp_badge):
             buyers=m5.get("buyers", 0), age_min=pool["age_min"],
             buys_5m=m5.get("buys", 0), sells_5m=m5.get("sells", 0),
             safety=safety_reason, is_runner=True, lp_lock=lp_badge,
-            risk_note=("🔒 LOCKED-LIQ hunt — %s pool with verified locked "
+            risk_note=("🔒 LOCKED-LIQ hunt, %s pool with verified locked "
                        "liquidity, already running. The bot does not trade; "
                        "this card is a signal only. "
                        "💸 If this rugs, you lose your full stake." % label),
@@ -493,10 +492,10 @@ def build_text(pool, score, reasons, safety_reason, lp_badge):
                         else ""),
         )
     lines = [
-        "🔒 LOCKED-LIQ %s — $%s (score %.0f/100)"
+        "🔒 LOCKED-LIQ %s, $%s (score %.0f/100)"
         % (label.upper(), pool["name"], score),
-        "⚡ ALREADY RUNNING + LIQ LOCKED — %d min old" % pool["age_min"],
-        "⚠️ HIGH RISK — real-money gamble, not a pick.",
+        "⚡ ALREADY RUNNING + LIQ LOCKED, %d min old" % pool["age_min"],
+        "⚠️ HIGH RISK, real-money gamble, not a pick.",
         "CA: %s" % pool["mint"],
         "mcap %s · liq %s" % (fmt(pool["mcap"] or pool["fdv"]),
                               fmt(pool["liq"])),

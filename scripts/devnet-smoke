@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual devnet smoke test — proves the full execution path against
+"""Manual devnet smoke test, proves the full execution path against
 real Solana devnet.
 
 WHAT IT DOES:
@@ -10,7 +10,7 @@ WHAT IT DOES:
   3. Verifies the on-chain address matches the expected pubkey.
   4. Reads the devnet SOL balance.
   5. Builds, signs, sends and confirms a tiny SELF-transfer
-     (0.0001 SOL) — the same self-transfer the adapter performs per
+     (0.0001 SOL), the same self-transfer the adapter performs per
      devnet fill.
   6. Prints the transaction signature + explorer link.
 
@@ -63,7 +63,7 @@ def main() -> int:
     balance = ex.get_balance_sol()
     print(f"devnet balance: {balance:.9f} SOL")
     if balance < 0.001:
-        print("balance too low for smoke test — fund via "
+        print("balance too low for smoke test, fund via "
               "https://faucet.solana.com", file=sys.stderr)
         return 1
 

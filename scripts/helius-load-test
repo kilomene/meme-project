@@ -20,14 +20,14 @@ Pattern (matches the live evaluation path):
 
 Run AFTER the pacer is deployed (all daemons restarted), so the
 live bot's own traffic is paced too and shares the same token
-bucket — the load test then proves the pacer coordinates across
+bucket, the load test then proves the pacer coordinates across
 processes instead of racing the unpaced live traffic.
 
 Usage:
     scripts/helius-load-test [--minutes N] [--mint MINT]
 Exit 0 when 429s == 0, else 1. Prints a one-line summary plus a
 JSON report. Uses the real keys (live FOREX_AGENT_HOME) and the
-real pacer state file — it is a live-network test by design.
+real pacer state file, it is a live-network test by design.
 """
 import argparse
 import json
@@ -68,8 +68,8 @@ _STOP = threading.Event()
 # for this process): it returns (result, kind, elapsed) and kind
 # is "429" on a rate limit (HTTP 429 or JSON-RPC -32005/-32029).
 # (An earlier version wrapped the pacer_report module function,
-# which reserves never calls — it calls the pacer object's
-# .report() method — so it counted 0 and printed a false PASS
+# which reserves never calls, it calls the pacer object's
+# .report() method, so it counted 0 and printed a false PASS
 # while the log showed 19 real 429s. Never wrap the module
 # function for counting; count at _rpc_attempt.)
 _REAL_ATTEMPT = reserves._rpc_attempt

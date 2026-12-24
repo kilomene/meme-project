@@ -154,7 +154,7 @@ def main():
                f"{s['symbol']}: {s['drawdown_pct']:.1f}% below 30d high\n"
                f"Price: ${s['price']:.6f} | High: ${s['high_30d']:.6f}\n"
                f"Rebound: {s['rebound_pct']:.1f}% | Liq: ${s['liq']:,.0f}\n"
-               f"Paper only — no trade executed.")
+               f"Paper only, no trade executed.")
         send_telegram(msg)
         print(f"  alert sent for {s['symbol']}")
     # Save state

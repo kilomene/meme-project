@@ -10,20 +10,20 @@ Problems it cannot repair land in "problems" for the weekly CEO report.
 Detection (read-only):
   1. Every watchdog-supervised daemon alive. The supervised list is
      DERIVED from scripts/forex-watchdog + scripts/forex-daemons at run
-     time — never a second hardcoded copy that can drift.
+     time, never a second hardcoded copy that can drift.
   2. State freshness + parseability: signal bus mtime, spark_seen.json
      mtime, mirror/CEO ledger parse, killswitch state parse, and every
      *ledger*.json in the agent home parses. A freshness check whose
      component is recorded as decommissioned in the registry at
      ~/.forex-agent/decommissioned.json is skipped (reported as an ok
-     note, never a problem); removing the registry entry — or setting
-     its "decommissioned" flag false — restores the check with no code
+     note, never a problem); removing the registry entry, or setting
+     its "decommissioned" flag false, restores the check with no code
      change. A missing/corrupt registry means NO component is treated
      as decommissioned (fail toward alerting, never toward silence).
   3. Latest backup archive younger than 2.5h.
   4. Disk space on the agent home > 1GB free.
   5. DexScreener + RugCheck endpoints reachable (one light GET each).
-  6. Toolkit suite (memecoin-toolkit/run_all_tests.sh) passes — run
+  6. Toolkit suite (memecoin-toolkit/run_all_tests.sh) passes, run
      AT MOST once per 24h, gated by ~/.forex-agent/toolkit_last_check.json;
      report-only (a failure is unfixable-by-audit, never edited here).
   7. Grad entry flow (2026-11-08): the grad lanes (grad_select /
@@ -31,7 +31,7 @@ Detection (read-only):
      The 43h drought of 2026-11-06→08 was invisible to this audit
      (traders alive, killswitches unhalted, problems []) because
      entry flow was never checked. Halted lanes and lanes whose
-     trader is already dead are skipped — the halt / dead-daemon
+     trader is already dead are skipped, the halt / dead-daemon
      problem already covers those states.
 
 Repairs allowed (each logged): run `bash scripts/forex-watchdog` ONCE
@@ -71,7 +71,7 @@ RUN_DIR = os.path.join(HOME, "run")
 BUS_PATH = os.path.join(HOME, "launch_scanner", "signal_bus.jsonl")
 HEARTBEAT_PATH = os.path.join(RUN_DIR, "heartbeat.json")
 # Realtime beats (2026-10-23): watcher-trader + realtime-sync beat
-# into run/heartbeat.json every 2s. 30s = 15 missed beats — beyond
+# into run/heartbeat.json every 2s. 30s = 15 missed beats, beyond
 # that the emitter is dead/wedged, not jittering.
 HEARTBEAT_STALE_S = 30
 HEARTBEAT_SOURCES = ("realtime-sync", "watcher-trader")
@@ -205,12 +205,12 @@ def find_dead_daemons(entries=None):
 # ---- read-only checks --------------------------------------------------------
 
 SANITY_STAMP_NAME = "ledger_sanity_stamp.json"
-# A 50x multiple or a $25 P&L on a $1 paper shot is absurd — flag for
+# A 50x multiple or a $25 P&L on a $1 paper shot is absurd, flag for
 # human review (2026-10-23: a $60,749 phantom close sat in a ledger
 # while the audit reported "ok" because it only checked parseability).
 SANITY_MAX_MULT = 50.0
 SANITY_MAX_ABS_PNL = 25.0
-# Equity more than doubling between audit runs is anomalous — but
+# Equity more than doubling between audit runs is anomalous, but
 # only the part NOT explained by recorded closes is flagged
 # (principal-aware since 2026-10-24; see _check_ledger_sanity).
 SANITY_BANKROLL_JUMP = 2.0
@@ -237,7 +237,7 @@ def _write_sanity_stamp(data):
 def _check_ledger_sanity():
     """Flag-only anomaly scan of every ledger (2026-10-23). Each
     anomaly is reported ONCE (ids persist in the stamp), into
-    problems; ledgers are never edited here — a bad row is voided
+    problems; ledgers are never edited here, a bad row is voided
     by a human. Returns (ok_notes, problems). Never raises."""
     ok_notes, problems = [], []
     try:
@@ -297,7 +297,7 @@ def _check_ledger_sanity():
                     if len(problems) < SANITY_MAX_PROBLEMS:
                         problems.append(
                             "ledger anomaly: %s close %s realized=%.1fx "
-                            "pnl=$%.2f (human review — never auto-edited)"
+                            "pnl=$%.2f (human review, never auto-edited)"
                             % (name, str(c.get("mint") or "")[:12],
                                mult, pnl))
         cash = 0.0
@@ -307,7 +307,7 @@ def _check_ledger_sanity():
             pass
         # Principal-aware equity (2026-10-24): a close returns its $1
         # principal to cash, so raw cash can legitimately jump in a hot
-        # close window — the 2026-10-23 21:01 flag on grad_raw was a
+        # close window, the 2026-10-23 21:01 flag on grad_raw was a
         # false alarm caused by comparing cash alone. Equity (cash +
         # open principal) moves only via P&L, and the jump check below
         # flags only growth NOT explained by recorded closes.
@@ -368,12 +368,12 @@ def _check_ledger_sanity():
                               % (_p_cc, _c_cc))
             if _reset_why and len(problems) < SANITY_MAX_PROBLEMS:
                 problems.append(
-                    "ledger anomaly: %s RESET SIGNATURE — %s since "
+                    "ledger anomaly: %s RESET SIGNATURE, %s since "
                     "last audit; the ledger was likely re-seeded "
-                    "blank (human review — recover from verdict "
+                    "blank (human review, recover from verdict "
                     "chain / backups; never auto-edited)"
                     % (name, _reset_why))
-        # Legacy stamps stored raw cash floats — skip the jump check
+        # Legacy stamps stored raw cash floats, skip the jump check
         # once and re-stamp in the new format.
         if isinstance(prev, dict):
             try:
@@ -390,7 +390,7 @@ def _check_ledger_sanity():
                     problems.append(
                         "ledger anomaly: %s equity grew $%.2f -> $%.2f "
                         "with $%.2f unexplained by recorded closes "
-                        "since last audit (human review — never "
+                        "since last audit (human review, never "
                         "auto-edited)" % (name, prev_equity, equity,
                                           unexplained))
     new_stamp["_flagged"] = sorted(flagged)[-2000:]
@@ -435,7 +435,7 @@ def _lane_last_entry_ts(ledger_path):
     """Latest entry_ts across open positions + stored closes, or None.
 
     None covers both an unreadable file (the parseability check owns
-    that — this check stays silent) and a readable file with no
+    that, this check stays silent) and a readable file with no
     entries at all (the caller flags that separately)."""
     try:
         with open(ledger_path) as f:
@@ -463,9 +463,9 @@ def _check_entry_drought(dead_daemons=None):
 
     Reads live ledger state fresh on every run. A lane is skipped
     (ok note, never a problem) when it is halted in killswitch state
-    or its trader is already dead — those states have their own
+    or its trader is already dead, those states have their own
     problem lines. Two tiers: (1) every live lane silent longer than
-    DROUGHT_AGGREGATE_S — the shared-feed failure signature, one
+    DROUGHT_AGGREGATE_S, the shared-feed failure signature, one
     problem per silent lane; (2) a single live lane silent longer
     than DROUGHT_SINGLE_S. Each problem names the lane, the last
     entry time, and the hours silent."""
@@ -510,12 +510,12 @@ def _check_entry_drought(dead_daemons=None):
         agg = [lane for lane in live
                if ages[lane] > DROUGHT_AGGREGATE_S / 3600.0]
         if len(agg) == len(live):
-            # Tier 1: every live lane silent — shared-feed failure.
+            # Tier 1: every live lane silent, shared-feed failure.
             for lane in live:
                 last = now - ages[lane] * 3600.0
                 problems.append(
                     "entry drought: %s no entries for %.1fh (last "
-                    "entry %s) — all live grad lanes silent, "
+                    "entry %s), all live grad lanes silent, "
                     "shared-feed failure suspected"
                     % (lane, ages[lane],
                        time.strftime("%Y-%m-%d %H:%M UTC",
@@ -546,7 +546,7 @@ def _check_helius_429_alert():
     scripts/helius-429-watch writes ~/.forex-agent/helius_429_alert.json
     on its cadence; an active spike is a problem (background callers
     auto-shed, entries may stall). A missing file means the watch has
-    never run — ok_note, not a problem (the watch cron is deployed
+    never run, ok_note, not a problem (the watch cron is deployed
     separately). A stale file (>30 min) is a problem: the watch may
     have died. Never raises."""
     ok_notes, problems = [], []
@@ -569,7 +569,7 @@ def _check_helius_429_alert():
     if state.get("active"):
         problems.append(
             "HELIUS 429 SPIKE: %d 429s in the last %.0f min "
-            "(threshold %d) — background callers auto-shed; entries "
+            "(threshold %d), background callers auto-shed; entries "
             "resume when the flag lifts"
             % (state.get("count_10m", 0),
                float(state.get("window_s") or 600.0) / 60.0,
@@ -597,7 +597,7 @@ def _json_parses(path):
 #     "decommissioned_at": "...", "reason": "...", ...}}}
 # A component listed there with "decommissioned": true has its
 # freshness check skipped. Revival is data-only: remove the entry or
-# set the flag false and the check resumes on the next run — no code
+# set the flag false and the check resumes on the next run, no code
 # edit. Missing/corrupt registry -> {} (no component decommissioned):
 # the audit fails toward alerting, never toward silence.
 
@@ -678,7 +678,7 @@ def _check_toolkit_suite():
 
     Design: measured runtime ~23s (2026-10-20), so when due the suite
     runs synchronously here with TOOLKIT_TIMEOUT_S as a safety margin.
-    Report-only: failures are unfixable-by-audit — this function NEVER
+    Report-only: failures are unfixable-by-audit, this function NEVER
     edits or attempts to fix toolkit code, it only records the result
     in the stamp file and reports it.
     """
@@ -827,7 +827,7 @@ def collect_findings():
             f["problems"].append("ledger UNPARSEABLE: %s" % path)
 
     # (6b) ledger sanity: absurd closes / bankroll jumps (flag-only,
-    # never repairs — the 2026-10-23 phantom close sat in a ledger
+    # never repairs, the 2026-10-23 phantom close sat in a ledger
     # while this audit reported "ok").
     try:
         _s_ok, _s_problems = _check_ledger_sanity()
@@ -930,7 +930,7 @@ def classify_locks():
 
     Deletable = older than LOCK_STALE_S AND an flock probe succeeds
     (nobody holds it). If the probe fails or errors, the file is held /
-    left alone — when unsure, skip (mirror the flock pattern).
+    left alone, when unsure, skip (mirror the flock pattern).
     """
     out = {"deletable": [], "held": [], "fresh": []}
     try:
@@ -962,7 +962,7 @@ def find_big_logs():
     out = []
     try:
         for n in sorted(os.listdir(LOG_DIR)):
-            # Live logs only — NEVER archives. Rotating a .gz produced
+            # Live logs only, NEVER archives. Rotating a .gz produced
             # the .log.1.gz.1.gz nesting chains (found 2026-10-21).
             if n.endswith(".gz"):
                 continue
@@ -1113,7 +1113,7 @@ def main(argv=None):
                     help="print findings; perform no repairs")
     args = ap.parse_args(argv)
     if not os.path.isdir(HOME) or not os.path.exists(WATCHDOG_PATH):
-        print("self-audit: CATASTROPHIC — agent home or watchdog missing")
+        print("self-audit: CATASTROPHIC, agent home or watchdog missing")
         return 2
     try:
         entry = run_audit(dry_run=args.dry_run)

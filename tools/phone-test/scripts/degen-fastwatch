@@ -16,14 +16,14 @@ and silent blindness becomes a loud alert instead of missed runners.
 
 DESIGN:
 - Polls GeckoTerminal new_pools pages 1-2 every 30s (4 req/min;
-  feed uses ~18/min on a 5s cadence — different schedule, different
+  feed uses ~18/min on a 5s cadence, different schedule, different
   failure modes). Startup jitter offsets us from the feed.
 - Exponential backoff on fetch failures: 30s -> 60s -> 120s -> 300s max.
 - After 10 consecutive failures: Telegram "lane degraded" alert (1/hr max).
 - New pools (not in feed/watchlist/fastwatch seen sets): light filters
   (age <= 15min, feed's FDV/reserve floors) then check_safety imported
   from degen-feed (fail-CLOSED: RugCheck down/unknown = skip, never list).
-- Cards: "EARLY" (no score — too early to score, watch only) + CA +
+- Cards: "EARLY" (no score, too early to score, watch only) + CA +
   Copy CA button. No track button.
 - Dedup: own seen file + degen_outcomes.json + degen_watchlist_seen.json.
 - Caps: 20/day, 5/hour (own counters, persisted).
@@ -116,7 +116,7 @@ def send_card(text, mint):
 
 def send_blind_alert(failures):
     text = (
-        "\u26a0\ufe0f DEGEN LANE DEGRADED \u2014 pool data failing "
+        "\u26a0\ufe0f DEGEN LANE DEGRADED,  pool data failing "
         "(%d consecutive fetch failures). The lane may be missing new "
         "launches right now. Watching via backup; will alert when clear."
         % failures)
@@ -204,7 +204,7 @@ def main():
                 if mint in outcomes or mint in wl_seen:
                     continue
                 # Light filters: age + feed's FDV/reserve floors. No scoring
-                # (too early) — this is a raw early warning, watch only.
+                # (too early), this is a raw early warning, watch only.
                 age = pool.get("age_min", 999)
                 if age > MAX_AGE_MINUTES or age < 0:
                     continue
@@ -213,7 +213,7 @@ def main():
                 if pool.get("reserve", 0) < min_reserve:
                     continue
                 # RUNNER-ONLY standing rule (2026-10-18, user order):
-                # early warnings are still user-facing cards — only real
+                # early warnings are still user-facing cards, only real
                 # runners with serious liquidity. Fail-closed.
                 _rok, _rwhy = df.passes_runner_gate(pool)
                 if not _rok:
@@ -229,9 +229,9 @@ def main():
                     continue
                 mcap = pool.get("fdv", 0)
                 text = (
-                    "\u26a1 EARLY \u2014 $%s just appeared on-chain "
+                    "\u26a1 EARLY,  $%s just appeared on-chain "
                     "(~%.0f min ago, indep. check).\n"
-                    "mcap ~$%.0f \u00b7 too early to score \u2014 watch only, "
+                    "mcap ~$%.0f \u00b7 too early to score,  watch only, "
                     "not a pick.\n"
                     "CA: %s"
                     % (pool.get("name", "?"), age, mcap, mint))

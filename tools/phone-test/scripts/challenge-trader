@@ -93,7 +93,7 @@ def process_challenge(challenge_path, label):
     except Exception:
         entries_allowed = False
     if not entries_allowed:
-        logger.warning("[%s] challenge lane halted by killswitch — no new entries", label)
+        logger.warning("[%s] challenge lane halted by killswitch, no new entries", label)
     try:
         with open(TRACK_FILE) as f:
             outcomes = json.load(f)
@@ -106,7 +106,7 @@ def process_challenge(challenge_path, label):
     traded_mints = {t["mint"] for t in trades}
 
     # 2026-10-13: DIP ENTRIES for runner alerts (path 2). Runner coins are
-    # already moving — buying the alert price = buying the top. Instead:
+    # already moving, buying the alert price = buying the top. Instead:
     # watch for a pullback to <=85% of alert, enter there. Skip if it runs
     # to 2x without dipping (don't chase) or 4h pass with no dip.
     dip_watch = ch.get("dip_watch", {})
@@ -138,12 +138,12 @@ def process_challenge(challenge_path, label):
         current_price = get_price(mint)
         age_h = (time.time() - w["watch_ts"]) / 3600
         if not current_price:
-            # dead while watching — drop, no loss booked (never entered)
+            # dead while watching, drop, no loss booked (never entered)
             logger.warning("[%s] DIP-WATCH $%s died unwatched", label, w["symbol"])
             del dip_watch[mint]; continue
         mult = current_price / alert_price
         if mult <= 0.85:
-            # DIP — enter here (killswitch-gated)
+            # DIP, enter here (killswitch-gated)
             if entries_allowed:
                 size = portfolio * POSITION_PCT
                 if size > 0:
@@ -159,7 +159,7 @@ def process_challenge(challenge_path, label):
                                    size, currency)
             del dip_watch[mint]
         elif mult >= 2.0 or age_h >= 4:
-            # ran away or went stale — don't chase
+            # ran away or went stale, don't chase
             logger.warning("[%s] DIP-WATCH $%s skipped (mult=%.2f age=%.1fh)",
                            label, w["symbol"], mult, age_h)
             del dip_watch[mint]
@@ -179,7 +179,7 @@ def process_challenge(challenge_path, label):
         if not alert_price:
             continue
         # 2026-10-12: only trade high-conviction alerts. Unscored
-        # (pre-fix) alerts are skipped — they're stale anyway.
+        # (pre-fix) alerts are skipped, they're stale anyway.
         if v.get("score", 0) < MIN_TRADE_SCORE:
             continue
         # Enter position
@@ -204,7 +204,7 @@ def process_challenge(challenge_path, label):
             continue
         current_price = get_price(t["mint"])
         if not current_price:
-            # Dead — total loss
+            # Dead, total loss
             t["status"] = "closed"
             t["exit_reason"] = "rugged"
             t["exit_mult"] = 0

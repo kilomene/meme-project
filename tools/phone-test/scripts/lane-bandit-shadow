@@ -152,13 +152,13 @@ def main():
               f"E[win]={mean:.1%} sample={s_str}")
     print(f"shadow allocation: {selected}")
     if not bandit.trusted():
-        print(f"SHADOW MODE: {total}/{50} closes — not trusted yet, "
+        print(f"SHADOW MODE: {total}/{50} closes, not trusted yet, "
               "kill switch only")
     elif bandit.should_kill():
         print("KILL CRITERION MET: lanes haven't separated after 150+ "
-              "closes — bandit adds nothing, keep kill-switch-only")
+              "closes, bandit adds nothing, keep kill-switch-only")
     else:
-        print("TRUSTED: bandit separates lanes (still shadow — "
+        print("TRUSTED: bandit separates lanes (still shadow, "
               "promotion needs your go-ahead)")
 
     if verbose:

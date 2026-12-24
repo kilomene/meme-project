@@ -2,13 +2,13 @@
 """Realtime sync daemon (2026-10-21; P1/P7/P9 2026-10-23).
 
 Maintains the live tape (daemon/launch_scanner/rt_sync.py) over every
-mint the system cares about — open positions, recent bus signals — on a
+mint the system cares about, open positions, recent bus signals, on a
 ~5s sweep, and drives the mirror/CEO/grad exit engines event-style
 through their own poll_exits(price_fn) whenever an open position's price
 moves. The 120s exit daemons remain as backstop.
 
 P1/P9a (2026-10-23): ARMED positions (peak >= 1.5x) are additionally
-priced by PUSH — an accountSubscribe watcher (armed_watch.py) on their
+priced by PUSH, an accountSubscribe watcher (armed_watch.py) on their
 PumpSwap pool vaults; every swap pushes a price and wakes this loop to
 evaluate that lane's exits on the event. P7: the tape carries a
 LIVE/STALE/RECONCILING freshness state; after any sweep gap the first
@@ -45,8 +45,7 @@ except ImportError as e:  # pragma: no cover
     _HAS_ALL = False
     _IMPORT_ERROR = e
 
-# P4 event recorder: fail-soft, like grad.py's reserves import —
-# a missing recorder never stops the sync loop.
+# P4 event recorder: fail-soft, like grad.py's reserves import, # a missing recorder never stops the sync loop.
 try:
     import recorder as _recorder
 except Exception:
@@ -57,7 +56,7 @@ except Exception:
 
 # 2-second heartbeat (2026-10-23, user order): this daemon beats
 # into ~/.forex-agent/run/heartbeat.json at the ordered cadence
-# from a dedicated thread — the main loop's sweep cadence (5s,
+# from a dedicated thread, the main loop's sweep cadence (5s,
 # wake-driven) must not gate liveness proof. Fail-soft, like the
 # recorder: a missing heartbeat module never stops the sync loop.
 try:
@@ -157,7 +156,7 @@ def main():
                 ctx = health.begin_sweep(tape, watched, t0)
                 updated = _rt.refresh_tape(tape, watched, t0)
                 # P4: one quote record per open-position mint per
-                # sweep (the sweep IS the cadence — no extra throttle
+                # sweep (the sweep IS the cadence, no extra throttle
                 # needed). Bus-only / tracked mints are not recorded.
                 if _recorder is not None:
                     for _mint, _row in watched.items():

@@ -6,7 +6,7 @@ counts the Helius 429s in the last 10 minutes via the pacer state.
 More than 5 is a spike: the alert state file is written
 (~/.forex-agent/helius_429_alert.json, read by the self-audit),
 the event is logged loudly, and the user gets ONE Telegram ping
-on the transition into active — an ongoing spike does not spam.
+on the transition into active, an ongoing spike does not spam.
 
 Exit 1 while a spike is active (so cron logs it), 0 otherwise.
 Never raises; a broken pacer state reports inactive.
@@ -32,13 +32,13 @@ def main():
     count = state.get("count_10m", 0)
     # AUTO-QUIET (advanced build, piece 10, 2026-11-21): the quiet
     # switch decides for itself. At >=5 429s/10min it engages quiet
-    # for 1h (bounded, NOT the manual 12h — a wrong auto-engage
+    # for 1h (bounded, NOT the manual 12h, a wrong auto-engage
     # self-corrects at the next probe); it releases when a probe
     # succeeded and 429s are back below 5. The decision is
     # journal-only (switches.auto_quiet_decision); this script
     # performs the action and journals it to switch_log.jsonl.
-    # Quiet SHEDS Helius calls — the lanes keep trading on the
-    # public-RPC fallback — it never switches endpoints to evade
+    # Quiet SHEDS Helius calls, the lanes keep trading on the
+    # public-RPC fallback, it never switches endpoints to evade
     # a rate limit. A failure here must never break the alert watch.
     try:
         from switches import auto_quiet_decision, log_switch

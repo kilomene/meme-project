@@ -6,8 +6,8 @@ lane's CURRENT state from its live ledger (closes count, expectancy
 over closes, net pnl, bankroll/state/verdict where the ledger
 carries them), so the chain starts today with an auditable anchor.
 
-Historical closes are NOT individually backfilled — they predate the
-chain — and every checkpoint payload says exactly that.
+Historical closes are NOT individually backfilled, they predate the
+chain, and every checkpoint payload says exactly that.
 
 Idempotent: a lane that already has a checkpoint record on the chain
 is skipped, so re-running never duplicates anchors. Ledgers are only

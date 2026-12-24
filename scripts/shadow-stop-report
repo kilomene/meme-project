@@ -2,15 +2,14 @@
 """Shadow-stop report (2026-11-20, faster-exits item 1c).
 
 Compares the SHADOW tighter early stop (-30% within the first 15
-min after entry) against what the live lanes actually realized —
-per lane, from the paper ledgers. Read-only: no ledger writes, no
+min after entry) against what the live lanes actually realized, per lane, from the paper ledgers. Read-only: no ledger writes, no
 network, no live decisions. The shadow never exited anything; this
 script only replays the counterfactual from what was journaled.
 
 For each close it reports:
 - covered: closes whose early window is observable (a live
   shadow_stop field, or a quote journal starting within 2 min of
-  entry — closes keep only the last 10 journal entries, so older
+  entry, closes keep only the last 10 journal entries, so older
   closes usually have no early coverage and are counted, not
   guessed at).
 - crossed: covered closes where the shadow stop would have fired.
@@ -132,7 +131,7 @@ def main():
         print(json.dumps(rows, indent=1))
         return 0
     print("SHADOW STOP REPORT: -%d%% within first %.0f min "
-          "(shadow only — live exits unchanged)"
+          "(shadow only, live exits unchanged)"
           % (round((1 - args.stop_mult) * 100), args.window / 60))
     print("Ledger home: %s" % HOME)
     tot = {"closes": 0, "covered": 0, "crossed": 0, "saved_n": 0,
@@ -161,7 +160,7 @@ def main():
                  tot["cut_usd"], "+" if tot["net_usd"] >= 0 else "-",
                  abs(tot["net_usd"])))
         print("NOTE: 'covered' is small because closes keep only the "
-              "last 10 journal entries — most old closes cannot show "
+              "last 10 journal entries, most old closes cannot show "
               "their early window. Coverage grows as the live "
               "shadow_stop field accumulates on new closes.")
     return 0

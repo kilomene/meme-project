@@ -299,9 +299,9 @@ def maybe_alert(deployer, stats, kind, target, state):
     if kind == "funding":
         rate_pct = min(100, round(stats["rate"] * 100))
         text = (
-            "\U0001f6a8 LAUNCH RADAR — deployer %s "
+            "\U0001f6a8 LAUNCH RADAR, deployer %s "
             "(%d launches, %d%% 2x rate) just funded a FRESH wallet "
-            "(%s). Launch likely in minutes. Nothing to buy yet — "
+            "(%s). Launch likely in minutes. Nothing to buy yet, "
             "CA to follow."
             % (addr6, stats["launches"], rate_pct,
                target[:6]))
@@ -311,7 +311,7 @@ def maybe_alert(deployer, stats, kind, target, state):
         # A rate can never exceed 100%.
         rate_pct = min(100, round(stats["rate"] * 100))
         text = (
-            "\U0001f6a8 LAUNCH RADAR — deployer %s "
+            "\U0001f6a8 LAUNCH RADAR, deployer %s "
             "(%d launches, %d%% 2x rate) just created a mint. "
             "Launch likely in minutes. Vet before any buy.\n"
             "CA: %s"

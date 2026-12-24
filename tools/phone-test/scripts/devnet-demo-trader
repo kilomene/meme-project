@@ -13,9 +13,8 @@ grad_raw keys are lane-scoped), so one coin open in two lanes mirrors
 twice, once per lane. grad_raw is halted, so it mirrors nothing
 until an explicit unhalt order; it is wired, not firing.
 
-WHAT THIS PROVES: the execution path on real chain rails — sign,
-submit, land, confirm, handle failures, halt on persistent failure —
-in real time, alongside the paper lane.
+WHAT THIS PROVES: the execution path on real chain rails, sign,
+submit, land, confirm, handle failures, halt on persistent failure, in real time, alongside the paper lane.
 
 WHAT THIS DOES NOT PROVE: profit on chain. There is no memecoin DEX
 liquidity on devnet, so no swap ever happens here; the transfers are
@@ -24,8 +23,8 @@ per devnet fill).
 
 WHAT THE TRADING MIRROR ADDS (v1, 2026-10-30, user-ordered;
 3 lanes 2026-10-31): a SOL-denominated demo trading account that
-behaves like a real account — entries, exits, realized P&L, a moving
-demo balance — by mirroring paper trades into its own ledger
+behaves like a real account, entries, exits, realized P&L, a moving
+demo balance, by mirroring paper trades into its own ledger
 (~/.forex-agent/devnet_demo_trading_ledger.json). grad_select keeps
 the top-level account; tranche and grad_raw each get a sub-account
 under "lanes", so per-lane demo P&L stays attributable. The demo balance is

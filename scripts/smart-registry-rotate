@@ -2,15 +2,14 @@
 """14-day smart-wallet registry rotation (2026-10-17 rebuild).
 
 Re-scores every wallet on trailing-30d FOLLOWER P&L (what following the
-wallet would have done to YOUR money — not the wallet's own P&L):
+wallet would have done to YOUR money, not the wallet's own P&L):
 
   MUTE (auto, reversible, loud): n_follows >= 10 and avg_net <= -0.20.
       A proven loser as a follow target stops feeding the watcher.
-  STALE (report only): zero buys in 30d. Dormant, not necessarily dead —
-      the user decides via /smartremove; never auto-muted.
+  STALE (report only): zero buys in 30d. Dormant, not necessarily dead, the user decides via /smartremove; never auto-muted.
   KEEP: everything else.
 
-Never deletes wallets — mute only, and unmuting is one flag flip.
+Never deletes wallets, mute only, and unmuting is one flag flip.
 Idempotent: records last_rotation_ts; no-ops unless 14+ days elapsed
 (first run always acts). Safe to run daily from cron.
 
@@ -157,16 +156,16 @@ def main():
     for wallet, a in actions.items():
         name = a["label"] or wallet[:10]
         if a["action"] == "mute":
-            lines.append("• %s — MUTED: %d follows, avg %+.1f%%/follow" % (
+            lines.append("• %s, MUTED: %d follows, avg %+.1f%%/follow" % (
                 name, a["n_follows"], a["avg_net"] * 100))
         elif a["action"] == "stale":
-            lines.append("• %s — STALE: 0 buys in 30d (kept, needs /smartremove decision)" % name)
+            lines.append("• %s, STALE: 0 buys in 30d (kept, needs /smartremove decision)" % name)
         else:
-            lines.append("• %s — keep: %d follows, avg %+.1f%%" % (
+            lines.append("• %s, keep: %d follows, avg %+.1f%%" % (
                 name, a["n_follows"], a["avg_net"] * 100))
     lines.append("")
     lines.append("Discovery proposals: %d candidate(s)%s" % (
-        n_props, " — registry needs fresh blood" if n_props == 0 else ""))
+        n_props, ", registry needs fresh blood" if n_props == 0 else ""))
     if muted_now and not dry:
         lines.append("Muted %d wallet(s); unmute by clearing the 'muted' flag "
                      "in smart_wallets.json." % len(muted_now))

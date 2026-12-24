@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""degen-runner — hunts coins ALREADY RUNNING (path 3).
+"""degen-runner, hunts coins ALREADY RUNNING (path 3).
 
 The launch hunter (degen-feed) buys breakouts at minute 8-15 and goes 0/30.
-This watches for coins 30min-6h old with SUSTAINED multi-hour momentum —
-the KACY pattern (25x over 2h). You don't need to be first if you catch
+This watches for coins 30min-6h old with SUSTAINED multi-hour momentum, the KACY pattern (25x over 2h). You don't need to be first if you catch
 hour 1 of a 5-hour run.
 
 Polls GeckoTerminal new_pools pages 4-8 (older pools) every 2 min.
@@ -85,7 +84,7 @@ def _parse_pools(data, now):
     return pools
 
 def check_safety(mint):
-    """Fail-closed RugCheck — same bar as degen-feed."""
+    """Fail-closed RugCheck, same bar as degen-feed."""
     try:
         req = urllib.request.Request(
             "https://api.rugcheck.xyz/v1/tokens/%s/report" % mint,
@@ -131,7 +130,7 @@ def main():
     while True:
         try:
             now = datetime.now(timezone.utc)
-            # deeper pages, slower cadence — runners don't vanish in seconds
+            # deeper pages, slower cadence, runners don't vanish in seconds
             merged, mints = [], set()
             for page in (4, 5, 6):
                 data = _fetch_pool_page(page)
@@ -154,7 +153,7 @@ def main():
                     "Age: %.0f min | already running\n"
                     "MCap: $%.0f | Liq: $%.0f\n"
                     "h1: %+.0f%% | h6: %+.0f%%\n"
-                    "Dip-entry armed — trader waits for pullback\n"
+                    "Dip-entry armed, trader waits for pullback\n"
                     "CA: <code>%s</code>"
                     % (p["name"], p["age_min"], p["fdv"], p["reserve"],
                        p["chg_h1"], p["chg_h6"], mint))

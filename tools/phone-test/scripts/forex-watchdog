@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# forex-watchdog — keep the paper-trading daemons alive + heartbeat.
+# forex-watchdog, keep the paper-trading daemons alive + heartbeat.
 #
 # Intended to run every few minutes from the platform scheduler.
 #   - `forex-daemons start` is idempotent: already-running daemons are a
@@ -29,14 +29,14 @@ before="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 start_out="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" start 2>&1)" || exit 2
 after="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 
-# Degen feed v1: RETIRED 2026-10-14 — 1 win in 101 cards, replaced by Degen v2.
+# Degen feed v1: RETIRED 2026-10-14, 1 win in 101 cards, replaced by Degen v2.
 # (Removed from watchdog; do not restart.)
 
 # degen-feed stanza DISABLED 2026-10-30 (degen lane permanent kill, user order: lane not useful, remove forever; do not re-enable without his explicit word).
 # # Degen feed v3: Solana early-launch -> degen lane cards.
 # # NOTE 2026-10-17: found dead since 2026-10-14 (crashed 7 min after start,
 # # no supervisor covered it, degen-health has no cron). Added to watchdog
-# # supervision — this is one of the two Solana card feeds the user gambles
+# # supervision, this is one of the two Solana card feeds the user gambles
 # # on; it must not silently die. Standalone, not in forex-daemons.
 # if ! pgrep -f "scripts/degen-feed$" > /dev/null 2>&1; then
 #     cd "$AGENT_ROOT" || exit 2
@@ -47,7 +47,7 @@ after="$(FOREX_AGENT_HOME="$HOME_DIR" "$DAEMONS_BIN" status 2>&1)" || exit 2
 # fi
 
 # Degen peak tracker: intraday peak multiples for the nightly learner.
-# REVIVED 2026-10-23 — it was wrongly retired 2026-10-14 "with Degen v1"
+# REVIVED 2026-10-23, it was wrongly retired 2026-10-14 "with Degen v1"
 # while the v3 learner still depends on its peaks; with no supervisor
 # roster entry and no cron it stayed dead for 9 days. Primary keeper is
 # now the resident supervisor roster; this stanza is the fallback (same
@@ -60,7 +60,7 @@ if ! pgrep -f "scripts/degen-peak-tracker" > /dev/null 2>&1; then
     after="$after + degen-peak-tracker"
 fi
 
-# Smart watcher: PERMANENTLY SHUT DOWN 2026-10-29 — full smart-money
+# Smart watcher: PERMANENTLY SHUT DOWN 2026-10-29, full smart-money
 # shutdown (user order): watcher + smart_select trial gone; smart money
 # adds no proven value (watcher v1/v2 KILLED, copy cards killed
 # 2026-10-29). Removed from the supervisor roster. Do NOT restart.
@@ -73,12 +73,12 @@ fi
 #     after="$after + smart-watcher"
 # fi
 
-# Stacker feed: RETIRED 2026-10-23 — lane KILLED on the 2026-10-22
+# Stacker feed: RETIRED 2026-10-23, lane KILLED on the 2026-10-22
 # verdict (7 closes, -$11.79, 0 wins); removed from the supervisor
 # roster and killswitch lane "stacker" halted. Do NOT restart.
 # (Ledger kept on disk as evidence; 7 stale position entries remain.)
 
-# Wallet monitor: DISABLED 2026-10-14 — PumpPortal now requires API key
+# Wallet monitor: DISABLED 2026-10-14, PumpPortal now requires API key
 # funded with 0.02 SOL for subscribeAccountTrade (free-only block).
 # Real-time wallet coverage via smart-watcher (Helius polling) instead.
 # Re-enable when PumpPortal key is funded.
@@ -167,8 +167,7 @@ fi
 
 # Graduation RAW trader: the friend's exact no-gate game, head-to-head with
 # the gated grad-trader (2026-10-23, user-ordered "Build the every-graduation
-# lane now"). Buys EVERY pump.fun graduation — NO safety gate, NO veto —
-# so the friend's coins are a subset and can't be missed. Live PumpPortal
+# lane now"). Buys EVERY pump.fun graduation, NO safety gate, NO veto, # so the friend's coins are a subset and can't be missed. Live PumpPortal
 # migration stream + GT backfill; $1 paper shots, user's ladder,
 # killswitch lane "grad_raw", pre-registered 100-close verdict. NO cards.
 # Standalone daemon, not in forex-daemons. Check and restart.
@@ -225,7 +224,7 @@ if ! pgrep -f "scripts/tranche-protect-trader" > /dev/null 2>&1; then
     after="$after + tranche-protect-trader"
 fi
 # Live10 demo mirror: the $10 demo account split across the live
-# lanes (2026-11-02, user-ordered correction — NOT $10 each, one
+# lanes (2026-11-02, user-ordered correction, NOT $10 each, one
 # $10 split: $2.50 each to grad_select, tranche, tranche_protect,
 # grad_raw). Mirrors those lanes' paper closes at $1 stakes
 # (paper $25 trades scaled by 1/25); killswitch lane "live10",
@@ -249,7 +248,7 @@ if ! pgrep -f "scripts/raw-tight-trader" > /dev/null 2>&1; then
     after="$after + raw-tight-trader"
 fi
 
-# MIMIC STANZA COMMENTED OUT 2026-11-02 (permanent kill, user order — never restart)
+# MIMIC STANZA COMMENTED OUT 2026-11-02 (permanent kill, user order, never restart)
 # # Mimic trader: the traced outside bot's launch game on paper
 # # (2026-11-01, user-ordered). Unfiltered launch spray from the
 # # PumpPortal new-token stream, live-quote entries, $25 paper shots,
@@ -266,9 +265,9 @@ fi
 # fi
 
 
-# MIMIC STANZA COMMENTED OUT 2026-11-02 (permanent kill, user order — never restart)
+# MIMIC STANZA COMMENTED OUT 2026-11-02 (permanent kill, user order, never restart)
 # # Mimic-edge trader: the redesigned mimic lane (2026-11-01,
-# # user-ordered) — TWAP sequenced-sell exit, -25% stop, 60min max
+# # user-ordered), TWAP sequenced-sell exit, -25% stop, 60min max
 # # hold, copycat/serial launch filter; killswitch lane
 # # "mimic_edge", pre-registered 100-close verdict. NO cards.
 # # Standalone daemon, not in forex-daemons. Check and restart.
@@ -283,9 +282,9 @@ fi
 # fi
 
 
-# MIMIC STANZA COMMENTED OUT 2026-11-02 (permanent kill, user order — never restart)
+# MIMIC STANZA COMMENTED OUT 2026-11-02 (permanent kill, user order, never restart)
 # # Mimic-edge2 trader: the thorough fix of edge's three limits
-# # (2026-11-02, user-ordered) — TWAP 64 slices at 4/poll (~80s)
+# # (2026-11-02, user-ordered), TWAP 64 slices at 4/poll (~80s)
 # # + 8/poll below 0.90x; killswitch lane "mimic_edge2",
 # # pre-registered 100-close verdict. NO cards.
 # # Standalone daemon, not in forex-daemons. Check and restart.
@@ -360,16 +359,16 @@ if ! pgrep -f "scripts/position-tracker" > /dev/null 2>&1; then
     after="$after + position-tracker"
 fi
 
-# Eagle Eye 3-engine: RETIRED 2026-10-23 — audit verified their output
+# Eagle Eye 3-engine: RETIRED 2026-10-23, audit verified their output
 # has no consumer in the card path or alerts; removed from the
 # supervisor roster. Do NOT restart.
 # (Was: silent market-wide momentum data layer, 3 engines on shared
-# SQLite WAL — discovery 'new', momentum 'trending', smartflow
+# SQLite WAL, discovery 'new', momentum 'trending', smartflow
 # 'established'.)
 # Legacy single-engine eagle-eye: RETIRED 2026-10-14, replaced by 3 engines.
 
 # Degen watchlist v1: RETIRED 2026-10-14 with Degen v1.
-# Degen peak tracker: NOT retired — REVIVED 2026-10-23 (see stanza above;
+# Degen peak tracker: NOT retired, REVIVED 2026-10-23 (see stanza above;
 # the nightly learner labels winners from its peaks).
 # Degen fastwatch v1: RETIRED 2026-10-14 with Degen v1.
 # Degen runner v1: RETIRED 2026-10-14 with Degen v1.
@@ -392,7 +391,7 @@ fi
 # Wedge detection: a stale SQLite journal means a daemon is holding an
 # uncommitted write transaction, which blocks every other writer until
 # the process dies. The hourly backup only ever reads, so a journal
-# older than 2 minutes is never legitimate — find the holder and
+# older than 2 minutes is never legitimate, find the holder and
 # restart that daemon. (2026-09-29: four wedges, all previously needed
 # a manual kill -9 because the wedged process still looked "alive".)
 JOURNAL="$HOME_DIR/storage/local.db-journal"
@@ -423,7 +422,7 @@ import json, sys, datetime
 # Preserve the realtime "beats" section (2026-10-23): the trading
 # arm and realtime-sync beat into this same file every 2 seconds
 # (daemon/launch_scanner/heartbeat.py). The watchdog owns
-# checked_at/daemons/actions only — clobbering beats would blind
+# checked_at/daemons/actions only, clobbering beats would blind
 # the cadence consumers (self-audit freshness check).
 hb = {}
 try:

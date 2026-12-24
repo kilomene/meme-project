@@ -6,7 +6,7 @@ Sets, clears, or reports the fleet-wide Helius quiet period
 pacer refuses every Helius token fleet-wide, so entries run on
 the public-RPC fallback only and the armed-watch WSS handshake
 pauses; after `until`, exactly one caller claims the single
-probe — a success clears quiet, a 429 re-enters quiet for 12h.
+probe, a success clears quiet, a 429 re-enters quiet for 12h.
 
 This script only writes the state file. It never makes network
 calls, never reads a key, and never touches a daemon. Restart
@@ -55,7 +55,7 @@ def _print_status(st):
         print("quiet ACTIVE until %s (%.1fh left)"
               % (_fmt_ts(until), left / 3600.0))
     elif active:
-        print("quiet EXPIRED (probe pending — next caller probes)")
+        print("quiet EXPIRED (probe pending, next caller probes)")
     else:
         print("quiet INACTIVE")
     print("reason: %s" % (st.get("reason") or "-"))

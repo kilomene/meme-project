@@ -27,7 +27,7 @@ def load_lane_pnl(lane: str):
         except FileNotFoundError:
             return []
     elif lane == "degen":
-        # Degen: use peaks file — peak multiple vs 1.0 determines win/loss
+        # Degen: use peaks file, peak multiple vs 1.0 determines win/loss
         # win = peak >= 3.0 (the lane's target)
         path = os.path.join(HOME, "degen_peaks.json")
         try:

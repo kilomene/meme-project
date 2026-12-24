@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Degen peak tracker: intraday peak-multiple measurement for the degen lane.
 
-The nightly learner only sees each coin's price at 3 AM — a coin that ran
+The nightly learner only sees each coin's price at 3 AM, a coin that ran
 20x at noon and crashed by night counts as a loser. That hides the truth
 about whether the lane is actually spotting runners.
 
@@ -9,7 +9,7 @@ This daemon polls every 10 minutes and records the HIGHEST multiple each
 alerted coin reached since its alert (peak_mult), so the learner can answer:
 "how many of our cards actually ran?"
 
-Writes /home/hatch/.forex-agent/degen_peaks.json (separate file — never
+Writes /home/hatch/.forex-agent/degen_peaks.json (separate file, never
 touches degen_outcomes.json, avoiding multi-writer corruption).
 
 Polls mints alerted in the last 48h (fresh runners), plus mints in the
@@ -24,7 +24,7 @@ it and the learner silently fell back to unstable close multiples.
 It is now in the supervisor roster (+ watchdog fallback). Retention is
 also fixed: entries used to be PRUNED at 48h, so no peak could ever
 label an older graded outcome; peaks now persist for 90 days (polling
-still only covers the first 48h — the peak is captured while fresh and
+still only covers the first 48h, the peak is captured while fresh and
 then kept durably for the learner).
 """
 import json
@@ -85,7 +85,7 @@ def load_json(path, default):
 
 def prune_peaks(peaks, now):
     """Drop only peaks past the long retention horizon (90d), NOT the
-    48h polling window — a peak recorded while a coin was fresh must
+    48h polling window, a peak recorded while a coin was fresh must
     stay available for as long as the learner may grade that outcome.
     Returns the list of dropped mints."""
     stale = [m for m, p in peaks.items()
@@ -193,7 +193,7 @@ def cycle():
                 updated += 1
         time.sleep(REQ_GAP_SECS)
 
-    # Retention prune only (90d) — peaks persist for learner grading
+    # Retention prune only (90d), peaks persist for learner grading
     # long after the 48h polling window closes.
     stale = prune_peaks(peaks, now)
 

@@ -2,7 +2,7 @@
 """Mimic trader daemon (2026-11-01, user-ordered).
 
 Runs the mimic lane (daemon/launch_scanner/mimic.py): the traced
-outside bot's launch game on paper — buy new pump.fun tokens at
+outside bot's launch game on paper, buy new pump.fun tokens at
 launch from the live PumpPortal new-token stream, priced from the
 live quote at decision time with honest adverse fills, $25 paper
 shots, the user's standard exit ladder, $500 paper bankroll, 20
@@ -24,7 +24,7 @@ is the honest price for them.
 Pre-registered verdict: at 100 closes, expectancy <= 0 halts the
 lane permanently (killswitch lane "mimic", human-only re-enable).
 
-Paper only. NO Telegram cards — journal/ledger only. Nothing here
+Paper only. NO Telegram cards, journal/ledger only. Nothing here
 touches real money, keys, or the user's lanes. Free-only:
 PumpPortal public stream + DexScreener/tape quotes.
 """

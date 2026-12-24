@@ -51,7 +51,7 @@ MIN_WINNERS_WITH_FEATURES = 10
 # keys (2026-10-25 fix): tracker-style records (smart-watcher etc.)
 # carry a non-empty components dict of raw tape fields (buys_m5,
 # chg_m5, ...) with none of these keys, and the old non-empty check
-# counted them as featured winners — so with 0 genuine winners the
+# counted them as featured winners, so with 0 genuine winners the
 # stats read winners 0.0 on every signal and ratcheted every weight
 # to the floor on missing-data noise (Oct 23 + Oct 25 runs).
 SCORE_COMPONENTS = ["freshness", "buy_pressure", "buyer_count",
@@ -69,8 +69,7 @@ def record_has_components(rec):
     Missing components are NOT zeros (audit 2026-10-23): a record
     without components must be skipped in signal-stat computation,
     never averaged in as 0 on every signal. A non-empty dict of
-    non-score fields (tracker tape fields) is equally NOT features —
-    it must contain at least one SCORE_COMPONENTS key (fix 2026-10-25).
+    non-score fields (tracker tape fields) is equally NOT features, it must contain at least one SCORE_COMPONENTS key (fix 2026-10-25).
     """
     comps = rec.get("components") if isinstance(rec, dict) else None
     if not isinstance(comps, dict):
@@ -153,7 +152,7 @@ def main():
 
     # Intraday peaks (degen-peak-tracker): the highest multiple each coin
     # reached since its alert. A coin that ran 20x at noon and crashed by
-    # 3 AM is still a spotted runner — the crash is an exit problem,
+    # 3 AM is still a spotted runner, the crash is an exit problem,
     # not a spotting problem. Winners are labeled on PEAK.
     try:
         with open(PEAKS_FILE) as f:
@@ -174,8 +173,7 @@ def main():
         now_fdv = get_current_fdv(mint)
         close_mult = (now_fdv / alert_fdv) if now_fdv > 0 else 0
         if peak <= 0:
-            # No peak data yet (tracker not running long enough) —
-            # fall back to the snapshot so learning never stalls.
+            # No peak data yet (tracker not running long enough), # fall back to the snapshot so learning never stalls.
             # Dead/rugged (no price): honest loser at 0x.
             peak = close_mult
         resolved.append({
@@ -199,7 +197,7 @@ def main():
     win_rate = len(winners) / len(resolved)
 
     # Component-less records (e.g. every smart-watcher record) are
-    # EXCLUDED from signal stats — missing is not 0 (audit 2026-10-23).
+    # EXCLUDED from signal stats, missing is not 0 (audit 2026-10-23).
     featured = [r for r in resolved if r["has_components"]]
     n_excluded = len(resolved) - len(featured)
     feat_winners = [r for r in winners if r["has_components"]]
@@ -215,7 +213,7 @@ def main():
     for w in sorted(winners, key=lambda r: -r["mult"])[:10]:
         log_change("  RUNNER: $%s peak %.1fx (close %.1fx)" % (
             w["symbol"], w["mult"], w["close_mult"]))
-    # Runner tiers by peak — the true "how many coins ran" count
+    # Runner tiers by peak, the true "how many coins ran" count
     for label, th in [("10x+", 10), ("20x+", 20), ("50x+", 50)]:
         n = sum(1 for r in resolved if r["mult"] >= th)
         if n:
@@ -241,7 +239,7 @@ def main():
     # WITH components exist in the resolved set. Log the gate out loud
     # so the nightly log shows WHY nothing changed.
     if is_gated(len(feat_winners)):
-        log_change("gated: %d winners-with-features < %d — no changes" % (
+        log_change("gated: %d winners-with-features < %d, no changes" % (
             len(feat_winners), MIN_WINNERS_WITH_FEATURES))
         if DRY_RUN:
             print("DRY-RUN SUMMARY resolved=%d excluded_component_less=%d "

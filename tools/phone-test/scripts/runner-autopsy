@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""runner-autopsy — funnel autopsy for a single mint/CA.
+"""runner-autopsy, funnel autopsy for a single mint/CA.
 
 Faithful replay: loads each lane's REAL stage functions (the same code
 that fires your cards) and runs them against the coin's live
@@ -102,7 +102,7 @@ def dexscreener_fallback(chain, mint):
     """Gecko-shaped pool record built from DexScreener.
 
     Gecko's /tokens/{id}/pools route 404s on tokens it has not indexed
-    yet — exactly the fresh runners this autopsy gets handed (DACITY,
+    yet, exactly the fresh runners this autopsy gets handed (DACITY,
     2026-10-20: the autopsy FATAL'd instead of reporting). Fall back to
     DexScreener's best-liquidity pair and synthesize the Gecko shape
     the lane funnels consume. Returns (net, token_id, data, err).
@@ -249,7 +249,7 @@ def lane_degen(raw, data, mint):
         if dex not in ("pump-fun", "raydium", "pumpswap"):
             why.append("dex '%s' not in lane's universe (pump-fun/raydium/pumpswap)" % dex)
         if age is not None and age > 30:
-            why.append("age %.0fmin — lane only evaluates pools <=30min old" % age)
+            why.append("age %.0fmin, lane only evaluates pools <=30min old" % age)
         if not mint.endswith("pump"):
             why.append("mint is not a pump-fun mint")
         stage(stages, "intake (_parse_pools)", False,
@@ -283,7 +283,7 @@ def lane_degen(raw, data, mint):
         return pool, stages
     if intel.get("holder_conc", 0) > 80:
         stage(stages, "holder concentration <=80%", False,
-              "%.0f%% — whale dump risk" % intel["holder_conc"])
+              "%.0f%%, whale dump risk" % intel["holder_conc"])
         return pool, stages
     stage(stages, "holder concentration <=80%", True,
           "%.0f%%" % intel.get("holder_conc", 0))
@@ -410,7 +410,7 @@ def lane_locked_liq(chain, data, mint):
               (badge + " " + detail).strip() if not ok else badge)
     except Exception as e:
         stage(stages, "LP lock (>=90% burned/locked)", None,
-              "UNKNOWN — on-chain check failed: %s" % e)
+              "UNKNOWN, on-chain check failed: %s" % e)
         return pool, stages
     if not ok:
         return pool, stages
@@ -453,10 +453,10 @@ def standing_rule_verdict(pool_like, safety_ok, safety_detail):
     out = []
     out.append(("liquidity >= $25k", liq >= RUNNER_LIQ,
                 "%s%s" % (fmt_usd(liq),
-                          "" if liq >= RUNNER_LIQ else " — BELOW BAR")))
+                          "" if liq >= RUNNER_LIQ else ", BELOW BAR")))
     out.append(("mcap >= $50k", mcap >= RUNNER_MCAP,
                 "%s%s" % (fmt_usd(mcap),
-                          "" if mcap >= RUNNER_MCAP else " — BELOW BAR")))
+                          "" if mcap >= RUNNER_MCAP else ", BELOW BAR")))
     mom_ok, mom_d = None, "no momentum data"
     if chg_m15 is not None or chg_h1 is not None:
         m15 = chg_m15 or 0
@@ -464,7 +464,7 @@ def standing_rule_verdict(pool_like, safety_ok, safety_detail):
         mom_ok = (m15 > 0 or h1 > 0)
         mom_d = "m15=%s h1=%s%s" % (
             fmt_pct(m15), fmt_pct(h1),
-            "" if mom_ok else " — NOT RISING")
+            "" if mom_ok else ", NOT RISING")
     out.append(("rising (m15>0 or h1>0)", bool(mom_ok), mom_d))
     out.append(("safe contract (fail-closed)", bool(safety_ok), safety_detail))
     return out
@@ -498,7 +498,7 @@ def seen_history(chain_key, mint):
                 hits.append(fn)
     # Dict-shaped sighting ledgers + the judge's replay dataset: this
     # is where a "bot saw it but never carded it" coin actually shows
-    # up — the list-only check used to report NO for coins the bot had
+    # up, the list-only check used to report NO for coins the bot had
     # in fact evaluated (DACITY was in all three, 2026-10-20).
     for fn in ("launch_scanner/smart_convergence.json",
                "stacker_track.json", "spark_seen.json"):
@@ -606,7 +606,7 @@ def print_stages(title, stages):
         mark = "PASS" if ok is True else ("FAIL" if ok is False else "????")
         line = "  [%s] %s" % (mark, name)
         if detail:
-            line += " — %s" % detail
+            line += ", %s" % detail
         print(line)
 
 
@@ -630,7 +630,7 @@ def main():
     net, token_id, data, err = resolve_pool(chain, mint)
     if err:
         # Fail-soft (2026-10-20): a Gecko indexing gap must not kill
-        # the autopsy — fall back to DexScreener-shaped pool data.
+        # the autopsy, fall back to DexScreener-shaped pool data.
         net, token_id, data, derr = dexscreener_fallback(chain, mint)
         if derr:
             print("\nFATAL: %s | fallback: %s" % (err, derr))
@@ -677,7 +677,7 @@ def main():
         print("  [info] trigger-based: fires ONLY when a tracked smart wallet")
         print("         buys the mint; convergence = 2 independent wallets")
         print("         within 5 min; a blocked first attempt retries for")
-        print("         30 min (2026-10-20). No historical replay possible —")
+        print("         30 min (2026-10-20). No historical replay possible,")
         print("         seen-history below shows whether it ever evaluated it.")
     elif net == "base":
         pool, stages = _evm_lane("base-runner-feed", data, mint)
@@ -713,7 +713,7 @@ def main():
         mark = "PASS" if ok else "FAIL"
         if not ok:
             rule_all = False
-        print("  [%s] %s — %s" % (mark, crit, detail))
+        print("  [%s] %s, %s" % (mark, crit, detail))
     print("  => rule verdict NOW: %s" % ("PASS" if rule_all else "FAIL"))
 
     # ---- history ----
@@ -721,9 +721,9 @@ def main():
     hits = seen_history({"solana": "solana", "base": "base",
                          "eth": "eth"}[net], mint)
     if hits:
-        print("  YES — evaluated before, in: %s" % ", ".join(hits))
+        print("  YES, evaluated before, in: %s" % ", ".join(hits))
     else:
-        print("  NO — this mint is in none of the lane seen-files.")
+        print("  NO, this mint is in none of the lane seen-files.")
         print("      (seen-files rotate; absence = never evaluated or rotated out)")
     print("\n== HISTORY: did any lane ever card it? ==")
     entry = ledger_history(mint)
@@ -733,10 +733,10 @@ def main():
         src = entry.get("source", "?")
         where = entry.get("_where", "mirror ledger")
         realized = entry.get("realized_usd", 0)
-        print("  YES — %s: %s (%s) via %s, status=%s, realized=$%.2f"
+        print("  YES, %s: %s (%s) via %s, status=%s, realized=$%.2f"
               % (where, mint[:12] + "...", sym, src, st, realized or 0))
     else:
-        print("  NO — no mirror paper position was ever opened for this mint.")
+        print("  NO, no mirror paper position was ever opened for this mint.")
 
     # ---- price action ----
     print("\n== PRICE ACTION (last ~24h, 15m candles) ==")
@@ -758,7 +758,7 @@ def main():
     print("\n== LANE SCOPE (these are design, not misses) ==")
     print("  - degen-feed only evaluates pools <=30min old, fdv <=$600k,")
     print("    on pump-fun/raydium/pumpswap. Older/bigger runners are outside")
-    print("    its universe BY DESIGN — the momentum scanner is the lane")
+    print("    its universe BY DESIGN, the momentum scanner is the lane")
     print("    for those.")
     print("  - base/eth runner feeds: 1 card/day each; smart-watcher needs a")
     print("    tracked-wallet buy + 2-wallet convergence within 30 min.")
@@ -768,18 +768,18 @@ def main():
     print("\n" + "=" * 64)
     print("MISS-TEST (your terms: rising + $25k liq + $50k mcap + safe)")
     if entry:
-        print("NOT A MISS — the bot carded it (see mirror ledger above).")
+        print("NOT A MISS, the bot carded it (see mirror ledger above).")
     elif rule_all and hits:
-        print("STRONG MISS CANDIDATE — passes the rule RIGHT NOW and the bot")
+        print("STRONG MISS CANDIDATE, passes the rule RIGHT NOW and the bot")
         print("evaluated it before but never carded it. The blocking stage is")
         print("in the funnel tables above; if it blocked mid-run too, say so")
         print("and it gets fixed, not explained.")
     elif rule_all and not hits:
-        print("LIVE CANDIDATE — passes the rule NOW, never evaluated. If it")
+        print("LIVE CANDIDATE, passes the rule NOW, never evaluated. If it")
         print("is still rising, the funnel should be on it; the stage tables")
         print("above show exactly where it stands this minute.")
     else:
-        print("NOT A MISS ON CURRENT STATE — the rule says NO right now.")
+        print("NOT A MISS ON CURRENT STATE, the rule says NO right now.")
         print("A miss claim needs the RISING-point state: the price-action")
         print("block above is the best proxy. If it met all four criteria")
         print("while rising and no lane carded it, bring the time it ran")

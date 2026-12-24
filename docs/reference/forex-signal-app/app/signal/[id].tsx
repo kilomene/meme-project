@@ -140,7 +140,7 @@ export default function SignalDetailScreen() {
             )}
           </View>
           <Text style={styles.caption}>
-            Real values from the broker — spread from the actual order execution, commission/swap from the broker's deal history.
+            Real values from the broker, spread from the actual order execution, commission/swap from the broker's deal history.
           </Text>
         </Section>
       )}

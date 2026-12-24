@@ -4,7 +4,7 @@
 Runs the $100 paper CEO account (daemon/launch_scanner/ceo.py): tails
 the signal bus for fired cards and opens $1 positions with real-money
 discipline (no resets, no top-ups, honest fills + costs), then runs
-the user's exit ladder on open positions — bus tail + exits in one
+the user's exit ladder on open positions, bus tail + exits in one
 loop, every 120s.
 
 Paper only. A killswitch halt or an exhausted bankroll stops entries;

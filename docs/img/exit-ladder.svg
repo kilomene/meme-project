@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400">
   <rect width="1000" height="400" rx="16" fill="#0d1117"/>
   <rect x="1" y="1" width="998" height="398" rx="15" fill="none" stroke="#30363d"/>
-  <text x="40" y="40" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="800" fill="#e6edf3">The exit ladder — one plan for every position</text>
+  <text x="40" y="40" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="800" fill="#e6edf3">The exit ladder, one plan for every position</text>
   <polyline points="80,320 80,250 300,250 300,180 520,180 520,120 760,120" fill="none" stroke="#3fb950" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
   <circle cx="80" cy="320" r="7" fill="#e6edf3"/>
   <circle cx="300" cy="250" r="6" fill="#3fb950"/>

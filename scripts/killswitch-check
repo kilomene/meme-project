@@ -53,7 +53,7 @@ def load_lane_pnl(lane: str):
         except FileNotFoundError:
             return []
     elif lane == "degen":
-        # Degen: use peaks file — peak multiple vs 1.0 determines win/loss
+        # Degen: use peaks file, peak multiple vs 1.0 determines win/loss
         # win = peak >= 3.0 (the lane's target)
         path = os.path.join(HOME, "degen_peaks.json")
         try:
@@ -92,7 +92,7 @@ def send_telegram(text: str):
         urllib.request.urlopen(req, timeout=15)
     except Exception as e:
         # The exception may embed the request URL, which carries the
-        # bot token — never print it raw.
+        # bot token, never print it raw.
         print(f"telegram FAIL: {redact(str(e), token)}")
 
 def main():
@@ -105,7 +105,7 @@ def main():
         # LOW-5 (2026-11-21): a corrupt/malformed state file used
         # to crash this whole check here (_load raises _StateError,
         # _lane_state raises KeyError on a wrong-shape state).
-        # Now it reports "state unreadable — all lanes halted"
+        # Now it reports "state unreadable, all lanes halted"
         # and lets check_lane return state_error instead of dying.
         try:
             s = ks._load()
@@ -117,7 +117,7 @@ def main():
                 ks._save(s)
         except Exception as e:
             print(f"{lane}: state_error (killswitch state unreadable: "
-                  f"{type(e).__name__} — all lanes halted, no sync)")
+                  f"{type(e).__name__}, all lanes halted, no sync)")
             continue
         result = ks.check_lane(lane)
         action = result["action"]

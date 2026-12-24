@@ -7,7 +7,7 @@ instant-safety + veto gates, and runs the user's exit ladder on
 open positions.
 
 Detection (P2, 2026-10-23): the LIVE PumpPortal migration stream is
-the primary source — graduations the second they happen. The gated
+the primary source, graduations the second they happen. The gated
 lane originally polled GeckoTerminal's newest pools and lost KWH
 to GT's ~10-minute indexing lag; GT is now the 60s backfill that
 covers stream gaps (reboots), exactly like the raw lane. Entries
@@ -19,7 +19,7 @@ This lane is a MEASUREMENT of the "buy at graduation" strategy with
 a pre-registered verdict: at 100 closes, expectancy <= 0 halts it
 permanently (killswitch lane "grad", human-only re-enable).
 
-Paper only. NO Telegram cards in v1 — journal/ledger only. Nothing
+Paper only. NO Telegram cards in v1, journal/ledger only. Nothing
 here touches real money, keys, or the user's lanes.
 Free-only: PumpPortal public stream + GeckoTerminal + DexScreener.
 """

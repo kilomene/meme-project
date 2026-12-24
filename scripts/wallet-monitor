@@ -135,7 +135,7 @@ def handle_trade(msg: dict):
             f"Size: {sol_amount:.2f} SOL | Mcap: {mcap:.1f} SOL"
             f"{grade_info}\n"
             f"Mint: `{mint}`\n"
-            f"_Signal intelligence — our logic decides entry._"
+            f"_Signal intelligence, our logic decides entry._"
         )
         send_telegram(text)
         print(f"SIGNAL: {wallet[:8]} bought {symbol} ({mint[:8]})", flush=True)
@@ -187,7 +187,7 @@ async def monitor_loop(wallets: list):
 async def poll_fallback(wallets: list):
     """Fallback: periodic Helius polling if websockets unavailable."""
     print("Using Helius poll fallback", flush=True)
-    # This is a stub — the existing smartmoney.py poller handles this.
+    # This is a stub, the existing smartmoney.py poller handles this.
     # The WS path is preferred.
     print("Fallback: use scripts/smart-watcher for Helius polling", flush=True)
 

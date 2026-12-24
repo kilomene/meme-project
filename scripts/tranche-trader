@@ -8,7 +8,7 @@ grad_select's entries (four evidence filters, fail-closed) with
 tranche banked, on >= 30% retrace from peak, price >= entry,
 proceeds cover cost, age < 24h: rebuy 25% of original tokens
 at honest fill, funded from banked proceeds, riding remaining
-legs). NO safety gate, NO veto — same as grad_select.
+legs). NO safety gate, NO veto, same as grad_select.
 
 Detection: live PumpPortal migration WebSocket + GeckoTerminal
 newest-pools backfill every ~60s over a 30-minute window,
@@ -55,7 +55,7 @@ except ImportError as e:
     _HAS_DEPS = False
     _IMPORT_ERROR = e
 
-# P4 event recorder: fail-soft — a missing recorder never stops
+# P4 event recorder: fail-soft, a missing recorder never stops
 # the lane.
 try:
     import recorder as _recorder
@@ -142,7 +142,7 @@ def main():
     # The main loop below still polls (backstop); this thread polls
     # every ~10s while any position is <15 min old, so a slow scan
     # can no longer delay exits. Latency-only: the same poll_exits
-    # with the same price_fn — same decisions, same pricing, inside
+    # with the same price_fn, same decisions, same pricing, inside
     # the pacer. Fail-soft: a missing helper leaves the previous
     # cadence byte-identical.
     try:

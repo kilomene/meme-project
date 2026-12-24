@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Position tracker with sell-signal alerts for the degen lane.
 
-ALERTS ONLY — this script never trades, holds no keys, touches no wallets.
+ALERTS ONLY, this script never trades, holds no keys, touches no wallets.
 The user trades real money manually ($1/shot). They register a buy in chat;
 the assistant runs `position-tracker add <mint> <entry_price_usd> [symbol]`.
 The daemon polls DexScreener every 45s and fires one-time Telegram sell
@@ -138,7 +138,7 @@ def check_position(pos):
         if pos["dead_polls"] >= 2:
             fired_any |= fire(
                 pos, "rugged",
-                "🔴 %s looks RUGGED/DEAD — price feed gone.\n"
+                "🔴 %s looks RUGGED/DEAD, price feed gone.\n"
                 "Assume total loss. Do NOT buy more.\n"
                 "CA: %s" % (symbol, mint),
                 mint, close=True)
@@ -155,7 +155,7 @@ def check_position(pos):
     if mult <= 0.5:
         fired_any |= fire(
             pos, "stop_50",
-            "🔴 SELL ALL — %s hit -50%% stop (%.2fx).\n"
+            "🔴 SELL ALL, %s hit -50%% stop (%.2fx).\n"
             "No hoping. Exit now.\nCA: %s" % (symbol, mult, mint),
             mint, close=True)
         return fired_any  # closed; nothing else matters
@@ -164,7 +164,7 @@ def check_position(pos):
     if mult >= 2.0:
         fired_any |= fire(
             pos, "take_half_2x",
-            "🟢 SELL HALF — %s hit 2x (%.2fx, peak %.2fx).\n"
+            "🟢 SELL HALF, %s hit 2x (%.2fx, peak %.2fx).\n"
             "Lock profit, ride the rest free.\nCA: %s"
             % (symbol, mult, peak, mint),
             mint)
@@ -173,7 +173,7 @@ def check_position(pos):
     if mult >= 3.0:
         fired_any |= fire(
             pos, "take_half_3x",
-            "🟢 SELL HALF OF REST — %s hit 3x (%.2fx, peak %.2fx).\n"
+            "🟢 SELL HALF OF REST, %s hit 3x (%.2fx, peak %.2fx).\n"
             "Bank it. Let the remainder ride with a trailing stop.\nCA: %s"
             % (symbol, mult, peak, mint),
             mint)
@@ -183,7 +183,7 @@ def check_position(pos):
             and peak >= 3.0 and mult <= 0.70 * peak):
         fired_any |= fire(
             pos, "trailing_stop",
-            "🔴 SELL ALL — %s trailing stop.\n"
+            "🔴 SELL ALL, %s trailing stop.\n"
             "Peak was %.2fx, now %.2fx (-30%% from peak).\n"
             "Don't give it all back.\nCA: %s" % (symbol, peak, mult, mint),
             mint, close=True)
@@ -197,7 +197,7 @@ def check_position(pos):
     if pos.get("weak_polls", 0) >= 2:
         fired_any |= fire(
             pos, "momentum_dead",
-            "⚠️ CONSIDER SELL — %s momentum dying.\n"
+            "⚠️ CONSIDER SELL, %s momentum dying.\n"
             "Sells beating buys 2 polls running (%.2fx, peak %.2fx).\n"
             "Tighten up or exit.\nCA: %s" % (symbol, mult, peak, mint),
             mint)

@@ -49,15 +49,15 @@ TRACK_FILE = os.path.join(HOME, "degen_outcomes.json")
 LS_DIR = os.path.join(HOME, "launch_scanner")
 
 # Counterfactual candidate log (2026-10-23, signal audit §6.4): alert-time
-# features for ALL scored candidates — fired, sub-threshold, hard-filter
-# rejects, safety blocks — not just fired cards. Without the rejects the
+# features for ALL scored candidates, fired, sub-threshold, hard-filter
+# rejects, safety blocks, not just fired cards. Without the rejects the
 # learner can never judge whether the filters/min_score chose well.
 # Bounded JSONL: rotated down to CANDIDATES_KEEP lines past the byte cap.
 CANDIDATES_FILE = os.path.join(HOME, "degen_candidates.jsonl")
 CANDIDATES_MAX_BYTES = 2_000_000
 CANDIDATES_KEEP = 1000
 
-MAX_CARDS_PER_HOUR = 3  # user 2026-10-14: fewer cards, higher bar — quality over quantity
+MAX_CARDS_PER_HOUR = 3  # user 2026-10-14: fewer cards, higher bar, quality over quantity
 POLL_SECS = 5  # 2026-10-12 speed pass: GeckoTerminal free tier = 30 req/min;
 # 5s polls = ~12 req/min, verified no 429s over a 60s live probe.
 # Cycle cost is now dominated by I/O, parallelized below.
@@ -68,7 +68,7 @@ WS_QUEUE_FILE = os.path.join(HOME, "degen_ws_queue.jsonl")
 WS_PENDING_MAX = 40
 WS_PENDING_TTL_SECS = 600  # match max age window
 
-# Tuning knobs — loaded from degen-weights.json, auto-tuned by degen-learner
+# Tuning knobs, loaded from degen-weights.json, auto-tuned by degen-learner
 WEIGHTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "degen-weights.json")
 _weights_cache = {}
@@ -98,7 +98,7 @@ def get_weights():
         # The weights file stores smart_money_bonus as an ABSOLUTE
         # value (currently 25.0) that the nightly learner's file
         # round-trip preserves, so the applied bonus is clamped to 0
-        # HERE in code — a stored value can never resurrect it. The
+        # HERE in code, a stored value can never resurrect it. The
         # 🧠 hit is still detected, reasoned and journaled; it just
         # scores 0. Re-enable only on follower-grade evidence.
         "sm_bonus": 0.0,
@@ -122,7 +122,7 @@ MIN_BUY_SELL_RATIO = 0.8
 MAX_AGE_MINUTES = 15
 
 # RUNNER-ONLY standing rule (2026-10-18, user order): every lane hunts ONLY
-# real running signals — real runners with serious liquidity. Hard floor,
+# real running signals, real runners with serious liquidity. Hard floor,
 # deliberately NOT learner-tunable (the nightly learner only tightens
 # weights; it cannot loosen this gate).
 RUNNER_MIN_LIQ = 25_000.0
@@ -181,7 +181,7 @@ def smart_money_hit(mint):
 def _instant_safety_fallback(mint, intel):
     """Instant on-chain verdict when RugCheck has no report yet
     (2026-10-20). Returns (safe, reason, intel) when the chain gives
-    a definitive verdict, or None when it cannot — the caller then
+    a definitive verdict, or None when it cannot, the caller then
     stays fail-closed exactly as before."""
     try:
         import instant_safety
@@ -280,8 +280,8 @@ def _parse_pools(data, now):
     for p in data["data"]:
         a = p.get("attributes", {})
         rel = p.get("relationships", {})
-        # Check DEX — want pump.fun / raydium / pumpswap
-        # 2026-10-13: added pumpswap — graduated pump.fun coins trade there,
+        # Check DEX, want pump.fun / raydium / pumpswap
+        # 2026-10-13: added pumpswap, graduated pump.fun coins trade there,
         # and we were blind to them (only pump-fun + raydium listed).
         dex_id = ((rel.get("dex") or {}).get("data") or {}).get("id", "")
         if dex_id not in ("pump-fun", "raydium", "pumpswap"):
@@ -297,7 +297,7 @@ def _parse_pools(data, now):
         if age_min < 0:
             continue
         # 2026-10-13: late-catch window. GeckoTerminal indexes pools minutes
-        # late — a runner indexed at age 20min was invisible to us forever.
+        # late, a runner indexed at age 20min was invisible to us forever.
         # Pools aged 15-30min still pass IF showing strong 15m momentum.
         late_catch = False
         if age_min > MAX_AGE_MINUTES:
@@ -328,7 +328,7 @@ def _parse_pools(data, now):
             "chg_m5": float(pcp.get("m5") or 0),
             "chg_m15": float(pcp.get("m15") or 0),
             "chg_h1": float(pcp.get("h1") or 0),
-            # RUNNER-ONLY: momentum presence tracked separately — absent
+            # RUNNER-ONLY: momentum presence tracked separately, absent
             # fields coerce to 0 above, but "no data" must fail closed.
             "has_mom": pcp.get("m15") is not None or pcp.get("h1") is not None,
         })
@@ -346,7 +346,7 @@ def get_new_pools(pages=(1,)):
       page 2 every 3rd poll   ->  4 req/min
       page 3 every 6th poll   ->  2 req/min
     Total worst-case ~18 req/min. Pages merge with mint dedupe; the existing
-    MAX_AGE_MINUTES filter below still bounds pool age — no filter loosened.
+    MAX_AGE_MINUTES filter below still bounds pool age, no filter loosened.
     """
     now = datetime.now(timezone.utc)
     merged = []
@@ -366,7 +366,7 @@ def get_new_pools(pages=(1,)):
 
 def passes_runner_gate(pool):
     """RUNNER-ONLY gate (2026-10-18 standing rule): real runners with
-    serious liquidity. Knob-independent hard floor — the nightly learner
+    serious liquidity. Knob-independent hard floor, the nightly learner
     cannot loosen it. Fail-closed on unknown liq/mcap/momentum.
     fdv is the mcap proxy (pump.fun 1B supply => fdv ~= mcap), consistent
     with the rest of this script. Returns (True, "") or (False, reason)."""
@@ -388,9 +388,9 @@ def passes_hard_filters(pool, knobs):
 
     Run BEFORE check_safety so RugCheck is only called for pools that can
     actually score. Returns (True, "") or (False, reason).
-    Quality filter only — safety hard-blocks are unchanged and still apply
+    Quality filter only, safety hard-blocks are unchanged and still apply
     to every survivor via check_safety()."""
-    # RUNNER-ONLY (2026-10-18): hard gate first — dust dies cheapest here.
+    # RUNNER-ONLY (2026-10-18): hard gate first, dust dies cheapest here.
     ok, why = passes_runner_gate(pool)
     if not ok:
         return False, why
@@ -423,11 +423,11 @@ def passes_hard_filters(pool, knobs):
     if pool.get("chg_m15", 0) < -30:
         return False, "dumping"
     # ANTI-CHASE hard cap (2026-10-21, CEO fix): peak tracker on the
-    # last 40 cards — only 12% ever traded above the card price after
+    # last 40 cards, only 12% ever traded above the card price after
     # the card, median post-card peak 0.107x. A coin already +50% in
     # 5m has paid its move to earlier buyers; carding it hands the
     # follower the top. Rising is still required (runner rule) and
-    # the +10-30%/5m zone still scores best in score_pool — this only
+    # the +10-30%/5m zone still scores best in score_pool, this only
     # cuts the vertical-top tail the old -15pt penalty let through.
     if pool.get("chg_m5", 0) >= 50:
         return False, "chasing: +%.0f%%/5m vertical top" % pool["chg_m5"]
@@ -477,7 +477,7 @@ def score_pool(pool, intel=None, skip_gates=False):
         fresh_pts = 5
     score += fresh_pts * knobs["w_freshness"]
 
-    # Buy pressure (0-30) x weight — the KEY early signal
+    # Buy pressure (0-30) x weight, the KEY early signal
     bp_pts = 0
     if ratio >= 3.0:
         bp_pts = 30
@@ -507,13 +507,13 @@ def score_pool(pool, intel=None, skip_gates=False):
 
     # Early momentum (0-15) x weight
     # 2026-10-13: ANTI-CHASE fix. Peak-tracker proved 10/10 recent trades
-    # never exceeded 0.36x after alert — we were buying the top. Coins up
+    # never exceeded 0.36x after alert, we were buying the top. Coins up
     # vertical in 5m are unchaseable; they get penalized, not rewarded.
     chg = pool["chg_m5"]
     mo_pts = 0
     if chg >= 80:
         mo_pts = -15
-        reasons.append("+%.0f%%/5m vertical — likely top, not chasing" % chg)
+        reasons.append("+%.0f%%/5m vertical, likely top, not chasing" % chg)
     elif chg >= 30:
         mo_pts = 5
         reasons.append("+%.0f%%/5m (hot)" % chg)
@@ -610,7 +610,7 @@ def _tap_cb(chain, source, mint):
     """64-byte-safe tap callback via signal_bus.track_callback.
 
     The full "track:<chain>:<source>:<mint>" overflows Telegram's
-    64-byte callback_data cap (BUTTON_DATA_INVALID — the card never
+    64-byte callback_data cap (BUTTON_DATA_INVALID, the card never
     delivers). Short source codes resolve back to full names in the
     telegram tap parser, so the journal keeps full attribution."""
     try:
@@ -684,7 +684,7 @@ def save_seen(seen):
 def record_alert(mint, symbol, fdv, components=None, score=0):
     # Real alert price: DexScreener first, else fdv/1e9 (pump.fun
     # bonding-curve supply is exactly 1B, so fdv/1e9 == price).
-    # alert_price must never be 0 — the scoreboard measures
+    # alert_price must never be 0, the scoreboard measures
     # peak multiples from it.
     price = 0.0
     try:
@@ -715,7 +715,7 @@ def record_alert(mint, symbol, fdv, components=None, score=0):
 def log_candidate(pool, decision, reason="", score=None, components=None):
     """Append one counterfactual record for a scored candidate.
 
-    LOGGING ONLY — never influences any firing decision, threshold or
+    LOGGING ONLY, never influences any firing decision, threshold or
     card. Fail-soft: any error is swallowed. Bounded: when the file
     exceeds CANDIDATES_MAX_BYTES it is rotated to the newest
     CANDIDATES_KEEP lines. alert_ts/alert_mcap mirror record_alert's
@@ -812,7 +812,7 @@ def enrich_ws_mint(mint, first_seen_ts):
     (passes_hard_filters -> check_safety -> score_pool) applies unchanged.
     NOTE: DexScreener has no per-window unique-buyer count, so buyers is
     approximated as buys (distinct buyers <= buys, so this is the lenient
-    direction on a quality filter only — safety checks are unaffected).
+    direction on a quality filter only, safety checks are unaffected).
     Returns None when no market data exists yet (caller retries later)."""
     pairs = _http(
         "https://api.dexscreener.com/tokens/v1/solana/%s" % mint)
@@ -918,7 +918,7 @@ def main():
                         check_safety, [p["mint"] for p in candidates]))
             for pool, (safe, safety_reason, intel) in zip(candidates,
                                                           results):
-                # Safety first — hard block rugs/honeypots + get intel
+                # Safety first, hard block rugs/honeypots + get intel
                 if not safe:
                     logger.warning("SAFETY BLOCK %s: %s", pool["name"],
                                    safety_reason)
@@ -972,10 +972,10 @@ def main():
                     )
                 else:
                     lines = [
-                        "🎲 DEGEN — $%s (score %.0f/100)" % (
+                        "🎲 DEGEN, $%s (score %.0f/100)" % (
                             pool["name"], score),
-                        "⚡ FRESH LAUNCH — %d min old" % pool["age_min"],
-                        "⚠️ HIGH RISK — real-money gamble, not a pick.",
+                        "⚡ FRESH LAUNCH, %d min old" % pool["age_min"],
+                        "⚠️ HIGH RISK, real-money gamble, not a pick.",
                         "CA: %s" % mint,
                         "fdv %s · liq %s" % (
                             fmt(pool["fdv"]), fmt(pool["reserve"])),

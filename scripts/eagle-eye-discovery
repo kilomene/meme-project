@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Eagle Eye Engine 1 — Discovery: new launch intake.
+"""Eagle Eye Engine 1, Discovery: new launch intake.
 
-SILENT DATA LAYER — writes to SQLite, sends ZERO Telegram signals.
+SILENT DATA LAYER, writes to SQLite, sends ZERO Telegram signals.
 
 Owns stage='new'. Watches for new Solana token launches:
 - GeckoTerminal new_pools (every 30s)
@@ -10,7 +10,7 @@ Owns stage='new'. Watches for new Solana token launches:
 - Promotes stage 'new' → 'trending' when token matures (>20 min, liq OK)
 
 The momentum engine picks up stage='trending' on its next poll.
-No coordination needed — stage ownership eliminates races.
+No coordination needed, stage ownership eliminates races.
 
 Usage: scripts/eagle-eye-discovery [--once]
 """

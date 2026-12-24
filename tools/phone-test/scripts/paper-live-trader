@@ -2,12 +2,12 @@
 """Paper-live trader daemon (2026-11-02, user-ordered).
 
 Runs the PAPER_LIVE lane (daemon/launch_scanner/paper_live.py):
-a $10 PAPER account simulating live trading — grad_select's
+a $10 PAPER account simulating live trading, grad_select's
 entries (four evidence filters, fail-closed) with
 tranche-protect exits: 25%@1.5x / 25%@3x / 50% trail 30% /
 breakeven protect after leg A banks / 24h, plus one dip buyback
 per position. $1 stakes, MAX_OPEN 10, bankroll $10. NO safety
-gate, NO veto — same as grad_select.
+gate, NO veto, same as grad_select.
 
 Detection: live PumpPortal migration WebSocket + GeckoTerminal
 newest-pools backfill every ~60s over a 30-minute window,
@@ -54,7 +54,7 @@ except ImportError as e:
     _HAS_DEPS = False
     _IMPORT_ERROR = e
 
-# P4 event recorder: fail-soft — a missing recorder never stops
+# P4 event recorder: fail-soft, a missing recorder never stops
 # the lane.
 try:
     import recorder as _recorder

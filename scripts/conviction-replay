@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conviction replay — advanced build, piece 1 calibration.
+"""Conviction replay, advanced build, piece 1 calibration.
 
 Applies the conviction scorer to STORED paper closes (each
 close's entry_features: select measurements + mcap/liquidity)
@@ -11,14 +11,14 @@ any live gate ships.
 
 Honest scope: this is IN-SAMPLE for the age and mcap edges
 (the exit study derived those bands from these same closes),
-so a good replay is necessary but NOT sufficient — the forward
+so a good replay is necessary but NOT sufficient, the forward
 paper test (live entries with conviction journaled, judged on
 the next 100 closes) is the proof. A bad replay blocks the
 gate outright.
 
 Read-only: never writes, never calls the network.
 Usage: scripts/conviction-replay [--days N] [--lane LANE]
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import argparse
 import json
@@ -106,11 +106,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     since_ts = time.time() - args.days * 86400.0 if args.days else 0.0
     lanes = [args.lane] if args.lane else list(LANES)
-    print("conviction replay — stored paper closes%s"
+    print("conviction replay, stored paper closes%s"
           % (" (last %.1fd)" % args.days if args.days else ""))
     print("home: %s" % HOME)
     print("IN-SAMPLE for the age/mcap edges (exit study derived "
-          "them from these closes) — calibration only; the "
+          "them from these closes), calibration only; the "
           "forward paper test is the proof.")
     grand = {t: {"n": 0, "wins": 0, "net": 0.0} for t in TIERS}
     grand_n = 0

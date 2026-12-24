@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Nightly decision-memory reflector (2026-11-17).
 
-Reads each grad lane's settled decisions — the per-lane
+Reads each grad lane's settled decisions, the per-lane
 decision log (``<HOME>/lessons/<lane>_lessons.jsonl``) merged
 with the lane ledger's closes (the ledgers keep only the last
-500 closes, so the merge is a bounded backfill) — and generates
+500 closes, so the merge is a bounded backfill), and generates
 TEMPLATED lessons from the lane's own stats:
 
   * fast/slow entry split (grad_age_s <= 30s vs > 30s)
@@ -13,13 +13,13 @@ TEMPLATED lessons from the lane's own stats:
   * curve-trades bands (<= 100 / 101-250 / > 250 signatures)
   * copycat-count bands (0 / 1-2 / >= 3 others in 24h)
 
-Lesson text is templated from the numbers only — no LLM, no
+Lesson text is templated from the numbers only, no LLM, no
 model prose, no RPC. Each lesson carries ``resolved_at`` (the
 close_ts of the newest settled decision it is based on); the
 file carries ``generated_at``.
 
 Writes ``<HOME>/lessons/<lane>_lessons.json`` per lane.
-Advisory only: lessons never gate entries — the evaluation path
+Advisory only: lessons never gate entries, the evaluation path
 reads them as context and the CEO reads them via
 ``lessons.get_lessons(lane)``.
 

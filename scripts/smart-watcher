@@ -5,7 +5,7 @@ Polls the 9 tracked smart wallets every 30s via Helius RPC.
 When a wallet buys a NEW mint, immediately enriches it and fires
 a 🎲 DEGEN card if it passes safety + basic filters.
 
-This is the highest-conviction signal — smart money moving first.
+This is the highest-conviction signal, smart money moving first.
 """
 import json
 import logging
@@ -75,7 +75,7 @@ PAGEBACK_MAX = 3  # extra pages per cycle; caps burst cost at 4 RPC calls
 
 # Hourly card cap (2026-10-18): the watcher had NO cap and fired 11 cards
 # in 15 min (user: "spam of degen ca"). Mirrors degen-feed's standing
-# 3/hour (user 2026-10-14: fewer cards, higher bar — quality over quantity).
+# 3/hour (user 2026-10-14: fewer cards, higher bar, quality over quantity).
 MAX_CARDS_PER_HOUR = 3
 # PERMANENT KILL 2026-10-29 (user order: shut down not-useful cards
 # forever): smart-watcher copy cards are OFF. The wallets these cards
@@ -83,20 +83,20 @@ MAX_CARDS_PER_HOUR = 3
 # is watchlist-only since 2026-10-20, so pitching their buys as a reason
 # to buy contradicts a standing user decision. The watcher itself keeps
 # running: its bus fires still feed the smart_select trial, convergences
-# still resolve, the mirror/outcomes bookkeeping still runs — only the
+# still resolve, the mirror/outcomes bookkeeping still runs, only the
 # Telegram card is suppressed, and each suppression is logged.
 _CARDS_ENABLED = False
 _cards_this_hour = 0
 _cards_hour_start = 0
 
 # RUNNER-ONLY standing rule (2026-10-18, user order): every lane hunts ONLY
-# real running signals — real runners with serious liquidity. Hard floor.
+# real running signals, real runners with serious liquidity. Hard floor.
 RUNNER_MIN_LIQ = 25_000.0
 RUNNER_MIN_MCAP = 50_000.0
 RUNNER_BIG_MCAP = 500_000.0  # big established buys count as runners
 
 # Convergence retry (2026-10-20, DACITY post-mortem): the first converged
-# attempt fires seconds after the smart wallets buy — often BEFORE
+# attempt fires seconds after the smart wallets buy, often BEFORE
 # RugCheck has indexed the token and before liq/mcap cross the runner
 # bar. It used to set card_fired=True on ANY outcome, burning the mint
 # forever; DACITY then ran 40 minutes to ~$1.6M mcap with no re-check.
@@ -170,7 +170,7 @@ def get_helius_key():
 
 def get_wallets():
     # Prefer ACTIVE graded wallets, fall back to registry
-    # (Phase 1: muted wallets are excluded — dead weight with 0 hits)
+    # (Phase 1: muted wallets are excluded, dead weight with 0 hits)
     try:
         from wallet_grader import active_wallets
         aw = active_wallets()
@@ -201,8 +201,7 @@ def get_buy_details(wallet, sig, api_key):
 
     Returns [{mint, tokens_bought, sol_spent, block_ts}]. sol_spent is the
     wallet's total SOL outflow in the tx (buy + fee); for multi-mint txs it
-    is split equally across the bought mints (documented approximation —
-    the staleness filter fail-opens when the price can't be parsed).
+    is split equally across the bought mints (documented approximation, the staleness filter fail-opens when the price can't be parsed).
     """
     tx = rpc("getTransaction",
              [sig, {"encoding": "json",
@@ -343,7 +342,7 @@ def _record_sells(wallet, sells):
 def _instant_safety_fallback(mint):
     """Instant on-chain verdict when RugCheck has no report yet
     (2026-10-20). Returns (safe, reason, report) when the chain gives
-    a definitive verdict, or None when it cannot — the caller then
+    a definitive verdict, or None when it cannot, the caller then
     stays fail-closed exactly as before."""
     try:
         import instant_safety
@@ -486,7 +485,7 @@ def _window_txns(info, window):
 
 def _pair_age_min(info, now_ts=None):
     """Pair age in minutes from DexScreener pairCreatedAt (epoch ms).
-    None when unmeasured or in the future — never guessed."""
+    None when unmeasured or in the future, never guessed."""
     try:
         created = float((info or {}).get("pairCreatedAt") or 0)
         if created <= 0:
@@ -505,7 +504,7 @@ def _safety_score(report):
     """The safety report's own measured score, when it carries one:
     RugCheck payloads expose score_normalised (0-100); instant-safety
     fallback reports expose score (0-100). None otherwise. This is a
-    SAFETY score — journaled as safety_score, never as a signal score."""
+    SAFETY score, journaled as safety_score, never as a signal score."""
     try:
         if not isinstance(report, dict):
             return None
@@ -525,13 +524,13 @@ def _measured_features(info, rec=None, n_groups=None, report=None):
     on convergence (>=2 independent wallet groups, see
     smartwatch_filters) plus the runner-gate tape in `info` (DexScreener
     enrich). Those measured inputs are the score components, and they
-    are what published records must carry — the old hardcoded score=85
+    are what published records must carry, the old hardcoded score=85
     published to the bus / mirror / outcomes made 30/36 CEO closes
     carry a constant (85.0/buys=0/age=0.0) as if it were a measurement.
 
     Returns {"components": {...}, "wallets": [...], "wallet_groups":
     [...]} plus buys/sells (m5 window), age_min and safety_score ONLY
-    when actually measured — absent fields are omitted by callers,
+    when actually measured, absent fields are omitted by callers,
     never zero- or constant-filled. Smart money stays watchlist-only:
     nothing here produces a score for any other lane to consume."""
     info = info or {}
@@ -598,7 +597,7 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names,
     """Build + send the converged smart-money card; track the outcome.
 
     Published records (signal bus, paper mirror, degen_outcomes) carry
-    the measured features from _measured_features — real m5 buys/sells,
+    the measured features from _measured_features, real m5 buys/sells,
     pair age, hitting wallets, convergence + tape components. No total
     score is published: this lane never measured one (see
     _measured_features), so the key is omitted, not constant-filled."""
@@ -645,10 +644,10 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names,
         )
     else:
         card_text = "\n".join([
-            "🎲 DEGEN — $%s 🧠 SMART MONEY ×%d" % (info["symbol"],
+            "🎲 DEGEN, $%s 🧠 SMART MONEY ×%d" % (info["symbol"],
                                                   n_wallets),
             "⚡ Wallets %s just bought (converged)" % wallet_names,
-            "⚠️ HIGH RISK — real-money gamble, not a pick.",
+            "⚠️ HIGH RISK, real-money gamble, not a pick.",
             "CA: %s" % mint,
             "mcap %s · vol %s · liq %s" % (
                 fmt(info["mcap"]), fmt(info["vol"]), fmt(info["liq"])),
@@ -679,7 +678,7 @@ def fire_card(mint, info, safety_reason, n_wallets, wallet_names,
             # measure as a total (score) or did not measure for this
             # token (buys/sells/age): substitute the REAL measured
             # values where they exist and OMIT the keys where they
-            # don't — never publish a zero/constant as a measurement.
+            # don't, never publish a zero/constant as a measurement.
             sig.pop("score", None)  # no total score is measured here
             if "buys" in feat:
                 sig["buys"] = feat["buys"]
@@ -752,11 +751,11 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
     Staleness (2026-10-21, CEO fix): the run-up since the FIRST
     sighting's MARKET price (anchor_price_usd) is journaled on the
     record at every attempt (runup_mult), and a band applies on
-    retries too — 1.5x on the first attempt, 2.0x on retries. The old
+    retries too, 1.5x on the first attempt, 2.0x on retries. The old
     retry exemption was the hole: 8 of the last 9 converged cards
     fired via retry with NO staleness check, and the follower-grade
     ledger shows copying these wallets at card price loses ~44-48%
-    per follow — the pack's move is usually DONE by card time.
+    per follow, the pack's move is usually DONE by card time.
     Retries still judge the live tape via the runner gate; the 2.0x
     band only cuts cards where the move already doubled past the
     price when the pack first appeared.
@@ -767,7 +766,7 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
     def _block(why):
         # Every block records its reason on the record so the HELD /
         # RETRY lines (and any later autopsy) can say WHY in one line.
-        # The enrich path below used to return silently — 13 attempts
+        # The enrich path below used to return silently, 13 attempts
         # on two dead coins left no trace of the reason (2026-10-20).
         rec["last_block_reason"] = why
         return "blocked"
@@ -790,8 +789,7 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
     if not gate_ok:
         logger.warning("GATE BLOCK %s: %s", mint[:8], gate_reason)
         return _block(gate_reason)
-    # Toxicity veto (2026-10-17 rebuild): copier-farming fingerprints —
-    # bump bots, one-sided wash flow, sniper-swarm launches. Fail-open.
+    # Toxicity veto (2026-10-17 rebuild): copier-farming fingerprints, # bump bots, one-sided wash flow, sniper-swarm launches. Fail-open.
     toxic, tox_reason = check_toxicity(info)
     if toxic:
         logger.warning("TOXIC BLOCK %s: %s", mint[:8], tox_reason)
@@ -803,7 +801,7 @@ def try_fire_converged_card(mint, rec, n_groups, retry=False):
     # from data, not opinion.
     # NEVER anchor on the tx-implied buy_price_sol again: that field
     # is net balance-delta accounting and reads ~300x off market on
-    # bundled/split buys — proven on KIMCHI (2026-10-21): recorded
+    # bundled/split buys, proven on KIMCHI (2026-10-21): recorded
     # anchor $0.0204/token vs true ~$0.000065 at graduation (996.8M
     # supply). The old gate compared against fiction and never fired.
     sightings = sorted(rec.get("sightings") or [],
@@ -896,7 +894,7 @@ def handle_sighting(wallet, buy, registry, seen):
     Single-wallet buy: recorded, no card (awaits a 2nd independent wallet
     within 5 min). Converged: full pipeline + staleness check, then card.
     Only a SENT card resolves the mint (added to `seen`); a blocked
-    first attempt stays open for the retry sweep — a coin seconds old
+    first attempt stays open for the retry sweep, a coin seconds old
     routinely fails safety-indexing / the runner bar on attempt #1 and
     qualifies minutes later while it is actually running.
     """
@@ -920,8 +918,7 @@ def handle_sighting(wallet, buy, registry, seen):
     rec = add_sighting(ledger, mint, wallet, group, buy_ts, buy_price,
                        sol_spent, now)
     # Anchor snapshot (2026-10-21): MARKET price when the pack first
-    # touched this mint. Staleness/run-up is judged against this —
-    # never against the tx-implied buy price (net-delta accounting,
+    # touched this mint. Staleness/run-up is judged against this, # never against the tx-implied buy price (net-delta accounting,
     # ~300x off market on bundled buys; see try_fire docstring).
     # Fail-soft: a missing anchor is retried on the next sighting and
     # finally anchored at the first fire attempt.
@@ -942,11 +939,11 @@ def handle_sighting(wallet, buy, registry, seen):
     last = float(rec.get("last_attempt_ts") or 0)
     if last and now - last < RETRY_EVERY_S:
         save_convergence(ledger)
-        return  # attempt spacing — the retry sweep owns the next try
+        return  # attempt spacing, the retry sweep owns the next try
     outcome = _attempt_fire(mint, rec, n_groups, seen, retry=False)
     save_convergence(ledger)
     if outcome != "fired":
-        logger.warning("CONVERGENCE HELD %s: %s (%s) — retrying for "
+        logger.warning("CONVERGENCE HELD %s: %s (%s), retrying for "
                        "up to %dm while it keeps running", mint[:8],
                        outcome, rec.get("last_block_reason") or "?",
                        RETRY_WINDOW_S // 60)
@@ -982,7 +979,7 @@ def sweep_expired_convergence(seen):
 def retry_convergences(seen):
     """Re-attempt converged cards that were blocked on their first try.
 
-    The first attempt lands seconds after the smart wallets buy — often
+    The first attempt lands seconds after the smart wallets buy, often
     before RugCheck has indexed the token and before liq/mcap cross the
     runner bar. Retries re-run the FULL gate stack on current data every
     RETRY_EVERY_S until RETRY_WINDOW_S from the first sighting; only a
@@ -1065,7 +1062,7 @@ def enrich(mint):
         "chg_m5": float(chg.get("m5") or 0),
         "chg_h1": float(chg.get("h1") or 0),
         # RUNNER-ONLY: absent momentum fields must fail closed, not read as 0.
-        # (DexScreener tokens/v1 carries m5/h1/h6/h24 — no m15.)
+        # (DexScreener tokens/v1 carries m5/h1/h6/h24, no m15.)
         "has_mom": chg.get("m5") is not None or chg.get("h1") is not None,
         # Toxicity veto inputs (2026-10-17 rebuild)
         "txns": p0.get("txns") or {},
@@ -1078,7 +1075,7 @@ def _tap_cb(chain, source, mint):
     """64-byte-safe tap callback via signal_bus.track_callback.
 
     The full "track:<chain>:<source>:<mint>" overflows Telegram's
-    64-byte callback_data cap (BUTTON_DATA_INVALID — the card never
+    64-byte callback_data cap (BUTTON_DATA_INVALID, the card never
     delivers). Short source codes resolve back to full names in the
     telegram tap parser, so the journal keeps full attribution."""
     try:
@@ -1154,7 +1151,7 @@ class _WalletWake:
     a logsSubscribe(mentions=[wallet]) per tracked wallet (the same
     low-level WSClient the launch logstream uses). Any wallet
     transaction pushes instantly and wakes the main loop, which then
-    runs its normal signature-walk cycle immediately — the 30s poll
+    runs its normal signature-walk cycle immediately, the 30s poll
     becomes the BACKSTOP (it is also the processor: buy extraction /
     convergence logic is unchanged). Stream gaps are journaled via
     rt_sync.journal_reconciliation; the catch-up cycle on reconnect
@@ -1337,7 +1334,7 @@ def main():
                     except Exception:
                         pass
                 # Convergence filter (2026-10-17 rebuild): a single wallet's
-                # buy only records a sighting — the card fires when a 2nd
+                # buy only records a sighting, the card fires when a 2nd
                 # INDEPENDENT wallet buys the same mint within 15 min, and
                 # is skipped when the token already pumped >=50% since the
                 # market price at first sighting (anchor_price_usd).

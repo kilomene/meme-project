@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regime forward-test report — advanced build, piece 2.
+"""Regime forward-test report, advanced build, piece 2.
 
 Judges regime-aware stakes on REAL paper closes: closes whose
 entry_features carry a regime (post-deploy entries only) are
@@ -12,7 +12,7 @@ verdict and prints the count so far.
 
 Read-only: never writes, never calls the network.
 Usage: scripts/regime-report [--lane LANE] [--min N]
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import argparse
 import json
@@ -84,7 +84,7 @@ def main(argv=None):
     ap.add_argument("--min", type=int, default=100)
     args = ap.parse_args(argv)
     lanes = [args.lane] if args.lane else list(LANES)
-    print("regime forward test — live paper closes with a regime "
+    print("regime forward test, live paper closes with a regime "
           "stamp")
     print("home: %s" % HOME)
     print("verdict needs %d stamped forward closes; below that "
@@ -127,7 +127,7 @@ def main(argv=None):
                               cell["net"], cell["net"] / cell["n"]))
     print("")
     if grand_stamped < args.min:
-        print("NO VERDICT: %d/%d stamped forward closes — regime "
+        print("NO VERDICT: %d/%d stamped forward closes, regime "
               "scaling is still in its forward paper test." % (
                   grand_stamped, args.min))
     else:

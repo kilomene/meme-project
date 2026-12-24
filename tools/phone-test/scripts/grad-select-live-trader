@@ -13,13 +13,13 @@ Hard rules:
 - DRY-RUN BY DEFAULT: quotes + simulates, never sends. Live sends
   need --arm AND a deployment marker carrying "armed": true.
 - Refuses to run without a deployment marker (FOREX_AGENT_HOME/
-  live/deployment.json) — so it cannot run on the build VM.
+  live/deployment.json), so it cannot run on the build VM.
 - The live key file is created by the user on his own machine
   (MEMECOIN_WALLET_KEY_FILE, default FOREX_AGENT_HOME/live/
   keypair.json, 0600). No key material ever appears in logs.
 - Killswitch lane "grad_select_live" gates entries (fail-closed);
   exits ALWAYS run while halted, so open positions drain.
-- NO Telegram cards in v1 — entries/exits are logged only.
+- NO Telegram cards in v1, entries/exits are logged only.
 - Detection: live PumpPortal migration WebSocket + GeckoTerminal
   newest-pools backfill every ~60s (same as the paper trader).
   Exits are evaluated in this same loop (~5s cycle) and by the
@@ -62,7 +62,7 @@ except ImportError as e:
     _HAS_DEPS = False
     _IMPORT_ERROR = e
 
-# P4 event recorder: fail-soft — a missing recorder never stops
+# P4 event recorder: fail-soft, a missing recorder never stops
 # the lane.
 try:
     import recorder as _recorder
@@ -82,7 +82,7 @@ SOL_RESERVE = 0.01
 
 def _rpc_url():
     """Mainnet RPC endpoint: MEMECOIN_LIVE_RPC_URL wins; otherwise
-    the public mainnet-beta endpoint (free, no key — rate-limited,
+    the public mainnet-beta endpoint (free, no key, rate-limited,
     fine for $1 stakes at this cadence). The user may set the URL
     to his Helius endpoint on the deployment machine instead."""
     url = os.environ.get("MEMECOIN_LIVE_RPC_URL", "").strip()
@@ -95,7 +95,7 @@ def _preflight(executor, engine):
     """Before entries each cycle: killswitch gate open, live ledger
     parses, SOL balance covers the $1 stake + reserve, today's
     realized P&L above the -$3 daily loss cap. Returns (ok, why).
-    Never raises. Exits are NOT gated by this — they always run."""
+    Never raises. Exits are NOT gated by this, they always run."""
     if not _ks_check.gate(_live.LANE):
         return False, "killswitch gate closed for %s" % _live.LANE
     # The ledger must PARSE: engine._load() returns a blank ledger
@@ -119,7 +119,7 @@ def _preflight(executor, engine):
         return False, "SOL balance unreadable: %s" % e
     sol_price = executor.sol_price_usd()
     if not sol_price or sol_price <= 0:
-        return False, "SOL price unknown — cannot size the stake"
+        return False, "SOL price unknown, cannot size the stake"
     stake_sol = _live.NOTIONAL_USD / sol_price
     if sol < stake_sol + SOL_RESERVE:
         return False, ("SOL balance %.4f < stake %.4f + reserve %.3f"
@@ -131,7 +131,7 @@ def _maybe_fail_streak_halt(engine):
     """Fail-streak halt (Step 5): 5 consecutive executor failures
     halt entries until a human re-enables. Returns True if the lane
     was (or already is) halted by this rule. Never raises. Exits
-    are unaffected — the caller runs them unconditionally."""
+    are unaffected, the caller runs them unconditionally."""
     try:
         if engine._live_fail_streak.count >= _live.FAIL_STREAK_HALT:
             if not _ks_check.is_halted(_live.LANE):
@@ -141,7 +141,7 @@ def _maybe_fail_streak_halt(engine):
                     % engine._live_fail_streak.count)
                 logger.warning(
                     "LIVE FAIL-STREAK HALT: %d consecutive executor "
-                    "failures — entries stopped, exits still drain, "
+                    "failures, entries stopped, exits still drain, "
                     "human-only re-enable",
                     engine._live_fail_streak.count)
             return True
@@ -179,7 +179,7 @@ def main():
         os.path.join(home, "live", "keypair.json"))
     expected = os.environ.get("MEMECOIN_WALLET_PUBKEY", "").strip()
     if not expected:
-        logger.warning("MEMECOIN_WALLET_PUBKEY is not set — refusing "
+        logger.warning("MEMECOIN_WALLET_PUBKEY is not set, refusing "
                        "to run without the expected wallet identity")
         return 1
     provider = FileKeyProvider(key_file)
@@ -189,7 +189,7 @@ def main():
     try:
         wallet = executor.connect()
     except Exception as e:
-        # No deployment marker (or bad RPC/key) — fail closed.
+        # No deployment marker (or bad RPC/key), fail closed.
         # This is the refusal that keeps the live trader off the
         # build VM: that machine has no live/deployment.json.
         logger.warning("live executor refused to connect: %s", e)
@@ -318,8 +318,8 @@ def main():
                                why)
                 res = {"stream": 0, "opened": 0, "select_rejected": 0,
                        "select_reasons": {}}
-            # Exits ALWAYS run — even halted, even when preflight
-            # fails — so open positions drain, never strand.
+            # Exits ALWAYS run, even halted, even when preflight
+            # fails, so open positions drain, never strand.
             closes = engine.poll_exits(_armed_price_fn)
             # Fail-streak halt (Step 5): the gate check in
             # _preflight enforces it from the next cycle (both

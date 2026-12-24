@@ -9,24 +9,24 @@ within ~1 second (owned children are reaped via poll each tick; adopted
 processes are checked against /proc), and restarts it immediately under
 a per-daemon backoff ladder with a storm guard (a crash-looping daemon
 is held, not respawned forever). The old forex-watchdog cron keeps
-exactly one job: reviving THIS supervisor after a VM reboot — the
+exactly one job: reviving THIS supervisor after a VM reboot, the
 supervisor then restores everything else in seconds.
 
 Design rules:
   * Children are spawned detached (start_new_session) and are NEVER
-    killed by the supervisor's own exit — if the supervisor dies, the
+    killed by the supervisor's own exit, if the supervisor dies, the
     daemons keep running and the next supervisor adopts them.
   * Adoption is verified against /proc/<pid>/cmdline tokens, never a
     bare pattern match (a shell whose command line merely mentions a
     daemon is not the daemon).
   * Single instance, enforced by an flock; a second supervisor exits.
   * State is written every tick to ~/.forex-agent/supervisor_state.json
-    (atomic) — that file's timestamp is the supervisor's heartbeat.
+    (atomic), that file's timestamp is the supervisor's heartbeat.
   * The supervisor restarts processes. It never edits code, ledgers,
-    killswitch state, or any daemon's data — repairs stay with the
+    killswitch state, or any daemon's data, repairs stay with the
     agent under the self-repair protocol.
 
-Paper only — same boundary as everything it guards.
+Paper only, same boundary as everything it guards.
 """
 import fcntl
 import json
@@ -76,9 +76,9 @@ def _script(name):
 
 
 # Roster changes 2026-10-23 (user "no dead code, nothing idle" order):
-# stacker-feed REMOVED — lane KILLED on the 2026-10-22 verdict (7 closes,
+# stacker-feed REMOVED, lane KILLED on the 2026-10-22 verdict (7 closes,
 # -$11.79, 0 wins; killswitch lane "stacker" halted). eagle-eye x3
-# REMOVED — audit verified their output has no consumer in the card
+# REMOVED, audit verified their output has no consumer in the card
 # path or alerts. Both also retired in scripts/forex-watchdog so the
 # 5-min watchdog cannot resurrect them.
 ROSTER = [
@@ -92,7 +92,7 @@ ROSTER = [
     # order; do not re-add without his explicit word).
     # degen-peak-tracker REVIVED 2026-10-23: it was retired from the
     # watchdog on 2026-10-14 as "Degen v1" collateral while the nightly
-    # degen-learner still labels winners from its peaks — with no
+    # degen-learner still labels winners from its peaks, with no
     # supervisor and no cron it died silently that day and stayed dead.
     _script("degen-peak-tracker"),
     _script("base-runner-feed"),
@@ -105,11 +105,11 @@ ROSTER = [
     _script("tranche-protect-trader"),
     # paper-live-trader SUPERSEDED 2026-11-02 (user correction:
     # the $10 is split across the live lanes on the demo, not
-    # one $10 lane) — 0 trades, clean retirement. Replaced by:
+    # one $10 lane), 0 trades, clean retirement. Replaced by:
     _script("live10-demo-mirror"),
     _script("raw-tight-trader"),
     # MIMIC FAMILY PERMANENTLY KILLED 2026-11-02 (user order:
-    # remove the unprofitable mimic lane forever — family 214
+    # remove the unprofitable mimic lane forever, family 214
     # closes, 32 wins, -$578.67). mimic-trader, mimic-edge-trader
     # and mimic-edge2-trader REMOVED from the roster; revival
     # only on the user's explicit order (see permanent_kills.json).
@@ -194,7 +194,7 @@ def find_running(token, proc_dir="/proc"):
     daemon. The interpreter check must accept the venv binary
     (…/.venv/bin/python) as well as system python3: devnet-demo-trader
     runs under the venv, and the old python3-only check meant the
-    supervisor could never adopt it — every supervisor restart
+    supervisor could never adopt it, every supervisor restart
     spawned a duplicate while the orphan kept running (orphans 1945,
     1845, 1857, all 2026-10-30)."""
     out = []
@@ -276,7 +276,7 @@ class Daemon:
             if not self.storm_alerted:
                 self.storm_alerted = True
                 logger.warning(
-                    "supervisor: STORM HOLD %s — %d starts in window; "
+                    "supervisor: STORM HOLD %s, %d starts in window; "
                     "holding %.0fs (exit %s)",
                     self.spec.name, len(self.policy.starts),
                     STORM_HOLD_S, rc)
@@ -286,7 +286,7 @@ class Daemon:
         self.state = "backoff"
         self.restart_at = now + d
         logger.warning(
-            "supervisor: %s died (exit %s, uptime %.0fs) — restart in "
+            "supervisor: %s died (exit %s, uptime %.0fs), restart in "
             "%.0fs", self.spec.name, rc, uptime, d)
 
     def tick(self, now):

@@ -86,11 +86,11 @@ def main():
                 print(f"{sym}: no price")
                 continue
             # Sanity guard: DexScreener occasionally returns a bogus pair
-            # (2026-11-06: PYTH $322.17 vs $0.065 prior — ~4950x jump).
+            # (2026-11-06: PYTH $322.17 vs $0.065 prior, ~4950x jump).
             # Hourly moves >10x are not real for these established tokens;
             # skip the hour rather than poison the 30d history.
             if last_price and not (last_price / 10 <= info["price"] <= last_price * 10):
-                print(f"{sym}: implausible ${info['price']:.6f} vs last ${last_price:.6f} — skipped")
+                print(f"{sym}: implausible ${info['price']:.6f} vs last ${last_price:.6f}, skipped")
                 continue
             candle = {"ts": hour_ts, "o": info["price"], "h": info["price"],
                       "l": info["price"], "c": info["price"], "v": info["vol24h"],

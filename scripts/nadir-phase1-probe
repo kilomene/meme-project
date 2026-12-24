@@ -194,9 +194,9 @@ def main():
     print("\n=== VERDICT ===")
     print("tokens passing all gates: %d/%d" % (len(ok), len(reports)))
     if len(ok) >= 19:  # 95% of 20
-        print("DATA FIT — Phase 2 permitted")
+        print("DATA FIT, Phase 2 permitted")
     else:
-        print("DATA UNFIT — STOP. Nadir-v0 not implementable on free data.")
+        print("DATA UNFIT, STOP. Nadir-v0 not implementable on free data.")
     print("report: %s/coverage_report.json" % OUTDIR)
 
 if __name__ == "__main__":
