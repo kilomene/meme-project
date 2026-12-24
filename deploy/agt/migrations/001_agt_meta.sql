@@ -1,4 +1,4 @@
--- 001_agt_meta.sql — AGT deployment metadata table.
+-- 001_agt_meta.sql, AGT deployment metadata table.
 --
 -- Records which migrations have been applied (idempotency) and which
 -- deployment created this database. Applied by deploy/agt/db_init.py
