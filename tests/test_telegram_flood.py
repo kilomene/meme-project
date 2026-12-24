@@ -1,6 +1,6 @@
 """Telegram flood backoff (2026-10-10).
 
-The daemon retried failed sends with no backoff — 3,306 hammering
+The daemon retried failed sends with no backoff, 3,306 hammering
 attempts that kept extending Telegram's flood ban. Now a 429 parks ALL
 mutating calls until Telegram's own retry_after elapses.
 

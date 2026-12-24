@@ -10,7 +10,7 @@ Why this exists: the copycat filter (grad_select Filter 4) rejects a
 candidate when >= 3 OTHER coins with the same ticker launched in the
 trailing 24h, failing closed on unknown. Its source, the
 saturation.py tally, is fed by the pump.fun frontend API, which
-returns 403 (Cloudflare) since 2026-11-06 — the tally is stale and
+returns 403 (Cloudflare) since 2026-11-06, the tally is stale and
 every candidate reaching the filter fails closed as unknown_copycat.
 This module is the ALTERNATIVE source: resolve a ticker to its
 highest-FDV Solana mint and count same-ticker Solana launches in
@@ -23,8 +23,7 @@ unavailable).
 Contract:
   * Transport is curl-first, urllib fallback (no new dependency):
     the VM's urllib-through-proxy path intermittently truncates
-    large responses — the same quirk saturation.py documents —
-    so curl goes first exactly as saturation._fetch_page does.
+    large responses, the same quirk saturation.py documents, so curl goes first exactly as saturation._fetch_page does.
   * Solana only: chainId == "solana". Exact symbol match,
     case-insensitive ("BONK" matches "bonk", never "BONK2").
   * Resolution: highest-FDV matching mint. A tie at the top
@@ -38,7 +37,7 @@ Contract:
     applied by the caller, never here.
   * FAIL-CLOSED: every public function never raises. A fetch
     failure (timeout, non-200, malformed JSON), a blank symbol,
-    or zero usable matching pairs returns None — the caller
+    or zero usable matching pairs returns None, the caller
     treats None as UNKNOWN and rejects as unknown_copycat. A
     count of 0 others is only ever returned when DexScreener
     positively shows the ticker (at least one matching pair) and
@@ -50,7 +49,7 @@ Contract:
   * Rate guard: at most one outbound search per MIN_INTERVAL_S
     and at most HOURLY_CAP searches per rolling hour. A call
     that hits the guard returns None (UNKNOWN -> caller fails
-    closed) instead of queuing or sleeping — the entry path must
+    closed) instead of queuing or sleeping, the entry path must
     never block on this module.
   * Honest limit: the search endpoint returns a bounded result
     set, ranked by relevance, not by recency. The count is exact
@@ -96,7 +95,7 @@ def norm_symbol(symbol):
 def parse_search(payload):
     """Solana pairs from a search response body. Pure; never raises.
 
-    Returns [{mint, symbol, fdv, created_ms}] — one entry per
+    Returns [{mint, symbol, fdv, created_ms}], one entry per
     solana pair with a usable mint. ``fdv`` is 0.0 when absent;
     ``created_ms`` is None when pairCreatedAt is absent/invalid
     (such a pair can resolve a ticker but never counts into a
@@ -161,7 +160,7 @@ def _throttle(now):
 
     Records the slot on success. False when inside
     MIN_INTERVAL_S of the last fetch or at HOURLY_CAP fetches in
-    the rolling hour — the caller then returns UNKNOWN instead
+    the rolling hour, the caller then returns UNKNOWN instead
     of fetching. Pure bookkeeping on module state; never raises.
     """
     global _last_fetch_ts
@@ -186,7 +185,7 @@ def _fetch_search(symbol):
 
     Transport mirrors saturation.py: curl first, urllib fallback.
     The VM's urllib-through-proxy path intermittently truncates
-    large responses (IncompleteRead — the same quirk sources.py
+    large responses (IncompleteRead, the same quirk sources.py
     documents); a BONK search returns a large body, so urllib
     alone fails it live while curl succeeds.
     """
@@ -227,7 +226,7 @@ def search_ticker(symbol, now=None):
     """Matching Solana pairs for a ticker, highest FDV first.
 
     Returns the list (possibly empty only when the fetch succeeded
-    but DexScreener returned no usable pairs — callers treat an
+    but DexScreener returned no usable pairs, callers treat an
     empty list as UNKNOWN), or None when the lookup itself failed
     (fetch error, rate guard, blank symbol). Cache + rate guard
     applied; never raises.
@@ -262,7 +261,7 @@ def resolve_mint(symbol, now=None):
 
     None when the lookup failed, when DexScreener shows no
     matching pair, or when the top-FDV spot is tied between
-    different mints (ambiguous — never a guess). Never raises.
+    different mints (ambiguous, never a guess). Never raises.
     """
     try:
         pairs = search_ticker(symbol, now=now)
@@ -283,7 +282,7 @@ def count_24h(symbol, now=None, self_mint=None):
     Returns {"tally": int, "others": int, "top_mint": str|None,
     "self_seen": bool, "pairs_seen": int} or None when UNKNOWN
     (fetch failed, rate guard, blank symbol, or DexScreener shows
-    no matching pair at all — the ticker may simply not be
+    no matching pair at all, the ticker may simply not be
     indexed yet, which is unknown, not zero). ``tally`` is the
     in-window matching-pair count; ``others`` excludes the
     candidate's own mint when it is among the matches; ``top_mint``

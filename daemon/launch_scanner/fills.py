@@ -6,11 +6,11 @@ assumed 1.2% round-trip costs, measured ~4% in practice, and concluded
 "the edge on new coins is speed."
 
 honest_fill() models:
-  1. Next-trade price, not quoted price — you never get the price you saw.
+  1. Next-trade price, not quoted price, you never get the price you saw.
      Entry fills at quoted * (1 + slip), exits at quoted * (1 - slip).
   2. Slippage vs pool liquidity: impact ≈ 2 * size_usd / liquidity_usd,
      floored at a minimum (thin pools always cost you).
-  3. Flat per-attempt cost (0.02 SOL ≈ $1.25 at $62.50/SOL — matches the
+  3. Flat per-attempt cost (0.02 SOL ≈ $1.25 at $62.50/SOL, matches the
      existing COST_PER_SHOT convention).
   4. Priority fee assumption baked into the flat cost.
 
@@ -75,5 +75,5 @@ def round_trip_cost_pct(size_usd: float = 1.0,
 
 def too_thin_to_trade(size_usd: float = 1.0,
                       liquidity_usd: Optional[float] = None) -> bool:
-    """True when slippage hits the cap — the pool can't honestly fill us."""
+    """True when slippage hits the cap, the pool can't honestly fill us."""
     return slippage_pct(size_usd, liquidity_usd) >= MAX_SLIPPAGE_PCT

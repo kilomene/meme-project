@@ -5,15 +5,15 @@ contract address (``/add <CA>``). The coin's display symbol is resolved
 via DexScreener; the user may also pass an explicit symbol
 (``/add <CA> <SYMBOL>``).
 
-Two config locations are updated together (both are required — see the
+Two config locations are updated together (both are required, see the
 NOTE in config/defaults.yaml):
 
-* ``memecoin.symbols`` — SYMBOL -> mint registry (broker side)
-* top-level ``symbols`` — the list market_monitor actually polls
+* ``memecoin.symbols``, SYMBOL -> mint registry (broker side)
+* top-level ``symbols``, the list market_monitor actually polls
 
 Edits are surgical text insertions so comments and formatting in
 defaults.yaml survive. The config layer hot-reloads on mtime change, so
-market_monitor picks the new coin up on its next cycle — no restart.
+market_monitor picks the new coin up on its next cycle, no restart.
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def resolve_token(mint: str) -> Optional[Dict[str, str]]:
     pool = sol_pairs or pairs
     if not pool:
         return None
-    # Prefer the most liquid pool — likeliest canonical listing.
+    # Prefer the most liquid pool, likeliest canonical listing.
     pool.sort(key=lambda p: float((p.get("liquidity") or {}).get("usd") or 0),
               reverse=True)
     base = (pool[0].get("baseToken") or {})
@@ -152,9 +152,9 @@ def add_to_watchlist(symbol: str, mint: str) -> Tuple[bool, str]:
 
     out = list(lines)
     if not _insert_registry_entry(out, symbol, mint):
-        return False, "config structure changed — add it manually and tell me"
+        return False, "config structure changed, add it manually and tell me"
     if not _insert_monitoring_entry(out, symbol):
-        return False, "config structure changed — add it manually and tell me"
+        return False, "config structure changed, add it manually and tell me"
 
     # Atomic write, then verify the result still parses with our entries.
     path = _defaults_path()
@@ -176,7 +176,7 @@ def add_to_watchlist(symbol: str, mint: str) -> Tuple[bool, str]:
         except OSError:
             pass
         logger.error("watchlist write failed: %s", exc)
-        return False, "couldn't save the config — nothing was changed"
+        return False, "couldn't save the config, nothing was changed"
     return True, "ok"
 
 

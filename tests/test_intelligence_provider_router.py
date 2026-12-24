@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 4 tests — central provider router (provider_router.py).
+"""Phase 4 tests, central provider router (provider_router.py).
 
 Plain script, no network: HTTP is driven through an injected fake
 opener keyed by host; recorded fixtures under

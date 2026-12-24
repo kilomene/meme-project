@@ -2,22 +2,21 @@
 """Ticker saturation: how many pump.fun coins used this ticker today.
 
 Idea adopted 2026-10-21 from the GitHub ecosystem sweep (gem-search's
-Narrative Hunter): when a narrative pops, the ticker gets farmed —
-clones launch within the hour, and the 7th $PEPE of the day is a very
+Narrative Hunter): when a narrative pops, the ticker gets farmed, clones launch within the hour, and the 7th $PEPE of the day is a very
 different gamble from the 1st. The card line is display-only: it never
 gates, scores, or delays a card materially, and it fails soft to ""
 on ANY error (API down, rate-limited, garbage payload).
 
 Counting design (why it looks like this):
 The pump.fun frontend API (frontend-api-v3) has NO working symbol
-search — ``searchTerm`` is silently ignored and there is no /search
+search, ``searchTerm`` is silently ignored and there is no /search
 route (verified live 2026-10-21). A full-day census by paging is also
 impossible at card time (~35k launches/day, ~70-100 coins/page). So
 this module keeps a persistent tally with a watermark: each refresh
 pages the newest-first launch list only back to the last seen
 timestamp and records every birth's created_timestamp (ms) in a
 per-ticker sorted list (``launches``), pruned to the last 48h.
-Any window is then an exact bisect count over the lists — the
+Any window is then an exact bisect count over the lists, the
 copycat filter's trailing-24h window is (now-24h, now], NOT the
 UTC day buckets the tally used to keep (today+yesterday spanned up
 to ~44h and over-rejected stale tickers like DOPA/SHANE on
@@ -26,17 +25,15 @@ flock-guarded across the feed processes.
 
 Honest limits:
 - Counts are exact only from when tracking first started; the first
-  partial day undercounts (cold start backfills MAX_PAGES pages —
-  roughly 15-25 minutes of firehose — then accrues exactly).
+  partial day undercounts (cold start backfills MAX_PAGES pages, roughly 15-25 minutes of firehose, then accrues exactly).
 - If no card fires for longer than the page cap covers (~25-35 min
   of firehose), the refresh jumps the watermark forward and the gap
-  window is simply uncounted — the tally records ``gap_jumps``.
+  window is simply uncounted, the tally records ``gap_jumps``.
 - The card's own coin is counted when a refresh pages over its
   creation window, which is the normal case while the tally is live.
 
 Free-only: pump.fun public frontend API, stdlib + curl (the VM's
-urllib-through-proxy path intermittently truncates large responses —
-the same quirk sources.py documents — so curl goes first).
+urllib-through-proxy path intermittently truncates large responses, the same quirk sources.py documents, so curl goes first).
 """
 import bisect
 import calendar
@@ -93,7 +90,7 @@ def format_line(count, symbol):
     if not sym or not count or count < 2:
         return ""
     if count >= 5:
-        return "🎭 %s $%s today — narrative getting farmed" % (
+        return "🎭 %s $%s today, narrative getting farmed" % (
             _ordinal(count), sym)
     return "🎭 %d coins named $%s today" % (count, sym)
 
@@ -155,7 +152,7 @@ def _load_state():
             # timestamps, so it cannot be converted: the timestamp
             # history starts cold (watermark preserved, so nothing is
             # double-counted; the rolling window undercounts for up
-            # to 24h after the migration — the lenient direction).
+            # to 24h after the migration, the lenient direction).
             raw = d.get("launches") or {}
             launches = {}
             if isinstance(raw, dict):
@@ -247,9 +244,9 @@ def _refresh_from_recorder(state, deadline):
     403 on frontend-api-v3 since 2026-11-06: the tally froze and every
     candidate reaching the copycat filter failed closed as
     unknown_copycat, zeroing grad entries for 43h). Same tally
-    semantics as the HTTP path — record each birth's created
+    semantics as the HTTP path, record each birth's created
     timestamp in its ticker's list, dedupe the watermark boundary,
-    advance the watermark, record gap jumps — only the source
+    advance the watermark, record gap jumps, only the source
     differs: the recorder already logs every birth this bot's feed
     sees (RECORDER_DIR/events-YYYYMMDD*.jsonl), so the tally's
     coverage matches the candidate universe exactly.
@@ -292,7 +289,7 @@ def _refresh_from_recorder(state, deadline):
                 if b'"birth"' not in raw:
                     continue
                 # Fast pre-filter: skip the JSON parse for births at
-                # or below the watermark (the common case — only the
+                # or below the watermark (the common case, only the
                 # delta is new). created_ts is epoch seconds in the
                 # recorder; the tally's wm_ts is milliseconds.
                 # NOTE: the recorder writes compact JSON (no space
@@ -386,7 +383,7 @@ def _refresh(state):
 
     Mutates ``state``; returns True when the watermark advanced (or was
     already current). On a fetch failure the state is left untouched
-    and False is returned — the caller keeps serving stale counts.
+    and False is returned, the caller keeps serving stale counts.
     """
     wm_ts = int(state.get("wm_ts") or 0)
     boundary = set(state.get("wm_mints") or [])
@@ -410,7 +407,7 @@ def _refresh(state):
             # learned yet. After >= 1 good page, apply what we have:
             # the watermark still advances to the newest coin seen and
             # the uncounted window is recorded as a gap (this API
-            # rate-limits intermittently — all-or-nothing refreshes
+            # rate-limits intermittently, all-or-nothing refreshes
             # would starve the tally).
             if pages_ok == 0:
                 # HTTP census dark (Cloudflare 403 on frontend-api-v3
@@ -451,7 +448,7 @@ def _refresh(state):
         if page_ts and min(page_ts) < wm_ts:
             reached_wm = True
             break
-        # NOTE: no "short page = end of data" stop — the API returns
+        # NOTE: no "short page = end of data" stop, the API returns
         # ~70 coins even when asked for 100, so a short page is a FULL
         # page. Paging stops on an empty page, on crossing the
         # watermark, or at MAX_PAGES.
@@ -514,7 +511,7 @@ def _refresh_if_stale():
 def today_count(symbol):
     """Coins with this ticker launched today (UTC), per the tally.
 
-    Never raises; 0 means none counted OR unknown (API dark) — callers
+    Never raises; 0 means none counted OR unknown (API dark), callers
     treat both the same way: no line on the card.
     """
     sym = _norm(symbol)
@@ -531,7 +528,7 @@ def today_count(symbol):
         # own UTC date is today, i.e. in [today 00:00, tomorrow
         # 00:00). (A birth a few seconds "in the future" by clock
         # skew still belongs to today, as the old day-bucket count
-        # did — the refresh fixtures rely on this too.)
+        # did, the refresh fixtures rely on this too.)
         day_start_ms = int(now // 86400) * 86400000
         day_end_ms = day_start_ms + 86400000
         count = (bisect.bisect_left(lst, day_end_ms)
@@ -543,7 +540,7 @@ def today_count(symbol):
 
 
 def saturation_line(symbol):
-    """Pre-rendered card line, or "" — the fail-soft contract."""
+    """Pre-rendered card line, or "", the fail-soft contract."""
     try:
         return format_line(today_count(symbol), symbol)
     except Exception:

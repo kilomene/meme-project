@@ -7,7 +7,7 @@ existing same-need stamp, never raises on bad inputs),
 chain_for() returning a copy, and validate() on the shipped
 chains plus deliberately broken chains.
 
-No network, no live ledgers. Plain script — run directly with
+No network, no live ledgers. Plain script, run directly with
 the venv python, not pytest.
 """
 import copy
@@ -210,6 +210,6 @@ check("validate never raises on None input (means shipped)",
 
 print("")
 if fails:
-    print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))
+    print("FAILURES: %d, %s" % (len(fails), "; ".join(fails)))
     sys.exit(1)
 print("ALL VENDOR TESTS PASSED")

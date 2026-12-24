@@ -166,7 +166,7 @@ check("weak runner scores < 60 (higher bar than Solana 45)",
 
 # ---- 7. tap callback provenance (Phase 0 wiring) ----
 # Short source code: the full "track:base:base-runner:<mint>" overflows
-# Telegram's 64-byte callback_data cap (BUTTON_DATA_INVALID — the card
+# Telegram's 64-byte callback_data cap (BUTTON_DATA_INVALID, the card
 # never delivers). The parser resolves "br" back to "base-runner".
 check("tap callback carries chain+short code",
       tap_callback(MINT) == "track:base:br:" + MINT)

@@ -173,7 +173,7 @@ check("TP1 partial (still open)", p13.exit_ts is None and p13.tp1_done)
 # --- Accounting fix regression (2026-10-24): partial exits must bank PnL
 # only on the fraction ACTUALLY closed. The old _close_frac computed the
 # final leg on 100% of the ORIGINAL size after TP1 had already banked
-# 50% — a TP1+trail position banked 1.5x its size. Hand-computed:
+# 50%, a TP1+trail position banked 1.5x its size. Hand-computed:
 # entry 1.00, size $1. TP1 poll 1.55 -> leg (0.55)(1.0)(0.5) - 0.04*0.5
 # = 0.255. Trail poll 1.16 (25.2% off the 1.55 peak) -> final leg on the
 # REMAINING 0.5: (0.16)(1.0)(0.5) - 0.04*0.5 = 0.06. Total = 0.315.

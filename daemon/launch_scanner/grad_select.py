@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Graduation SELECT lane (2026-10-24, user-ordered): grad_raw's
 spray, filtered ONLY by the selection rules with external
-large-sample evidence — head-to-head against grad_raw (the control).
+large-sample evidence, head-to-head against grad_raw (the control).
 
 Why this lane exists: grad_raw (buy EVERY graduation, no filters)
 is the only profitable lane on the book (+$120.15 on 2026-10-23,
@@ -10,52 +10,51 @@ filter we ever ran lost money. But the published large-sample
 literature names a small set of selection effects that are NOT our
 inventions, and none of them has ever been measured on our paper:
 
-1. SERIAL DEPLOYERS — tokens whose deployer launched >= 3 tokens
+1. SERIAL DEPLOYERS, tokens whose deployer launched >= 3 tokens
    in the trailing 24h: median return -80.2% at T+10min (Aporius,
    n=6,817). REJECT when the deployer's trailing-24h launch count
    >= 3. A launch is counted from the P4 recorder's birth log
-   (PumpPortal create events carry the creator in extra.trader) —
-   NOT from the serial-rugger registry, which is outcome-based
+   (PumpPortal create events carry the creator in extra.trader), NOT from the serial-rugger registry, which is outcome-based
    (it counts dead/rugged outcomes, not launches). The creator
    falls back to the bonding curve's create-transaction signer
    when the birth record is missing. Counts are the recorder's
    census: a deployer with >= 3 CAPTURED launches is definitively
    serial (the filter's precision does not depend on coverage);
    coverage_start is journaled on every decision for audit.
-2. FAST CURVE, FEW TRADES — the strongest positive predictor in
+2. FAST CURVE, FEW TRADES, the strongest positive predictor in
    the literature (Marino, 655,770 tokens): fast SOL accumulation
    through FEW trades. Operationalized exactly, from free data:
    the token's bonding curve (PDA of the mint) is paginated via
    getSignaturesForAddress; curve_trades = total signature count
    on the curve account (create + buys/sells + migrate; each swap
-   is one signature — a documented proxy for curve trades), and
+   is one signature, a documented proxy for curve trades), and
    time-to-graduate (TTG) = migration instant - blockTime of the
    curve's OLDEST signature (the create tx). PASS requires
    TTG <= 3600s AND curve_trades <= 250 (implied average fill
    >= 85 SOL / 250 = 0.34 SOL/trade at the canonical ~85 SOL
    curve completion). Fail-closed: unknown inputs reject.
-3. CANONICAL POOLS ONLY — the 2026-10-23 fee audit: canonical
+3. CANONICAL POOLS ONLY, the 2026-10-23 fee audit: canonical
    PumpSwap pools (created by the pump.fun migration) follow the
    tiered fee schedule; non-canonical flat-fee (0.30%) pools are
    third-party creations. A PumpPortal migration event IS the
    canonical pool's creation, so stream candidates pass by
    construction; a GeckoTerminal backfill row passes when its
    pool address equals the pool in the recorder's migration
-   record for that mint — or, when the recorder has no record
+   record for that mint, or, when the recorder has no record
    (stream down, 2026-11-20), when its pool address is one of
    the migration transaction's account keys. The migration tx
    is found by scanning the curve's newest successful
    signatures around the pool's creation second (the
-   candidate's created_ts, ±2s — GeckoTerminal's
+   candidate's created_ts, ±2s, GeckoTerminal's
    pool_created_at lags the migration by ~1s) for the one
    whose logs say "Instruction: Migrate". Newest-successful
-   alone is WRONG — post-migration SweepProtocolFee txs also
-   touch the curve (verified live 2026-11-20) — and an exact-
+   alone is WRONG, post-migration SweepProtocolFee txs also
+   touch the curve (verified live 2026-11-20), and an exact-
    second match is WRONG too (GT's 1s lag). At most 1
    signatures call + 3 tx calls, paced, backfill candidates
    only. A non-migration pick is skipped, never a verdict.
    Unknown -> reject.
-4. COPYCAT TICKERS — skip when the same ticker has already
+4. COPYCAT TICKERS, skip when the same ticker has already
    launched >= 3 times in the trailing 24h, counted from the
    ticker-saturation tally's per-ticker launch timestamps (exact
    rolling window (now-24h, now]; the candidate's own birth is
@@ -152,7 +151,7 @@ except Exception:  # pragma: no cover
     except Exception:
         _trials = None  # type: ignore
 
-# Decision memory (2026-11-17): fail-soft import — a missing
+# Decision memory (2026-11-17): fail-soft import, a missing
 # module leaves evaluation byte-identical. Lessons are context
 # only: evaluate_candidate journals which lesson ids were in
 # context (values["lessons_in_context"]) and NEVER gates on them.
@@ -164,7 +163,7 @@ except Exception:  # pragma: no cover
     except Exception:
         _lessons = None  # type: ignore
 
-# Bear scorer (2026-11-17): fail-soft import — a missing module
+# Bear scorer (2026-11-17): fail-soft import, a missing module
 # leaves evaluation byte-identical. JOURNAL-ONLY in v1: the score
 # is journaled on every evaluation (values["bear_score"]) and
 # NEVER gates an entry. A gate needs a calibration win first
@@ -179,7 +178,7 @@ except Exception:  # pragma: no cover
         _bear = None  # type: ignore
 
 # Conviction scoring + REVIEW queue (advanced build, piece 1,
-# 2026-11-21): fail-soft import — a missing module leaves
+# 2026-11-21): fail-soft import, a missing module leaves
 # evaluation byte-identical (the gate is skipped, the filters +
 # Rule A decide alone, exactly as before). When present, the gate
 # runs ONLY after the filters + Rule A pass, so it can only remove
@@ -202,7 +201,7 @@ except Exception:  # pragma: no cover
         _review_queue = None  # type: ignore
 
 # Declared vendor fallback chains (advanced build, piece 4,
-# 2026-11-21): fail-soft import — a missing module leaves
+# 2026-11-21): fail-soft import, a missing module leaves
 # evaluation byte-identical. JOURNAL-ONLY: each check stamps
 # which vendor answered into ctx.values["vendor_chain"] (keyed
 # by need) so the select journal records the fallback path of
@@ -217,7 +216,7 @@ except Exception:  # pragma: no cover
         _vendors = None  # type: ignore
 
 # Venue classification + scan scheduling (advanced build,
-# pieces 8 + 9, 2026-11-21): fail-soft imports — a missing
+# pieces 8 + 9, 2026-11-21): fail-soft imports, a missing
 # module leaves stamping/scanning byte-identical (venue stamps
 # unverified, schedule fails open to FULL). JOURNAL-ONLY.
 try:
@@ -236,7 +235,7 @@ except Exception:  # pragma: no cover
         _scan_schedule = None  # type: ignore
 
 # Regime-aware stakes + sit-out (advanced build, piece 2,
-# 2026-11-21): fail-soft import — a missing module leaves the
+# 2026-11-21): fail-soft import, a missing module leaves the
 # scan loop byte-identical (no sit-out gate). When present, a
 # cold, bleeding lane stops scanning for entries (exits still
 # run) and the decision is journaled, not silent.
@@ -273,10 +272,10 @@ except Exception:  # pragma: no cover
     except Exception:
         raise
 
-# SlotClock (2026-11-17): chain age for Rule A — on-demand,
+# SlotClock (2026-11-17): chain age for Rule A, on-demand,
 # throttled getSlot, no background thread (a 2s background reader
 # would burn ~43k credits/day against a 1M/month free tier).
-# Fail-soft import — a missing module leaves evaluation
+# Fail-soft import, a missing module leaves evaluation
 # byte-identical; the chain-age gate simply never fires and
 # detection age governs, exactly as before.
 _SLOT_CLOCK = None
@@ -332,7 +331,7 @@ CURVE_SIG_LIMIT = CURVE_TRADES_MAX + 1  # 251: ONE bounded
 # full page means trades > 250 and the candidate rejects on the
 # spot. The old 4-page x 1000 pagination could never run past
 # page 1 in practice (a full 1000-page already exceeds the bar),
-# so this changes no verdict — it makes the one-call bound
+# so this changes no verdict, it makes the one-call bound
 # explicit, shrinks the response, and stops the capped path
 # reporting a non-creation timestamp as created_ts.
 
@@ -363,7 +362,7 @@ def _preregistration():
             "daily_entry_cap": None,
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — this lane tests "
+            "safety_gate": "NONE (by design, this lane tests "
                            "evidence-selection, not safety-gating)",
             "veto": "NONE",
             "filters": {
@@ -431,7 +430,7 @@ def register_trial():
 def seed_checkpoint(engine):
     """Anchor the lane in the tamper-evident verdict ledger with a
     kind=checkpoint record at 0 closes (momentum/watcher pattern).
-    Once only — a flag in the lane ledger prevents re-seeding on
+    Once only, a flag in the lane ledger prevents re-seeding on
     every boot. Never raises."""
     try:
         with engine._ledger_lock():
@@ -489,7 +488,7 @@ def _recorder_dir():
 
 def _index_paths(now):
     """Recorder event files for yesterday + today (UTC), including
-    rotated .N siblings — the trailing-24h window lives there."""
+    rotated .N siblings, the trailing-24h window lives there."""
     out = []
     try:
         rdir = _recorder_dir()
@@ -513,7 +512,7 @@ def _index_absorb(item, kind):
             return
         if kind == "birth":
             if mint in _INDEX["by_mint"]:
-                return      # first record wins — the same birth
+                return      # first record wins, the same birth
                             # arrives via the live feed AND the
                             # recorder file; counting it twice
                             # would double-count the launch.
@@ -552,7 +551,7 @@ def _index_absorb(item, kind):
 def note_items(items):
     """Fold raw feed items (the trader daemon's on_items stream:
     pumpportal-new births + pumpportal-migration rows) into the
-    index immediately — no waiting for the recorder's flush.
+    index immediately, no waiting for the recorder's flush.
     Never raises."""
     try:
         with _INDEX_LOCK:
@@ -671,7 +670,7 @@ def _curve_stats_from_cached(cached, out):
 
     Applies the EXACT same derivation as the live path: a count
     over CURVE_TRADES_MAX is capped (the oldest sig on a full page
-    is not the create tx — never reported as creation data); a
+    is not the create tx, never reported as creation data); a
     smaller count is exhausted, with creation data from the oldest
     signature. Only raw data is cached, so the filters re-derive
     pass/reject identically from a hit or a live read."""
@@ -705,7 +704,7 @@ def _curve_stats(curve_addr):
     returned); when the page is full, trades is a lower bound >
     max and the candidate rejects on the bar, so no second call
     is ever spent. oldest_sig is the curve's CREATE transaction
-    ONLY when exhausted=True — callers must not treat it as the
+    ONLY when exhausted=True, callers must not treat it as the
     creation tx otherwise. creation_slot is the create tx's slot
     (same condition); a capped result reports created_ts None and
     oldest_sig None, never a mid-curve timestamp as creation
@@ -754,7 +753,7 @@ def _curve_stats(curve_addr):
         # Signatures arrive newest first: the LAST is the oldest.
         oldest = res[-1] or {}
         # Store the raw data for the other lanes (best-effort; a
-        # failed put is harmless — the next lane calls live).
+        # failed put is harmless, the next lane calls live).
         _curve_cache_store(curve_addr, count, oldest)
         oldest_ts = oldest.get("blockTime")
         oldest_sig = str(oldest.get("signature") or "")
@@ -762,7 +761,7 @@ def _curve_stats(curve_addr):
         if count > CURVE_TRADES_MAX:
             # Over the bar: the exact count is irrelevant, and the
             # oldest signature on this page is NOT the create tx
-            # (more signatures exist) — never report it as
+            # (more signatures exist), never report it as
             # creation data.
             out.update({"trades": count, "capped": True,
                         "created_ts": None, "oldest_sig": None,
@@ -800,7 +799,7 @@ def _creator_from_oldest_tx(oldest_sig):
             return None
         # meta.err gate (2026-11-17, Batch 3): a CreateEvent can
         # survive in a REVERTED tx's logs, and a reverted create
-        # names no deployer — the mint doesn't exist. Refuse.
+        # names no deployer, the mint doesn't exist. Refuse.
         if not _txg.tx_succeeded(tx):
             return None
         return _deployers._first_signer(tx)
@@ -811,7 +810,7 @@ def _creator_from_oldest_tx(oldest_sig):
 # How many migration-tx candidates the chain fallback fetches
 # before giving up (fail-closed). The migration is found by
 # scanning the newest successful curve signatures around the
-# pool's creation second for the Migrate instruction — a single
+# pool's creation second for the Migrate instruction, a single
 # pick is not reliable (see _canonical_pool_from_chain).
 _MIG_TX_TRIES = 3
 
@@ -826,7 +825,7 @@ def _canonical_pool_from_chain(curve_addr, pool, created_ts):
     GeckoTerminal's pool_created_at). At most 1 signatures call
     plus up to _MIG_TX_TRIES transaction calls (4 paced RPC calls
     max), all through _reserves.rpc. That is one more tx call
-    than the 2-call budget the task first sketched — the single-
+    than the 2-call budget the task first sketched, the single-
     pick version was proven wrong on live data (see below), and
     a bounded scan is the only correct identification; the
     volume stays small (backfill candidates are ~20/hour, the
@@ -847,11 +846,11 @@ def _canonical_pool_from_chain(curve_addr, pool, created_ts):
     2. For each candidate (at most _MIG_TX_TRIES), getTransaction
        (jsonParsed) and check its logs for "Instruction:
        Migrate". The first Migrate found IS the migration tx. A
-       non-migration pick is skipped, never a verdict — the
+       non-migration pick is skipped, never a verdict, the
        migration may be another sig in the window. This scan is
        required because "the newest successful signature" is
        WRONG: after migration the curve is still touched by
-       successful admin txs (pump.fun SweepProtocolFee — verified
+       successful admin txs (pump.fun SweepProtocolFee, verified
        live 2026-11-20 on FomoCoin, whose newest successful curve
        sig was a fee sweep, not the migration), so newest-first
        mis-identifies the migration and would reject legitimate
@@ -865,8 +864,8 @@ def _canonical_pool_from_chain(curve_addr, pool, created_ts):
        Membership uses only the stable top-level tx structure.)
 
     Returns True (pool is the migration pool), False (pool is NOT
-    in the migration tx — a non-canonical pool), or None
-    (unresolvable — fail-closed, the caller rejects as
+    in the migration tx, a non-canonical pool), or None
+    (unresolvable, fail-closed, the caller rejects as
     unknown_canonical). Also stores the raw curve data in the
     shared curve cache, so the chain phase's CurveStatsCheck
     reuses it instead of spending a second signatures call.
@@ -981,13 +980,13 @@ def evaluate_candidate(engine, cand, now, lane=None):
     Never raises.
 
     Decision memory (2026-11-17, journal-only): the returned
-    values carry ``lessons_in_context`` — the ids of the top
+    values carry ``lessons_in_context``, the ids of the top
     lessons for ``lane`` (default grad_select) that were in
     context at decision time. Lessons are context only and NEVER
     gate an entry: the filters + Rule A decide alone.
 
     Bear scorer (2026-11-17, journal-only): the returned values
-    carry ``bear_score`` — the devil's-advocate score computed
+    carry ``bear_score``, the devil's-advocate score computed
     from the SAME already-fetched measurements in ``values``
     (deployer, copycat, curve speed/trades, grad age; liquidity
     and top-10 are unknown at evaluate time and scored as such).
@@ -1010,7 +1009,7 @@ def evaluate_candidate(engine, cand, now, lane=None):
         try:
             if _conviction is not None:
                 score_vals = dict(result.get("values") or {})
-                # mcap/liquidity come from the candidate row — the
+                # mcap/liquidity come from the candidate row, the
                 # select values don't carry them at evaluate time.
                 if score_vals.get("mcap") is None:
                     for _k in ("fdv_usd", "mcap_usd"):
@@ -1029,7 +1028,7 @@ def evaluate_candidate(engine, cand, now, lane=None):
                 # close via _stamp_detection); the verdict/reason
                 # change ONLY when the gate refuses or reviews, so
                 # a filter pass keeps its existing shape (verdict
-                # "pass", reason "") — the fail-soft contract in
+                # "pass", reason ""), the fail-soft contract in
                 # tests/test_bear_score.py depends on it.
                 if gated["verdict"] != "pass":
                     result["verdict"] = gated["verdict"]
@@ -1106,8 +1105,8 @@ def _serial_check(creator, now, values):
 # stats, serial-fallback, fast curve, Rule A, bear). One
 # deliberate reorder vs the old inline code: copycat moved
 # BEFORE curve stats (it was after). That is the point of the
-# free-first shape — a copycat reject no longer spends the
-# curve-stats RPC — and verdicts are unchanged: a candidate
+# free-first shape, a copycat reject no longer spends the
+# curve-stats RPC, and verdicts are unchanged: a candidate
 # failing both now journals copycat_ticker instead of
 # unknown_curve/many_trades_curve; the reject itself is the same.
 # Canonical moved to the chain phase (2026-11-20) because its
@@ -1116,7 +1115,7 @@ def _serial_check(creator, now, values):
 # All reason keys are byte-identical to the inline filters'.
 #
 # Budgets: pure checks 2s (the repo default); copycat 10s and
-# chain checks 15s — above the underlying timeouts (DexScreener
+# chain checks 15s, above the underlying timeouts (DexScreener
 # 8s, reserves.rpc 12s) so the budget never cuts off an answer
 # the old code would have accepted. A hung check still cannot
 # stall the entry loop past its budget.
@@ -1187,7 +1186,7 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
     absent from it rejects as noncanonical_pool, and an
     unresolvable migration rejects as unknown_canonical
     (fail-closed). Backfill sources are "gecko-new-pool" (the
-    value GeckoTerminal's new_pools rows actually carry — the
+    value GeckoTerminal's new_pools rows actually carry, the
     scan's setdefault("geckoterminal-backfill") does NOT
     override it) and "geckoterminal-backfill" (the value the
     scan would set for a row without a source). Runs in the
@@ -1225,7 +1224,7 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
         # Stream candidates never reach here (they pass above);
         # anything else without a pool fails closed below.
         # created_ts is the pool's creation time (GT pool_created_at)
-        # — the migration tx is found by matching it, so a missing
+        #, the migration tx is found by matching it, so a missing
         # created_ts means the fallback cannot run (fail closed).
         created_ts = cand.get("created_ts")
         if pool and ctx.source in self.BACKFILL_SOURCES \
@@ -1243,7 +1242,7 @@ class CanonicalPoolCheck(_cp.PreBuyCheck):
                 ctx.values["canonical_basis"] = \
                     "chain_migration_mismatch"
                 return "noncanonical_pool"
-            # None: unresolvable — fall through to unknown_canonical.
+            # None: unresolvable, fall through to unknown_canonical.
             ctx.values["canonical_basis"] = "chain_unresolvable"
         else:
             ctx.values["canonical_basis"] = "unverifiable"
@@ -1339,7 +1338,7 @@ class CurveStatsCheck(_cp.PreBuyCheck):
     one bounded getSignaturesForAddress call (limit 251). The
     curve-trades count is the one measurement the event cannot
     supply (DexScreener indexes only the PumpSwap pool for
-    graduated tokens — verified live 2026-11-17 — so there is no
+    graduated tokens, verified live 2026-11-17, so there is no
     free trades source). Unavailable -> unknown_curve."""
     name = "curve_stats"
     reads_chain = True
@@ -1357,7 +1356,7 @@ class CurveStatsCheck(_cp.PreBuyCheck):
             ctx.values["curve_trades_capped"] = bool(
                 stats.get("capped"))
             # Source that answered: helius, public-rpc (fallback),
-            # or cache (shared curve cache) — journaled per read.
+            # or cache (shared curve cache), journaled per read.
             ctx.values["curve_trades_source"] = (
                 stats.get("rpc_source") or "helius")
             _annotate_vendor(
@@ -1393,7 +1392,7 @@ class SerialDeployerFallbackCheck(_cp.PreBuyCheck):
     Chain: one getTransaction, only when the birth record has no
     trader. Only valid on an uncapped, fully-paginated curve:
     oldest_sig is the CREATE transaction (a capped pagination's
-    oldest sig is just some mid-curve trade — never used).
+    oldest sig is just some mid-curve trade, never used).
     Unavailable -> unknown_serial."""
     name = "serial_deployer_fallback"
     reads_chain = True
@@ -1449,7 +1448,7 @@ class RuleACheck(_cp.PreBuyCheck):
     GeckoTerminal backfill (age = now - created_ts, the pool's
     creation second). Backfill rows are minutes old by
     construction, so in practice backfill becomes
-    detection-only — a backfill coin qualifies only if it
+    detection-only, a backfill coin qualifies only if it
     graduated within the last 30 seconds. Fail-closed on
     unknown or future-dated age. The 30s bar is unchanged."""
     name = "rule_a"
@@ -1470,7 +1469,7 @@ class RuleACheck(_cp.PreBuyCheck):
 
 class BearScoreCheck(_cp.PreBuyCheck):
     """Devil's-advocate scorer, hosted in the pipeline (the
-    bear scorer lives in bear_score.py — this check only calls
+    bear scorer lives in bear_score.py, this check only calls
     it, never duplicates it). JOURNAL-ONLY in v1: always passes;
     the score + contributions + unknowns are stamped into
     values for the journal. A gate needs a calibration win
@@ -1514,7 +1513,7 @@ class BearScoreCheck(_cp.PreBuyCheck):
 # the free checks, and it runs before curve stats so its
 # signatures fetch feeds the shared curve cache. A candidate
 # failing both copycat and canonical now journals copycat
-# instead of unknown_canonical — the reject itself is the same.
+# instead of unknown_canonical, the reject itself is the same.
 # Reasons are verbatim (named=False): the filter reasons
 # already name the gate, and the journal keys must stay
 # byte-identical.
@@ -1546,7 +1545,7 @@ def _evaluate(engine, cand, now, values):
     Returns {"verdict": "pass"|"reject", "reason": <stable key
     or "">, "values": {...}}. Fail-closed: any input that cannot
     be measured rejects with an unknown_* key. The pipeline only
-    owns order/budget/policy — every measurement still comes
+    owns order/budget/policy, every measurement still comes
     from the same helpers the inline filters called, with the
     same thresholds (Rule A 30s, curve <=250 trades, ttg
     <=3600s, serial >=3, copycat >=3). Never raises."""
@@ -1720,7 +1719,7 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                     ef["conviction"] = dict(values["conviction"])
                 # A+B forward paper test (2026-11-17): instrument ONLY.
                 # "A+B" when the deployer had >=1 launch in the trailing
-                # 24h, else "A". This stamp NEVER gates an entry — the
+                # 24h, else "A". This stamp NEVER gates an entry, the
                 # filters + Rule A decide alone; the verdict report reads
                 # the arm off closes (entry_features.ab_arm) after 100
                 # forward closes. See tests/test_ab_forward.py.
@@ -1732,7 +1731,7 @@ def _stamp_detection(engine, mint, source, values, ff=None):
                 ef["ab_arm"] = "A+B" if _n24 >= 1 else "A"
                 # Deployer forward test (2026-11-20): instrument
                 # ONLY. Band off the SAME count Filter 1 already
-                # computed — no recompute, no extra RPC. Never
+                # computed, no recompute, no extra RPC. Never
                 # gates an entry; the report reads
                 # entry_features.deployer_band off closes after 100
                 # forward closes. "3+" is rare (Filter 1 rejects
@@ -1793,7 +1792,7 @@ def _sit_out_check(engine, now):
     SIT_OUT_MAX_SECONDS (12h) from its start (ledger
     sit_out_started_ts, backfilled from the first sit_out_log
     entry for a sit-out that began before this field existed),
-    then lifts even though the evidence has not recovered — with
+    then lifts even though the evidence has not recovered, with
     no entries possible while sitting out, no new closes can
     land, so an unbounded gate latches forever (the 2026-11-21
     20:10 UTC sit-out logged the identical line 19 times over
@@ -1801,7 +1800,7 @@ def _sit_out_check(engine, now):
     sit_out_baseline_ts records its start, and only closes that
     landed after that baseline count toward a re-trigger, so the
     same stale closes can never re-engage the gate. Fail-open:
-    any error returns (False, {}) — a broken sit-out check must
+    any error returns (False, {}), a broken sit-out check must
     never stop entries by itself. Never raises."""
     try:
         if _regime is None:
@@ -1827,7 +1826,7 @@ def _sit_out_check(engine, now):
             # logged 19 contiguous hourly entries from 20:10 UTC).
             # Two guards: the entry must be NEWER than the
             # baseline (entries at or before it belong to an
-            # already-ended sit-out — re-deriving them would
+            # already-ended sit-out, re-deriving them would
             # re-expire on every scan), and the last entry must
             # be recent (a live sit-out journals hourly; a stale
             # log is a sit-out that already ended).
@@ -1858,7 +1857,7 @@ def _sit_out_check(engine, now):
                 engine._write(d)
                 logger.warning(
                     "sit-out expired: %s sat out %.1fh (started %s) "
-                    "— 12h bound reached, entries resume; re-trigger "
+                    ", 12h bound reached, entries resume; re-trigger "
                     "needs fresh closes after the sit-out started",
                     LANE,
                     (now - started) / 3600.0 if started else 0.0,
@@ -1873,7 +1872,7 @@ def _sit_out_check(engine, now):
                     engine._write(d)
                     logger.warning(
                         "sit-out lifted: %s evidence recovered "
-                        "(regime %s) — entries resume",
+                        "(regime %s), entries resume",
                         LANE, info.get("regime") or "")
                 return False, info
             # Sitting out: record the start on first engagement.
@@ -1903,7 +1902,7 @@ def _sit_out_check(engine, now):
                 ev = info.get("evidence") or {}
                 logger.warning(
                     "sit-out: %s %s (regime %s, expectancy %.2f, "
-                    "loss streak %d, last-10 net %.2f) — no entries "
+                    "loss streak %d, last-10 net %.2f), no entries "
                     "until the evidence recovers or the 12h bound "
                     "is reached",
                     LANE, info.get("reason") or "",
@@ -1922,7 +1921,7 @@ def _sit_out_check(engine, now):
 # Scan-schedule state (advanced build, piece 9, 2026-11-21):
 # per-lane last-scan time, last mode, mode-start time, and the
 # stream count of the last scan. Shared across lanes (keyed by
-# engine.LANE) — the four lanes' _scan_once functions all call
+# engine.LANE), the four lanes' _scan_once functions all call
 # _scan_schedule_check here. Process-local only; a restart
 # re-derives it (fail-open to FULL on the first tick).
 _SCAN_SCHEDULE_STATE = {"last_scan_ts": {}, "last_mode": {},
@@ -1936,12 +1935,12 @@ def _scan_schedule_check(engine, feed, now):
     "reason"}. The state is built from the lane's own ledger
     closes (regime), the pacer 429 spike (rate pressure), the
     fresh graduations (the feed queue waiting now + the last
-    scan's stream count — the queue MUST be in the signal, or a
+    scan's stream count, the queue MUST be in the signal, or a
     first-tick REST could deadlock: the scan that would discover
     fresh graduations would never run), and the open positions.
     Mode transitions are journaled to scan_windows.jsonl (the
     closed window: the mode that ended, when it began and
-    ended). Never raises; fail-open to FULL on any error — a
+    ended). Never raises; fail-open to FULL on any error, a
     broken scheduler must never silence the entry path."""
     try:
         lane = str(getattr(engine, "LANE", "") or "")
@@ -2052,13 +2051,13 @@ def recheck_entry_age(passed, engine, out, entry_now=None):
     entry can land minutes later: entry-stage RPC (live quotes under
     Helius 429s) let 15 post-Rule-A stream entries enter Nov 16
     08:32–15:41 UTC at grad_age 51–261s, while the journal showed
-    ZERO slow_entry ever — Rule A gated the evaluation age, never
+    ZERO slow_entry ever, Rule A gated the evaluation age, never
     the entry age. This re-check runs between the filter stage and
     the entry stage (before the fire-first contexts are built, so a
     stale candidate burns no entry RPC): for every candidate the
     age is recomputed at entry time (time.time(), not the scan-start
     `now`); > ENTRY_MAX_AGE_S (30s) rejects as slow_entry, unknown
-    or future-dated age rejects as unknown_grad_age — both
+    or future-dated age rejects as unknown_grad_age, both
     fail-closed, journaled into select_journal with
     stage="entry_recheck", popped from the watchlist, and marked
     dead, exactly like a filter-stage reject. GT-backfill
@@ -2102,7 +2101,7 @@ def recheck_entry_age(passed, engine, out, entry_now=None):
             out["select_reasons"][reason] = \
                 out["select_reasons"].get(reason, 0) + 1
             logger.warning("grad_select entry-age recheck: %s %s "
-                           "grad_age %s — rejected %s",
+                           "grad_age %s, rejected %s",
                            (cand.get("symbol") or "?")[:16],
                            mint[:12],
                            ("%.1fs" % age_now) if age_now is not None
@@ -2120,7 +2119,7 @@ def recheck_chain_age(passed, engine, out, ff_ctxs, now=None,
     stale delivery (backed-up queue, reconnect) can still present
     an old migration as fresh: detection time says 0s, the chain
     says minutes. The fire-first ctx already fetched the migration
-    tx for these fresh candidates, so its slot is free — no extra
+    tx for these fresh candidates, so its slot is free, no extra
     RPC is spent here. Chain age > 30s rejects as slow_entry
     (stage="entry_recheck_chain"); a stale clock or a missing
     slot falls back to the detection-age verdict already earned
@@ -2129,8 +2128,7 @@ def recheck_chain_age(passed, engine, out, ff_ctxs, now=None,
     ctx). The 30s bar is unchanged. Pure gate on already-fetched
     ctx slots: never raises, never blocks a fresh entry. `clock`
     is injectable for tests; otherwise the shared SlotClock is
-    used. Same logic as grad_select._scan_once's inline gate —
-    the inline gate stays as-is; tranche/tranche_protect call
+    used. Same logic as grad_select._scan_once's inline gate, the inline gate stays as-is; tranche/tranche_protect call
     this helper so all four lanes share one gate."""
     now = time.time() if now is None else now
     if clock is None:
@@ -2185,7 +2183,7 @@ def recheck_chain_age(passed, engine, out, ff_ctxs, now=None,
                 out["select_reasons"].get("slow_entry", 0) + 1
             logger.warning(
                 "grad_select chain-age gate: %s %s "
-                "chain age %.1fs — rejected slow_entry",
+                "chain age %.1fs, rejected slow_entry",
                 (cand.get("symbol") or "?")[:16], mint[:12],
                 cage)
         engine._write(d)
@@ -2198,22 +2196,22 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     now = time.time() if now is None else now
     engine.ensure_ledger()
     # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
-    # error — the old is_halted() escaped malformed state as a
+    # error, the old is_halted() escaped malformed state as a
     # KeyError the except: pass swallowed, so entry proceeded.
     if not engine._ks.gate(LANE):
         logger.warning("grad_select scan: lane halted by "
-                       "killswitch — no entries (exits still run)")
+                       "killswitch, no entries (exits still run)")
         return out
 
     # Scan schedule (advanced build, piece 9, 2026-11-21): the bot
     # decides when scanning is worth it. REST/REDUCED skips the
-    # scan portion of this tick only — exits still run (they are
+    # scan portion of this tick only, exits still run (they are
     # outside _scan_once). The fire-first entry loop
     # (fresh_only=True) is never gated: a fresh graduation in the
     # queue is the opposite of a rest. A scan carrying GT backfill
     # rows (gt_rows) is never gated either: the backfill is a
     # 60s-cadence, age-sensitive path (Rule A: age <= 30s) on a
-    # different vendor — skipping it would discard those rows for
+    # different vendor, skipping it would discard those rows for
     # the cycle and lose fresh entries.
     if not fresh_only and not gt_rows:
         try:
@@ -2227,7 +2225,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             pass
 
     # Sit-out gate (advanced build, piece 2): a cold, bleeding
-    # lane does not scan for entries — the filter RPC is not
+    # lane does not scan for entries, the filter RPC is not
     # spent on candidates that will not enter. Exits still run.
     try:
         _sitting, _so_info = _sit_out_check(engine, now)
@@ -2307,7 +2305,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     # ---- filter stage: one verdict per mint, cached on the row --
     # Speed (2026-11-16, Phase 1): evaluations are I/O-bound RPC
     # work, so unevaluated candidates run in parallel
-    # (ThreadPoolExecutor, 4 workers — the same width the entry
+    # (ThreadPoolExecutor, 4 workers, the same width the entry
     # stage already uses for _ff_build_ctx), and ALL ledger
     # effects of the stage land in ONE batched read-modify-write
     # at the end: verdict caching + rejection journal + watchlist
@@ -2315,7 +2313,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     # pair on the 1.9MB ledger, up to 3 pairs per rejected
     # candidate). Workers never touch the ledger; only this thread
     # writes, inside one locked section, so no new race is
-    # introduced — the lock serializes whole-stage applies
+    # introduced, the lock serializes whole-stage applies
     # between the two scan_once threads. A process-wide semaphore
     # caps in-flight evaluations at 4 (both threads combined),
     # bounding the burst on the shared free-tier RPC quota.
@@ -2377,7 +2375,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                     continue
                 if verdict["verdict"] == "review":
                     # REVIEW sentinel (advanced build, piece 1): a
-                    # WEAK candidate never enters — it is already
+                    # WEAK candidate never enters, it is already
                     # in the review queue (enqueued at evaluation);
                     # pop it from the watchlist and mark it dead so
                     # it is not re-evaluated or entered later.
@@ -2423,7 +2421,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     # present an old migration as fresh: detection time says 0s,
     # the chain says minutes. The fire-first ctx already fetched
     # the migration tx for these fresh candidates, so its slot is
-    # free — no extra RPC is spent here. Chain age > 30s rejects
+    # free, no extra RPC is spent here. Chain age > 30s rejects
     # as slow_entry (stage="entry_recheck_chain"); a stale clock
     # or a missing slot falls back to the detection-age verdict
     # already earned (never weaker, never a new failure mode).
@@ -2473,7 +2471,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
                         out["select_reasons"].get("slow_entry", 0) + 1
                     logger.warning(
                         "grad_select chain-age gate: %s %s "
-                        "chain age %.1fs — rejected slow_entry",
+                        "chain age %.1fs, rejected slow_entry",
                         (cand.get("symbol") or "?")[:16], mint[:12],
                         cage)
                 engine._write(d)
@@ -2617,7 +2615,7 @@ def account_state(engine):
 # One Telegram card per grad_select position the moment its paper ladder
 # banks leg A (50% at 2x). NOTIFICATION ONLY: this section never touches
 # entries, exits, filters, stakes, or killswitch state, and every failure
-# here logs and returns — the trading loop never breaks on a card.
+# here logs and returns, the trading loop never breaks on a card.
 #
 # Dedup: CONFIRM_CARDS_JOURNAL maps mint -> sent record. The first run
 # backfills every already-done leg-A mint as pre-existing (no flood of
@@ -2710,7 +2708,7 @@ def render_confirmation_card(pos, fresh=None):
     mult = _leg_a_mult(pos)
     entry_px = float(pos.get("entry_price") or 0)
     lines = [
-        "✅ 2x CONFIRMED — grad_select",
+        "✅ 2x CONFIRMED, grad_select",
         "%s" % symbol,
         "`%s`" % mint,
         "💰 Paper leg banked: 50%% at %.2fx" % mult,
@@ -2723,7 +2721,7 @@ def render_confirmation_card(pos, fresh=None):
             _wat_ts(pos.get("entry_ts")), _wat_ts(time.time())),
         "✔ Passed evidence filters: serial-deployer, fast-curve, "
         "canonical-pool, copycat checks",
-        "⚠️ No safety audit on this lane — evidence filters only, "
+        "⚠️ No safety audit on this lane, evidence filters only, "
         "not a safety pass.",
         "This is a confirmation, not an entry: paper entered at "
         "graduation; a manual buy now starts near 2x.",
@@ -2912,18 +2910,18 @@ def maybe_confirmation_cards(engine, now=None):
 # ENTRY CARDS (user-ordered 2026-10-29, "build what's necessary now")
 #
 # One Telegram card per grad_select position the moment paper ENTERS
-# at graduation — the closest a manual trader can get to paper's
+# at graduation, the closest a manual trader can get to paper's
 # entry. Confirmation cards (2x) cost the trader half the move; entry
 # cards cost only his own reaction delay plus real slippage.
 # NOTIFICATION ONLY: this section never touches entries, exits,
 # filters, stakes, or killswitch state, and every failure here logs
-# and returns — the trading loop never breaks on a card.
+# and returns, the trading loop never breaks on a card.
 #
 # Dedup: ENTRY_CARDS_JOURNAL maps mint -> sent record. The first run
 # backfills every mint already in positions or closes as pre-existing
 # (no flood of stale entry cards for old positions).
 # Scan is positions-ONLY, by design: a position that opens AND closes
-# between 30s checks is never carded — it is already dead, and
+# between 30s checks is never carded, it is already dead, and
 # carding it would send the trader into a closed trade. Its 2x, if
 # any, is still caught by the confirmation checker's closes scan.
 # A failed send leaves the mint unjournaled, so the next run retries
@@ -2949,7 +2947,7 @@ def render_entry_card(pos, fresh=None):
     liq = fresh.get("liq") or snap.get("liquidity")
     entry_px = float(pos.get("entry_price") or 0)
     lines = [
-        "🚀 ENTRY — grad_select",
+        "🚀 ENTRY, grad_select",
         "%s" % symbol,
         "`%s`" % mint,
     ]
@@ -2963,10 +2961,10 @@ def render_entry_card(pos, fresh=None):
         "canonical-pool, copycat checks",
         "📏 Paper stake $25 · ladder: 50%% at 2x, 25%% at 3x, rest on "
         "trail, −50%% stop, 24h stop",
-        "⚠️ No safety audit on this lane — evidence filters only, "
+        "⚠️ No safety audit on this lane, evidence filters only, "
         "not a safety pass.",
         "This is an entry signal, not a confirmation: paper entered "
-        "at graduation; price moves fast — your entry price will "
+        "at graduation; price moves fast, your entry price will "
         "differ from paper's.",
     ]
     return "\n".join(lines)

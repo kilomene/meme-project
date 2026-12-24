@@ -1,15 +1,15 @@
-"""Helius Preprocessed Transactions — two-stage lifecycle (Phase 7,
+"""Helius Preprocessed Transactions, two-stage lifecycle (Phase 7,
 spec §6). DISABLED. The stream is PAID-GATED on Helius Free.
 
 Preprocessed Transactions (Helius docs, read 2026-11-22):
 ``preprocessedSubscribe`` streams pre-execution transactions over
 WebSocket from ``wss://beta.helius-rpc.com`` (the Gatekeeper
 endpoint), BEFORE they reach the ``processed`` commitment level.
-0.1 credits/message, ALL PAID PLANS ONLY — not on Free. Best
+0.1 credits/message, ALL PAID PLANS ONLY, not on Free. Best
 effort, no replay. Each API key is limited to 10 concurrent
 connections/subscriptions. Subscriptions are scoped by account
 filters (``accountInclude`` / ``accountExclude`` /
-``accountRequired`` — at least one account between include and
+``accountRequired``, at least one account between include and
 required; there is no unfiltered full stream). Notifications
 arrive as BINARY WebSocket frames, one transaction per frame:
 
@@ -21,17 +21,17 @@ arrive as BINARY WebSocket frames, one transaction per frame:
 THE STREAM IS DISABLED IN THIS PROGRAM. The router already
 ALWAYS REFUSES preprocessed observation
 (``provider_router.PREPROCESSED_REFUSAL``); this module keeps it
-refused — ``request_stream()`` returns the refusal and no socket
+refused, ``request_stream()`` returns the refusal and no socket
 is ever opened. This file exists so the two-stage lifecycle is
 CODE, not folklore, ready for the day an operator makes an
-explicit paid decision — and so the safety invariant is provable
+explicit paid decision, and so the safety invariant is provable
 TODAY:
 
-* Stage 1 — early observation: a preprocessed transaction is
+* Stage 1, early observation: a preprocessed transaction is
   received, its preliminary information is extracted, and it is
   marked PRELIMINARY / UNVERIFIED. It lives ONLY in the
   preliminary store.
-* Stage 2 — execution verification: the transaction is waited for
+* Stage 2, execution verification: the transaction is waited for
   in the processed/confirmed lifecycle; its execution result is
   retrieved (standard RPC ``getTransaction`` via the router); the
   market state is updated ONLY from that verified information.
@@ -43,13 +43,13 @@ TODAY:
 
 CREDIT COST: UNKNOWN / UNMEASURED. The docs' 0.1 credits/message
 is a PAID-plan figure for a product this program does not use; no
-rate is recorded here as if measured — ``PREPROCESSED_CREDIT_COST
+rate is recorded here as if measured, ``PREPROCESSED_CREDIT_COST
 is None``. Do not invent one.
 
 Nothing in this module opens a socket, sends a subscription, or
 touches a key. The binary-frame decoder is pure and testable
 against synthetic frames built to the documented layout (labelled
-SYNTHETIC in tests — no live preprocessed frame has ever been
+SYNTHETIC in tests, no live preprocessed frame has ever been
 received from this VM, and none is claimed).
 """
 
@@ -69,7 +69,7 @@ from .provider_router import PREPROCESSED_OBSERVATION
 PREPROCESSED_STREAM_ENABLED = False
 
 # Credit cost: unknown/unmeasured for this program (see docstring).
-# None means "do not budget on a number" — never assume 0.1.
+# None means "do not budget on a number", never assume 0.1.
 PREPROCESSED_CREDIT_COST = None
 
 # Documented binary-frame layout (see docstring).
@@ -79,7 +79,7 @@ FRAME_HEADER_LEN = 73  # 1 (version) + 8 (slot) + 64 (signature)
 
 def request_stream():
     """Attempt to open the preprocessed stream. ALWAYS REFUSED:
-    paid-gated on Helius Free. Returns the refusal dict — no
+    paid-gated on Helius Free. Returns the refusal dict, no
     socket, no subscription, no key involved."""
     return {"kind": "refused", "workload": PREPROCESSED_OBSERVATION,
             "stream": None, "refused": True,
@@ -93,7 +93,7 @@ def decode_preprocessed_frame(frame):
     documented layout. Returns {"version", "slot", "signature"
     (base58), "transaction_b64", "transaction_bytes"} or None when
     the frame is too short or the version is not 1. Pure function;
-    no I/O. The result is PRELIMINARY by construction — see
+    no I/O. The result is PRELIMINARY by construction, see
     ``PreprocessedLifecycle.observe``."""
     if not isinstance(frame, (bytes, bytearray)) or \
             len(frame) < FRAME_HEADER_LEN:
@@ -119,7 +119,7 @@ def decode_preprocessed_frame(frame):
 
 class PreliminaryRecord(dict):
     """A stage-1 observation. ``verified`` is ALWAYS False and
-    ``stage`` is ALWAYS "preliminary" — the class refuses to
+    ``stage`` is ALWAYS "preliminary", the class refuses to
     construct a record that claims otherwise."""
 
 
@@ -158,7 +158,7 @@ class PreprocessedLifecycle:
         # UsageStore is injected, stage-1 observations and stage-2
         # verifications are recorded against helius_main /
         # preprocessed_observation with cost None (the credit cost
-        # is UNKNOWN/unmeasured for this program — see module
+        # is UNKNOWN/unmeasured for this program, see module
         # docstring; never recorded as 0 or 0.1). The stream itself
         # stays DISABLED; these counters cover the lifecycle object
         # only. Recording never raises.
@@ -200,7 +200,7 @@ class PreprocessedLifecycle:
         """Stage 1: receive a preprocessed transaction, extract
         preliminary information, mark it preliminary/unverified.
         Returns (record_or_None, note). The record goes ONLY to the
-        preliminary store — never to confirmed state."""
+        preliminary store, never to confirmed state."""
         decoded = decode_preprocessed_frame(frame)
         if decoded is None:
             return None, ("frame is not a valid preprocessed frame "
@@ -223,19 +223,19 @@ class PreprocessedLifecycle:
         confirmed lifecycle and retrieve its execution result.
 
         ``get_tx_result`` is a caller-supplied getTransaction
-        result dict (standard RPC, via the router — the caller
+        result dict (standard RPC, via the router, the caller
         fetches it; this module never calls the network). Returns
         (record_or_None, note):
 
-        * verified — the confirmed result exists, its signature and
+        * verified, the confirmed result exists, its signature and
           slot match the preliminary observation, and it carries an
           execution outcome (``meta.err`` present-or-null). The
           record is promoted to the verified store; the preliminary
           entry is REMOVED (a transaction is never in both stores).
-        * conflict — signature/slot disagree, or no confirmed
-          result exists yet (note says "not yet confirmed" — the
+        * conflict, signature/slot disagree, or no confirmed
+          result exists yet (note says "not yet confirmed", the
           caller retries later; nothing is promoted).
-        * refused — no preliminary observation exists for the
+        * refused, no preliminary observation exists for the
           signature (verification cannot invent one).
         """
         rec = self._preliminary.get(signature)
@@ -252,7 +252,7 @@ class PreprocessedLifecycle:
         if confirmed_sig is None or confirmed_slot is None \
                 or not isinstance(meta, dict):
             return None, ("confirmed result for %s is incomplete "
-                          "(no signature/slot/meta) — not yet "
+                          "(no signature/slot/meta), not yet "
                           "verifiable" % signature)
         if confirmed_sig != rec["signature"]:
             conflict = {"signature": rec["signature"],
@@ -297,7 +297,7 @@ class PreprocessedLifecycle:
         """Gate for confirmed market state (reserves, positions,
         ledgers). Raises ValueError unless the record is stage-2
         verified. A preliminary record MUST NEVER update confirmed
-        market reserves — this is the enforcement point, and it is
+        market reserves, this is the enforcement point, and it is
         a hard refusal, not a warning."""
         if not isinstance(record, dict):
             raise ValueError("confirmed state requires a record, "
@@ -305,7 +305,7 @@ class PreprocessedLifecycle:
         if record.get("stage") != "verified" \
                 or record.get("verified") is not True:
             raise ValueError(
-                "REFUSED: %s is %s/unverified — preliminary data "
+                "REFUSED: %s is %s/unverified, preliminary data "
                 "must NEVER update confirmed market reserves"
                 % (record.get("signature"),
                    record.get("stage")))
@@ -322,13 +322,13 @@ class PreprocessedLifecycle:
         if record.get("stage") != "verified" \
                 or record.get("verified") is not True:
             raise ValueError(
-                "REFUSED: %s is %s/unverified — a preliminary "
+                "REFUSED: %s is %s/unverified, a preliminary "
                 "transaction must NEVER authorize a trade"
                 % (record.get("signature"),
                    record.get("stage")))
         if not (record.get("execution") or {}).get("succeeded"):
             raise ValueError(
-                "REFUSED: %s executed with error — a failed "
+                "REFUSED: %s executed with error, a failed "
                 "transaction must NEVER authorize a trade"
                 % record.get("signature"))
         return {"authorized": True, "signature": record["signature"],

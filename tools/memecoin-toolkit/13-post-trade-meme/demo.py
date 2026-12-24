@@ -5,7 +5,7 @@ from posttrade import (demo_fixture, expectancy, leakage_report,
 
 def main() -> None:
     closes = demo_fixture()
-    print("Post-Trade Analytics — $1 shots, win = realized >= 1.5x")
+    print("Post-Trade Analytics, $1 shots, win = realized >= 1.5x")
     print(f"\n{len(closes)} synthetic closes")
     print(render_scorecard(closes))
     rt = round_trippers(closes)

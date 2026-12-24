@@ -6,7 +6,7 @@ the moment they are processed. A background daemon thread holds the
 websocket; each scan cycle the scanner drains freshly detected mints into
 the normal candidate pipeline (instant CA + confirmation judge).
 
-Stdlib only — a minimal RFC 6455 client with HTTP CONNECT proxy support,
+Stdlib only, a minimal RFC 6455 client with HTTP CONNECT proxy support,
 so no new dependency is needed on the VPS either. If the websocket is
 unreachable (proxy blocks it, no route, handshake fails) the thread backs
 off and the scanner keeps working on polling alone: detection degrades,
@@ -420,7 +420,7 @@ class LogStream:
         except Exception:
             return
         if value.get("err"):
-            return  # failed transaction — ignore
+            return  # failed transaction, ignore
         sig = value.get("signature")
         if not sig or not isinstance(sig, str) or sig in self._seen_sigs:
             return

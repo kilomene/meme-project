@@ -4,11 +4,11 @@ Phase 13 (AGT packaging skeleton). Creates the local SQLite database
 fresh on first deploy and applies numbered migrations idempotently.
 
 Sources of truth:
-  * storage/schemas/schema.sql — the repo's local schema (risk_state,
+  * storage/schemas/schema.sql, the repo's local schema (risk_state,
     kill_switch, event_queue, audit_log, journal, event_journal,
     execution_idempotency, ...). Applied verbatim when the file is
     present in the deployed repo.
-  * deploy/agt/migrations/*.sql — AGT-specific additions, applied in
+  * deploy/agt/migrations/*.sql, AGT-specific additions, applied in
     filename order after the base schema. Each file runs inside one
     transaction; applied filenames are recorded in agt_meta so a
     re-run is a no-op.
@@ -18,7 +18,7 @@ unboundedly if left alone (event_journal is append-only). The init
 sets WAL mode with an auto-checkpoint so the WAL file cannot grow
 without bound, and the scheduler's backup loop is the checkpoint
 that keeps it small. Pruning old events is a finalize-pass decision
-(it deletes history the verdict chain may need) — nothing is pruned
+(it deletes history the verdict chain may need), nothing is pruned
 here.
 
 Usage:
@@ -81,7 +81,7 @@ def init_db(path=None, home=None):
     Returns {"db": path, "applied": [names applied this run],
              "already_applied": [names]}. Idempotent: a second call
     applies nothing. Raises on a genuinely broken database (never
-    silently reseeds — a corrupt DB is an operator decision, see
+    silently reseeds, a corrupt DB is an operator decision, see
     backup_recovery.md).
     """
     path = path or db_path(home)
@@ -91,7 +91,7 @@ def init_db(path=None, home=None):
     try:
         # WAL with auto-checkpoint: keeps the -wal file bounded.
         # (The VM's 8.7 GB WAL is what happens when nothing ever
-        # checkpoints it — see storage_budget.md.)
+        # checkpoints it, see storage_budget.md.)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA wal_autocheckpoint=1000")
         conn.execute("PRAGMA synchronous=NORMAL")

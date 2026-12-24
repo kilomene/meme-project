@@ -5,7 +5,7 @@ The secret is read TRANSIENTLY from the configured WalletKeyProvider
 object, never logged, never appears in exceptions or repr.
 
 Accepted secret formats (whatever the provider returns):
-  * JSON array of 64 ints — the Solana CLI id.json format
+  * JSON array of 64 ints, the Solana CLI id.json format
   * base58 of the 64-byte secret key (seed || pubkey)
   * base58 of the 32-byte seed
 
@@ -68,7 +68,7 @@ class DevnetSigner:
             raise BrokerError(
                 CREDENTIALS_INVALID,
                 "no wallet secret available from "
-                f"{self._provider.describe_source(self._chain)} — "
+                f"{self._provider.describe_source(self._chain)}, "
                 "devnet execution needs a key")
         text = str(secret).strip()
         # JSON array format (Solana CLI id.json).

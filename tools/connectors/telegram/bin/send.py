@@ -16,7 +16,7 @@ import urllib.request
 
 # dynamic_credentials lives in the connector-setup skill's bin/ dir.
 # The old templates/skill/bin path no longer exists (skill reorganised)
-# and broke this script with ModuleNotFoundError — try the canonical
+# and broke this script with ModuleNotFoundError, try the canonical
 # path first, keep the old one as a fallback.
 for _p in ("/opt/muse/skills/custom-connector-setup/bin",
            "/opt/muse/skills/custom-connector-setup/templates/skill/bin"):

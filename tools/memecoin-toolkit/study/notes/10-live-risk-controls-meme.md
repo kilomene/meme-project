@@ -1,17 +1,16 @@
-# Live Risk Controls — study notes
+# Live Risk Controls, study notes
 
 ## Core ideas (teach-back: explain it as if teaching a smart beginner; the actual concepts from THIS toolkit, with its real numbers/thresholds)
 
 Statistics decide whether a lane deserves to live. This lab in
 `risk.py` builds the three controls that enforce the decision
-while the lane is running — a kill switch, a cost gate, and a
-fixed bankroll — all synthetic, all paper-only [S].
+while the lane is running, a kill switch, a cost gate, and a
+fixed bankroll, all synthetic, all paper-only [S].
 
 Control 1: the rolling-expectancy kill switch. `KillSwitch`
 (window=30, min_trades=15) records paper closes as realised
 multiples. Once at least `min_trades` closes sit in the window
-and their mean multiple is below 1.0 — negative expectancy —
-the lane halts. Below 15 closes it refuses to judge: fourteen
+and their mean multiple is below 1.0, negative expectancy, the lane halts. Below 15 closes it refuses to judge: fourteen
 straight losers do not halt, because a switch that fires on
 noise trains everyone to ignore or bypass it [S].
 
@@ -21,7 +20,7 @@ later 50x winner never clears it. It is *human-only* to re-arm:
 reason, journals every attempt (including refused anonymous
 ones), and there is deliberately no auto re-arm method. And
 re-arming *preserves the closes*, so the next negative close
-can immediately re-halt — re-arm is a decision to watch one
+can immediately re-halt, re-arm is a decision to watch one
 more trade, not a pardon. Fail-closed at load: a missing or
 corrupt JSON state file leaves the switch halted=True and
 journals a `load_failed` event [S].
@@ -31,8 +30,7 @@ allowed, price its worst-case round trip: 4 transactions at the
 chain's per-tx cost. Blocked iff total cost exceeds 25% of
 notional (exactly 25% passes). Per-tx costs: Solana $0.001,
 Base $0.03, Ethereum $1.00, Hyperliquid 0.035% of notional.
-At $1 that makes Ethereum cost $4.00 — 400% of the position —
-and the gate's refusal is not a warning but arithmetic: a $1
+At $1 that makes Ethereum cost $4.00, 400% of the position, and the gate's refusal is not a warning but arithmetic: a $1
 Ethereum shot can never pay for its own gas [S].
 
 Control 3: a bankroll that cannot lie to itself. `Bankroll`
@@ -40,8 +38,8 @@ starts at $100.00, fires $1.00 shots, allows at most
 `MAX_OPEN = 10` concurrent positions, settles a position for
 `1.00 × realized_mult`, and flips permanently to
 `bankroll_exhausted` when less than one shot remains. There is
-deliberately no `top_up` and no `reset` attribute — the tests
-assert their absence — so the ledger's record stays untainted
+deliberately no `top_up` and no `reset` attribute, the tests
+assert their absence, so the ledger's record stays untainted
 evidence rather than a story retold after each refill [S].
 
 ## Key derivations & formulas (the math the toolkit implements, shown step by step where non-trivial)
@@ -73,7 +71,7 @@ Cost gate [S]:
     (12.00%) ALLOWED; ethereum $4.00 (400%) BLOCKED;
     hyperliquid $0.0014 (0.14%) ALLOWED.
 
-Minimum notional to pass — invert the inequality [S]:
+Minimum notional to pass, invert the inequality [S]:
 
     min_notional = 4 × per_tx / 0.25 = 16 × per_tx
     ethereum $16.00; base $0.48; solana $0.016;
@@ -89,8 +87,7 @@ Bankroll accounting [S]:
         (negative multiples rejected, position stays open)
     shots_affordable = floor(cash / 1.00)
     net_pnl = (cash + 1.00 × open_count) − start
-    state flips to bankroll_exhausted when cash < 1.00 —
-        permanent, including a bankroll born below $1;
+    state flips to bankroll_exhausted when cash < 1.00, permanent, including a bankroll born below $1;
         later settles can still credit cash, but the
         state never flips back and opening stays refused
         by the exhausted check where applicable.
@@ -130,7 +127,7 @@ exhaustion credits cash but cannot resurrect the account;
 `chains_passing(1)` excludes Ethereum while
 `chains_passing(16)` includes it.
 
-## Trap log (numbered T1, T2, … — the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
+## Trap log (numbered T1, T2, …, the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
 
 - T1. Halting on too few closes. Fourteen losers is a bad
   week, not a verdict; min_trades=15 is the guard against a
@@ -139,7 +136,7 @@ exhaustion credits cash but cannot resurrect the account;
   the switch is a suggestion. Sticky + named-human re-arm
   only.
 - T3. Re-arm as amnesty. Preserving closes means one more
-  loser re-halts instantly — wiping history at re-arm would
+  loser re-halts instantly, wiping history at re-arm would
   let a dead lane live forever on paperwork.
 - T4. Fresh-start on missing state. A lost state file treated
   as "new switch" silently un-halts a killed lane; missing
@@ -148,12 +145,12 @@ exhaustion credits cash but cannot resurrect the account;
   round-trip cost the $1 Ethereum shot loses before any
   market move; the gate blocks arithmetic, not opinions.
 - T6. Fuzzy cost boundaries. Exactly 25% passes, one cent of
-  notional below the $16 Ethereum minimum fails — boundaries
+  notional below the $16 Ethereum minimum fails, boundaries
   are computed, not vibes.
 - T7. Refillable bankrolls. A top-up or reset turns a ledger
   into fiction; their absence is asserted by tests.
 - T8. Treating exhaustion as a pause. The state is permanent
-  even though settles still credit — "permanent" describes
+  even though settles still credit, "permanent" describes
   the account's eligibility, not its arithmetic.
 
 ## Source flags (mark key claims [S] = proven in the toolkit's own tests/source, [R] = reasoned/derived here, [M] = mirrors live-bot practice per the README)
@@ -161,12 +158,11 @@ exhaustion credits cash but cannot resurrect the account;
 - Kill-switch parameters (window 30, min 15), stickiness,
   re-arm journaling, fail-closed load; CHAIN_COSTS, 25% cap,
   $16.00/$0.48/$0.016 minima; Bankroll $100 / $1 / MAX_OPEN
-  10 / no top_up / no reset: [S] — 45 tests.
+  10 / no top_up / no reset: [S], 45 tests.
 - Demo figures (400% Ethereum block, halt at close 15,
-  $102.00 after one 3x winner): [S] — verbatim output.
+  $102.00 after one 3x winner): [S], verbatim output.
 - Live per-lane kill switches, the $1 Ethereum mirror block,
-  and the fixed $1-a-shot CEO-style paper account: [M] —
-  per README; the lab re-implements the shape synthetically.
+  and the fixed $1-a-shot CEO-style paper account: [M], per README; the lab re-implements the shape synthetically.
 
 ## One-paragraph verdict (what this toolkit proves and what it does NOT prove)
 
@@ -175,7 +171,7 @@ paper account: a kill switch that waits for 15 closes, halts
 on negative rolling expectancy, and yields only to a named
 human; a cost gate whose $1 Ethereum refusal is pure arithmetic
 (400% > 25%); and a $100 bankroll whose no-refill design keeps
-its record admissible as evidence — 45 tests including
+its record admissible as evidence, 45 tests including
 persistence, corruption, and boundary cases [S]. It does not
 prove the live bot is safe to trade real money: costs here are
 fixed synthetic constants (real gas varies), the kill switch

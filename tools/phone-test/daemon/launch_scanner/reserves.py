@@ -2,12 +2,12 @@
 """Direct-reserve pricing for Solana pump venues (2026-10-23, P1).
 
 Why this exists: the exit-leakage audit found paper exits filling off
-DexScreener/GeckoTerminal REPUBLISHED quotes — a rugging pool's price
+DexScreener/GeckoTerminal REPUBLISHED quotes, a rugging pool's price
 gaps from >2x to ~0 between republishes, so legs B/C exited on dust
 prints. The fix is to price from the pool itself: PumpSwap vault
 balances and pump.fun bonding-curve reserves, read directly from
 chain state via Helius RPC (free tier). One account read is current
-as of the last slot — there is no republisher in between.
+as of the last slot, there is no republisher in between.
 
 Layout evidence (verified live 2026-10-23 against pool
 52PfZrMW8XMcEdK86qSBFK4bArj2rCqAUgQH8quxhz4M, owner = PumpSwap
@@ -28,7 +28,7 @@ real_sol_reserves @32, token_total_supply @40, complete bool @48.
 
 Free-only: Helius RPC (discovery key first, main key fallback, then
 public mainnet-beta). SOL/USD from DexScreener's SOL pairs (cached
-30s — a cache, not a poller: refreshed only when a price is computed
+30s, a cache, not a poller: refreshed only when a price is computed
 and the cache is older than the TTL). Never raises.
 """
 import base64
@@ -223,8 +223,8 @@ def parse_pumpswap_vaults(data):
 
 def match_vaults(accounts, mint):
     """accounts: {pubkey: (owner, data)}. Returns (base_vault,
-    quote_vault) matched BY MINT — base holds `mint`, quote holds
-    WSOL — or (None, None)."""
+    quote_vault) matched BY MINT, base holds `mint`, quote holds
+    WSOL, or (None, None)."""
     base_v = quote_v = None
     for pk, (_owner, data) in (accounts or {}).items():
         ta = parse_token_account(data)
@@ -316,7 +316,7 @@ def amounts_price(base_amount, quote_amount, base_decimals,
 
 def pool_price_usd(pool, mint):
     """(price_usd, detail) from DIRECT PumpSwap vault balances.
-    (0.0, why) when unreadable — callers fall back. Never raises."""
+    (0.0, why) when unreadable, callers fall back. Never raises."""
     try:
         if not pool or not mint:
             return 0.0, "no pool/mint"
@@ -472,7 +472,7 @@ def price_for_position(pos):
     """(price_usd, source) for an open Solana position, direct from
     chain state: PumpSwap pool reserves when the position's pair is
     a PumpSwap pool; otherwise the bonding curve (pre-graduation
-    positions). (0.0, why) when neither reads — callers fall back
+    positions). (0.0, why) when neither reads, callers fall back
     to DexScreener/GT. Never raises."""
     try:
         mint = str((pos or {}).get("mint") or "")

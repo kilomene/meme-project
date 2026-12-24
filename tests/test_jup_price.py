@@ -2,7 +2,7 @@
 """Jupiter Price v3 exit-pricing tests (2026-11-17).
 
 Covers daemon/launch_scanner/jup_price.py and its wiring into the
-grad engine (grad.py — the shared engine behind grad_select,
+grad engine (grad.py, the shared engine behind grad_select,
 grad_raw, tranche, tranche_protect) and ceo.py:
   * v3 response parsing (usdPrice per mint; bad rows dropped)
   * batching (one GET per MAX_BATCH mints) + short TTL cache
@@ -18,7 +18,7 @@ grad_raw, tranche, tranche_protect) and ceo.py:
     fallback did
   * entry quotes are untouched: quote_price() never consults
     Jupiter (even a exploding Jupiter module changes nothing)
-No network. Plain script — run directly, not via pytest.
+No network. Plain script, run directly, not via pytest.
 """
 import json
 import os
@@ -357,8 +357,7 @@ check("ceo: graduated exit priced by Jupiter, close journaled jup-v3",
       and closes[0].get("closed_reason") == "hard_stop_-50pct")
 
 # curve token: Jupiter HAS a price for the mint in the stub, but the
-# position is not graduated, so v3 must never be consulted for it —
-# the DS path prices it and the close is journaled ds/gt.
+# position is not graduated, so v3 must never be consulted for it, # the DS path prices it and the close is journaled ds/gt.
 _fake = _FakeJup({MINT_CURVE: 0.004})
 _seed_ceo(MINT_CURVE, graduated=False)
 with patch.object(C, "_ks", _FAKE_KS), \

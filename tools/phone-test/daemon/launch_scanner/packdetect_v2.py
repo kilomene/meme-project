@@ -8,7 +8,7 @@ Upgrades packdetect.py with:
 2. Union-find on co-occurrence graphs across launches (per Coordinated
    Sniper Cohorts paper: 1,012 persistent cohorts found on 166K launches).
 3. Selection-effect control: cohort-touched launches showed +132% flow lift
-   but placebo showed +216% — co-firing correlates with hot launches by
+   but placebo showed +216%, co-firing correlates with hot launches by
    SELECTION. Don't treat every pack as alpha; require pack + independent
    quality signals.
 
@@ -33,7 +33,7 @@ _HOME = Path(os.environ.get("FOREX_AGENT_HOME", Path.home() / ".forex-agent"))
 _STATE_FILE = _HOME / "launch_scanner" / "packdetect_v2.json"
 
 # Known CEX / bridge hot addresses to exclude from funding traces
-# (these fund millions of unrelated wallets — tracing through them
+# (these fund millions of unrelated wallets, tracing through them
 # creates false pack links)
 CEX_HOT_ADDRESSES = {
     # Binance
@@ -221,7 +221,7 @@ def pack_signal(mint: str, buyer_wallets: List[str]) -> Optional[Dict]:
     """Check if >= MIN_PACK_MEMBERS of a known pack bought this mint.
 
     Returns pack info with strength, or None. This is a SIGNAL for our
-    own entry logic — NOT an auto-buy trigger.
+    own entry logic, NOT an auto-buy trigger.
     """
     s = _load()
     buyers = set(buyer_wallets)

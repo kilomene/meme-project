@@ -17,7 +17,7 @@
   ],
   "mint": "8bGA7uQRGURruJLacPopiTSJtzS49VvLL7C5yDBpump",
   "captured_at_utc": "2026-11-22T08:42:08Z",
-  "provider": "daemon/launch_scanner/reserves.py rpc() \u2014 Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it",
+  "provider": "daemon/launch_scanner/reserves.py rpc(),  Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it",
   "note": "NOTAI mint, Token-2022, 404 bytes, 2,702,560 lamports, decimals 6, supply 989994050051393, mint/freeze authorities revoked, extensions metadataPointer + tokenMetadata (name 'This Is Not AI', symbol NOTAI). Raw base64 bytes cross-check the TLV decoder against the RPC's own jsonParsed parse."
  },
  "rpc_result_parsed": {

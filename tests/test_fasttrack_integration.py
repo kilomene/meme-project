@@ -158,7 +158,7 @@ class SmartFastTrackWiringTest(_Harness):
 
     def test_sub_tier_fasttrack_goes_to_digest_with_cap_room(self):
         # A smart buy that does NOT reach the sniper threshold joins the
-        # digest queue even when the instant cap has room — a smart buy
+        # digest queue even when the instant cap has room, a smart buy
         # boosts the rank, it doesn't bypass the tier.
         mint = "MINTSUBTIER66666666666666666666666666666"
         state = self._fresh_state(mint)
@@ -174,7 +174,7 @@ class SmartFastTrackWiringTest(_Harness):
         self.assertTrue(item["fasttrack"])
         self.assertIn("sniper-1", item["smart_money"])
         self.assertEqual(item["sniper_tier"], "standard")
-        # NOT marked early_alerted on the digest path — the coin stays
+        # NOT marked early_alerted on the digest path, the coin stays
         # eligible for a full instant card when the cap has room.
         self.assertNotIn(mint, state.get("seen", {}))
         # ... but fast-track will not re-evaluate it on the next poll.
@@ -235,7 +235,7 @@ class SmartFastTrackWiringTest(_Harness):
                                           {mint: [W1]})
         self.assertEqual(len(self.published), 0)
         self.assertEqual(state["early_digest"], [])
-        # Held mints are marked evaluated — never re-fired, but the
+        # Held mints are marked evaluated, never re-fired, but the
         # normal scan path stays eligible.
         self.assertIn(mint, state["smart_fasttracked"])
         self.assertNotIn(mint, state.get("seen", {}))
@@ -325,7 +325,7 @@ class DeployerCardLineTest(_Harness):
             dtrig = self.scanner._deployer_card_line(
                 _config(degen), state, mint, "solana",
                 {"mint": mint, "extra": {"creator": DEP1}}, True)
-        # Smart-buy fast-track already evaluated this mint — no second
+        # Smart-buy fast-track already evaluated this mint, no second
         # fast-track card, even though the deployer is hot.
         self.assertIsNone(dtrig)
 

@@ -2,7 +2,7 @@
 """Time-only exit tests (Batch 3, 2026-11-17).
 
 The 24h stop must fire against the LAST KNOWN price with NO
-price read at all — even when every pricing source is down
+price read at all, even when every pricing source is down
 (Helius spent, Jupiter dark, quote_price raising). A 0.0 curve
 price never floors an exit: no real price on record means the
 position closes unquotable at 0, never at its peak or entry.
@@ -170,12 +170,12 @@ def main():
     # ---- poll_time_exits with pricing DISABLED -----------------
     # Every pricing source raises: Jupiter stub, quote_price,
     # and any price_fn a caller might pass. The stop must still
-    # fire — it performs no price read at all.
+    # fire, it performs no price read at all.
     G._jup = None
     old_quote = G.quote_price
     G.quote_price = _raise
     try:
-        # Case A: aged, last real quote 1.2x (peak 3x — must NOT
+        # Case A: aged, last real quote 1.2x (peak 3x, must NOT
         # bank the peak).
         _write(G, {MINT: _seed(25 * 3600.0, journal=journal)})
         closes = G.poll_time_exits()
@@ -219,7 +219,7 @@ def main():
         # nothing new here (already closed by the time-only poll),
         # but the time-only poll itself never called the fn: prove
         # by calling poll_time_exits with a raising price_fn arg
-        # is impossible (it takes none) — instead prove the
+        # is impossible (it takes none), instead prove the
         # function signature takes no price_fn at all.
         import inspect
         sig = inspect.signature(G.poll_time_exits)

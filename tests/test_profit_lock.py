@@ -4,7 +4,7 @@ The profit lock banks Leg A profit early: once the peak hits
 leg_a_trail_trigger_pct (+20%), a leg_a_trail_drawdown_pct (15%)
 pullback exits with reason "profit_lock" instead of round-tripping to
 the stop. Past +50% the pre-existing 30% trail governs ("trail_stop",
-unchanged). Leg B keeps the single pre-existing stage — the moon bag
+unchanged). Leg B keeps the single pre-existing stage, the moon bag
 keeps full room to run.
 """
 
@@ -44,7 +44,7 @@ class ProfitLockTests(unittest.TestCase):
             trail_exit_reason(_degen(), "A", 1.0, 1.20, 1.03))
 
     def test_leg_a_stage1_never_loses_money(self):
-        # Worst case: armed at +20%, exits at +2% — never a loss.
+        # Worst case: armed at +20%, exits at +2%, never a loss.
         r = trail_exit_reason(_degen(), "A", 1.0, 1.20, 1.019)
         self.assertEqual(r, "profit_lock")
 
@@ -58,7 +58,7 @@ class ProfitLockTests(unittest.TestCase):
             "trail_stop")
 
     def test_leg_a_below_trigger_no_trail(self):
-        # Peak +10%: trail not armed — the stop-loss owns this zone,
+        # Peak +10%: trail not armed, the stop-loss owns this zone,
         # not the trail.
         self.assertIsNone(
             trail_exit_reason(_degen(), "A", 1.0, 1.10, 0.80))
@@ -88,7 +88,7 @@ class ProfitLockTests(unittest.TestCase):
 
     def test_never_raises_on_garbage(self):
         # degen=None still works: getattr defaults apply (never
-        # raises, sensible fallback) — the profit lock arms normally.
+        # raises, sensible fallback), the profit lock arms normally.
         self.assertEqual(
             trail_exit_reason(None, "A", 1.0, 1.25, 1.05), "profit_lock")
         for args in [(_degen(), "A", 0, 1.25, 1.05),
@@ -99,8 +99,7 @@ class ProfitLockTests(unittest.TestCase):
             self.assertIsNone(trail_exit_reason(*args))
 
     def test_knob_defaults_when_missing(self):
-        # A degen namespace without leg_a_* attrs must not crash —
-        # getattr defaults apply (no repeat of the two-tier getattr bug).
+        # A degen namespace without leg_a_* attrs must not crash, # getattr defaults apply (no repeat of the two-tier getattr bug).
         r = trail_exit_reason(SimpleNamespace(), "A", 1.0, 1.25, 1.05)
         self.assertEqual(r, "profit_lock")
 

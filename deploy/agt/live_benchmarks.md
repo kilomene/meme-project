@@ -1,4 +1,4 @@
-# Live benchmarks — what is UNMEASURED here, and how to measure it on AGT
+# Live benchmarks, what is UNMEASURED here, and how to measure it on AGT
 
 Phase 13 finalize (2026-11-22). This file does NOT re-measure
 anything. It references the Phase 10 benchmark report
@@ -38,7 +38,7 @@ these items must come from a run of the procedure named here.
 | Benchmark | Why unmeasured here | AGT procedure |
 |---|---|---|
 | Live provider latency (Alchemy / Chainstack / public, per method) | Keys unproven (401 from this VM); live calls forbidden by the Phase 10 hard rules | On AGT with real keys: `run_benchmark(provider, [(method, params)...], calls_per_method=100, rpc_call=live)` per provider per method; record p50/p95/p99 + 429/timeout rates + CU/RU spent |
-| Helius adapter call path | `HeliusAdapter.call()` delegates to `daemon.launch_scanner.reserves` (live transport — dual-import hazard); calling it would hammer the fleet's live leg, flapping in auto-quiet | On AGT with the live transport: build `HeliusAdapter`, call getSlot / getTransaction / getSignaturesForAddress 100× each via `benchmark_adapter`, record p50/p95/p99 + 429 counts. Same for Alchemy/Chainstack with real keys |
+| Helius adapter call path | `HeliusAdapter.call()` delegates to `daemon.launch_scanner.reserves` (live transport, dual-import hazard); calling it would hammer the fleet's live leg, flapping in auto-quiet | On AGT with the live transport: build `HeliusAdapter`, call getSlot / getTransaction / getSignaturesForAddress 100× each via `benchmark_adapter`, record p50/p95/p99 + 429 counts. Same for Alchemy/Chainstack with real keys |
 | Live stage latency (preprocessed / processed / confirmed / finalized) | Inter-stage latency is provider + network time; no live stream runs here; preprocessed is paid-gated (refused) | On AGT: subscribe the Helius parsed stream + Alchemy WSS, record `observed_at` per stage per signature in the event store, then run `stage_latencies()` over the stored observations (n≥100 per stage pair) and report each transition separately |
 | Live WSS: handshake / reconnect / completeness | No live WSS connection from this VM; handshake 429s and reconnect timing need the real endpoints | On AGT: connect each provider WSS, record handshake time, 429 counts, reconnect time after a forced drop, and missed-event counts vs backfill recovery over 24 h |
 | Live backfill rate | Backfill rate against a live archive depends on provider paging latency, not driver overhead | On AGT: run `BackfillDriver.recover_gap` over a real 24 h gap via `measure_backfill_performance`; record events/s, pages, and unrecovered ranges |
@@ -53,7 +53,7 @@ these items must come from a run of the procedure named here.
   noise inflates p95/p99 here; re-run on AGT for tighter tails.
 - The mocked transport is not the provider. A provider that is
   slow, 429s, or returns partial data will look nothing like the
-  Phase 10 numbers — that is exactly what the table above exists
+  Phase 10 numbers, that is exactly what the table above exists
   to measure.
 
 ## Recording a live benchmark run
@@ -62,5 +62,5 @@ Each run writes its results (provider, method, n, p50/p95/p99,
 429/timeout counts, CU/RU spent, AGT job id, timestamp) into the
 deployment's usage journal and the coordinator's report. A
 benchmark that is run without its n, its provider, and its
-429 counts is not a measurement — record all three or do not
+429 counts is not a measurement, record all three or do not
 report it.

@@ -1,25 +1,24 @@
-# Bundle Cluster Detection — study notes
+# Bundle Cluster Detection, study notes
 
 ## Core ideas (teach-back: explain it as if teaching a smart beginner; the actual concepts from THIS toolkit, with its real numbers/thresholds)
 
 Ten wallets can be one person. The tell is funding: wallets that
 were all funded from the same source are often a single operator
-wearing many hats — a "bundle" or insider cluster. This lab in
+wearing many hats, a "bundle" or insider cluster. This lab in
 `bundle.py` clusters wallets by shared funder, measures each
 cluster's share of token supply, and then asks the question the
 whole design turns on: is the cluster holding, or distributing?
 [S]
 
 Clustering is transitive, via union-find. If A and B share funder
-F1, and B and C share funder F2, then A, B, and C are one cluster
-— even though A and C share no funder directly. Wallets arrive as
+F1, and B and C share funder F2, then A, B, and C are one cluster, even though A and C share no funder directly. Wallets arrive as
 `{"wallet": ..., "funder": ...}` rows (a `"funders"` list and
 several key aliases are also accepted); malformed rows are
 skipped, funder-less wallets form singleton clusters, and output
 is deterministically sorted [S].
 
 Then the lab's central distinction: **existence is not behaviour.**
-A cluster merely existing — even a big one — is not proof of
+A cluster merely existing, even a big one, is not proof of
 harm. Airdrop farmers, market makers, and one careful buyer with
 many wallets all cluster. What justifies the strongest verdict
 is either overwhelming share or share *plus* dumping. The band
@@ -41,7 +40,7 @@ activity at all [S].
 
 The fail-closed subtlety here runs in *both* directions, and it
 is the lesson of the lab: missing flow data degrades a mid-band
-cluster to FLAG — never to VETO (you may not manufacture a veto
+cluster to FLAG, never to VETO (you may not manufacture a veto
 from absent evidence) and never to a silent PASS either (a 25%
 cluster you cannot observe is still flagged) [S].
 
@@ -73,7 +72,7 @@ Behaviour classification [S]:
                 "holding"      if a > 0 but rule not met
                 "unknown"      if a == 0 or flows missing
 
-Verdict bands — `verdict_for_share(share, behaviour)` [S]:
+Verdict bands, `verdict_for_share(share, behaviour)` [S]:
 
     share ≥ 50            → VETO   (any behaviour, incl. holding)
     20 ≤ share < 50:
@@ -83,8 +82,7 @@ Verdict bands — `verdict_for_share(share, behaviour)` [S]:
     share is None         → UNKNOWN (callers: not-a-pass)
 
 Aggregation: `evaluate` clusters everything, scopes flows to
-each cluster (another cluster's selling cannot veto this one —
-pinned by tests in both dict and list flow forms), and returns
+each cluster (another cluster's selling cannot veto this one, pinned by tests in both dict and list flow forms), and returns
 the largest-share cluster's verdict. `summarize_clusters`
 returns a verdict for *every* cluster, largest first.
 `worst_verdict` ranks severity VETO > UNKNOWN > FLAG > PASS,
@@ -92,21 +90,21 @@ and returns UNKNOWN on empty or unrecognised input [S].
 
 ## Worked example (concrete numbers taken from the toolkit's demo/fixtures)
 
-Verbatim from `demo.py` — five wallets, two funders [S]:
+Verbatim from `demo.py`, five wallets, two funders [S]:
 
-Scenario 1 — 25% cluster, flow data missing:
+Scenario 1, 25% cluster, flow data missing:
 
 - Cluster ['W1','W2','W3','W4']: share 25.0%; ['W5']: 1.0%.
 - Behaviour: unknown → verdict FLAG ("elevated share,
   behaviour=unknown"). Not a veto: the evidence is absent.
 
-Scenario 2 — same 25% cluster, wallets net selling:
+Scenario 2, same 25% cluster, wallets net selling:
 
 - Same shares; behaviour: distributing → verdict VETO
   ("elevated share and distributing").
-- Same wallets, same share — only the behaviour flips it.
+- Same wallets, same share, only the behaviour flips it.
 
-Scenario 3 — 55% cluster:
+Scenario 3, 55% cluster:
 
 - Share 55.0% → verdict VETO ("extreme share"), behaviour
   unknown and irrelevant: ≥50% vetoes on share alone.
@@ -118,7 +116,7 @@ cluster is holding, not distributing. Two of four distributing
 Boundary pins: share 49.999 with distributing → VETO via the
 band; exactly 20.0 with holding → FLAG [S].
 
-## Trap log (numbered T1, T2, … — the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
+## Trap log (numbered T1, T2, …, the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
 
 - T1. Vetoing on existence. A shared funder proves coordination
   of funding, not dumping. The 20–50% band needs behaviour.
@@ -144,19 +142,19 @@ band; exactly 20.0 with holding → FLAG [S].
 
 - Union-find transitivity, share math and None-on-bad-supply,
   behaviour rule `2d ≥ a`, all verdict bands incl. 49.999 /
-  20.0 pins, per-cluster flow scoping: [S] — 43 tests.
+  20.0 pins, per-cluster flow scoping: [S], 43 tests.
 - Demo scenarios (25% FLAG → VETO on behaviour; 55% VETO):
-  [S] — verbatim captured output.
+  [S], verbatim captured output.
 - The live veto engine's 2026-10-20 change to this exact shape
   (≥50% vetoes; 20–50% vetoes only when net selling; else
-  flag): [M] — per README; lab shares no code with the bot.
+  flag): [M], per README; lab shares no code with the bot.
 
 ## One-paragraph verdict (what this toolkit proves and what it does NOT prove)
 
 This toolkit proves the existence-vs-behaviour rule can be
 implemented precisely: transitive funder clustering, fail-closed
 share measurement, a half-of-active-wallets behaviour test, and
-band verdicts that refuse to veto on missing evidence — all
+band verdicts that refuse to veto on missing evidence, all
 pinned across 43 tests including scoping and tie-breaking [S].
 It does not prove any real cluster is one operator: shared
 funders also arise from exchanges and public faucets, flow

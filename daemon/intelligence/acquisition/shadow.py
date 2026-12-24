@@ -12,11 +12,10 @@ Shadow order (cheapest proof first):
   1. background/intelligence   2. exit pricing   3. safety screening
   4. curve stats + creator     5. canonical pool + migration price
   6. detection mint resolution + armed-watch WSS
-  7. bundle deep scan (never Helius — no removal decision applies)
+  7. bundle deep scan (never Helius, no removal decision applies)
 
 Removal criterion per workload (audit file B §11): ALL must hold
-before that workload leaves Helius —
-  - the workload's sample size reached (see WORKLOADS),
+before that workload leaves Helius, - the workload's sample size reached (see WORKLOADS),
   - agreement rate at/above the workload's threshold,
   - zero provider-attributable 429s in the window (throughput 429s
     count; monthly-quota 429s fail the workload outright),
@@ -79,7 +78,7 @@ def results_agree(live, shadow, price_tolerance=None):
     Exact agreement on canonical form, except: when both results
     are numbers (prices) and a tolerance is given, agreement is
     |a-b| / max(|a|,|b|,tiny) <= tolerance. A missing/failed shadow
-    result (kind != ok) is a DISAGREEMENT, not a skip — the shadow
+    result (kind != ok) is a DISAGREEMENT, not a skip, the shadow
     provider failing to answer is evidence, not absence of evidence.
     """
     if live is None or shadow is None:
@@ -182,7 +181,7 @@ class ShadowRunner:
 
     def compare(self, workload, method, params):
         """Run the call on live + each shadow provider. Returns the
-        LIVE result only — shadow answers are recorded, never
+        LIVE result only, shadow answers are recorded, never
         returned to a caller. Returns (live_result, per_provider)."""
         if self.live_call is None:
             raise ValueError("ShadowRunner needs a live_call")

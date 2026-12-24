@@ -3,7 +3,7 @@
 Run from the forex-agent root:
     python3 -m unittest tests.test_telegram_bot -v
 
-Covers (all with fake transport — no network, no real token):
+Covers (all with fake transport, no network, no real token):
   * client: token never appears in raised/logged errors (redaction).
   * security: pairing from first /start; second chat rejected + audited;
     env allowlist honored; replay of an update_id processed once;
@@ -646,7 +646,7 @@ class DaemonLoopTests(unittest.TestCase):
         handle_message(ctx, CHAT, USER, 1, "")
         handle_message(ctx, CHAT, USER, 2, "   \n\t  ")
         self.assertFalse(sec.is_paired())
-        # paired: same — routed to nothing, no crash, no reply
+        # paired: same, routed to nothing, no crash, no reply
         sec.state["paired_chat_id"] = CHAT
         sec.state["paired_user_id"] = USER
         handle_message(ctx, CHAT, USER, 3, "")
@@ -729,7 +729,7 @@ class DaemonLoopTests(unittest.TestCase):
 
 class FanOutResilienceTests(unittest.TestCase):
     """Outbound alerts must still go out when the getUpdates long-poll
-    fails — inbound fetching and outbound delivery are independent."""
+    fails, inbound fetching and outbound delivery are independent."""
 
     def _daemon(self, client, tools, token="tok"):
         from daemon.telegram import TelegramDaemon
@@ -841,7 +841,7 @@ class CopyButtonTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------
-# /sethelius — Helius key wiring
+# /sethelius, Helius key wiring
 # ----------------------------------------------------------------------
 class SetHeliusTests(unittest.TestCase):
     KEY = "TESTKEY-abc123xyz789"
@@ -921,7 +921,7 @@ class SetHeliusTests(unittest.TestCase):
         client, ctx, sec, published, audit = self._paired_ctx()
         tg_commands.handle_message(ctx, CHAT, USER, 2,
                                    "/sethelius " + self.KEY, message_id=79)
-        # MEDIUM-3 (2026-11-21): verify-before-save — a rejected key
+        # MEDIUM-3 (2026-11-21): verify-before-save, a rejected key
         # must never land in the key file.
         self.assertFalse(os.path.exists(self._key_file()))
         self.assertTrue(any("Nothing was saved" in t
@@ -959,7 +959,7 @@ if __name__ == "__main__":
 
 
 # ----------------------------------------------------------------------
-# /heliuskey — validated Helius key delivery
+# /heliuskey, validated Helius key delivery
 # ----------------------------------------------------------------------
 class HeliusKeyTests(unittest.TestCase):
     KEY = "123e4567-e89b-12d3-a456-426614174000"  # valid UUID shape
@@ -1071,7 +1071,7 @@ class TrackCallbackTests(unittest.TestCase):
 
     Telegram caps callback_data at 64 bytes; the full
     track:<chain>:<source>:<mint> overflows it (BUTTON_DATA_INVALID at
-    send time — the first ETH runner card and a smart-watcher card never
+    send time, the first ETH runner card and a smart-watcher card never
     delivered, 2026-10-17). Feeds send short source codes; the parser
     resolves them back to full names. Non-Solana taps journal directly
     (the old code died in the Solana-only price lookup, so Base/ETH/HL

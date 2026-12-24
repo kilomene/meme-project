@@ -2,7 +2,7 @@
 
 STATUS NOTE: Phase 1 is still UNPROVEN (one post-fix close, Helius
 quota spent, zero new entries). This module is built on the user's
-explicit order with the Phase 1 deep-test gate waived — nothing
+explicit order with the Phase 1 deep-test gate waived, nothing
 here claims Phase 1 is proven or clean.
 
 A Jito bundle is an ordered set of up to 5 signed transactions
@@ -10,16 +10,16 @@ that either all land in the same slot or none of them land. The
 bundle carries its own incentive: a SOL transfer (the tip) to one
 of Jito's public tip accounts, built as a separate legacy transfer
 transaction inside the bundle. The tip is paid ONLY if the bundle
-lands — unlike a priority fee, which is paid whether or not the
+lands, unlike a priority fee, which is paid whether or not the
 transaction is included.
 
-FAILURE TAXONOMY — read this before using the client:
+FAILURE TAXONOMY, read this before using the client:
   * A bundle id is NOT a landing confirmation. It only means the
     block engine accepted the entry into its auction.
   * A bundle that never lands is UNKNOWN, never "failed". The
     transactions may still land later (or have landed without the
     status poll seeing it). Callers MUST reconcile from on-chain
-    balances before retrying anything — exactly the same rule as
+    balances before retrying anything, exactly the same rule as
     MainnetExecutor's confirm_timeout.
   * A bundle that loses the auction simply never lands; there is
     no error to catch. Poll get_bundle_statuses, then reconcile.
@@ -32,8 +32,7 @@ already-signed transactions.
 
 Endpoints: the public mainnet block engine plus the documented
 regional engines (pick the closest). The JSON-RPC API needs no
-authentication. Tip accounts are Jito's published public list —
-note the published lists disagree on ONE entry (see TIP_ACCOUNTS);
+authentication. Tip accounts are Jito's published public list, note the published lists disagree on ONE entry (see TIP_ACCOUNTS);
 get_tip_accounts() fetches the authoritative current list from the
 block engine, and callers that care should refresh from it rather
 than trusting this baked-in list forever.
@@ -72,10 +71,10 @@ REGION_ENDPOINTS = {
 
 BUNDLES_PATH = "/api/v1/bundles"
 
-# Jito's 8 published mainnet tip accounts (public keys — not
+# Jito's 8 published mainnet tip accounts (public keys, not
 # secrets; anyone may send to them). Picked round-robin so no
 # single account takes all contention. WARNING: published lists
-# disagree on exactly one entry — the 6th account appears as
+# disagree on exactly one entry, the 6th account appears as
 # ADuUkR4vqLUMWXxW9gh6D6L8pivKeVQqoZjfFp9LVD8e in some lists and
 # ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt in others. The
 # authoritative list is getTipAccounts on the block engine (see
@@ -95,7 +94,7 @@ TIP_ACCOUNTS = [
 MAX_TXS_PER_BUNDLE = 5
 
 # Default tip: the low end of the documented Jito tip range
-# (0.001-0.01 SOL). Even this low end eats a $1 trade — see
+# (0.001-0.01 SOL). Even this low end eats a $1 trade, see
 # fee_policy.jito_tip_verdict. Sizing is decided by the shakedown
 # test, not by this build.
 DEFAULT_TIP_LAMPORTS = 1_000_000  # 0.001 SOL
@@ -174,7 +173,7 @@ class JitoClient:
     # -- tip accounts ----------------------------------------------------
     def pick_tip_account(self) -> str:
         """Next tip account, round-robin (spreads load; random pick
-        is equally valid — round-robin is deterministic for tests)."""
+        is equally valid, round-robin is deterministic for tests)."""
         return next(self._tip_cycle)
 
     def get_tip_accounts(self) -> List[str]:
@@ -193,7 +192,7 @@ class JitoClient:
         """Build the tip transfer as an UNSIGNED legacy transaction.
 
         Returns the unsigned solders Transaction. The CALLER signs
-        it with its own signer — this module never touches keys.
+        it with its own signer, this module never touches keys.
         The tip account defaults to the next round-robin pick.
         """
         if int(tip_lamports) <= 0:
@@ -207,7 +206,7 @@ class JitoClient:
     def build_bundle_payload(self, signed_b64_txs: List[str],
                              tip_lamports: int) -> Dict[str, Any]:
         """Validate + build the sendBundle JSON-RPC payload. No
-        network. params is [ <list of base64 signed txs> ] — the
+        network. params is [ <list of base64 signed txs> ], the
         shape the block engine's /api/v1/bundles endpoint takes."""
         txs = list(signed_b64_txs or [])
         if not txs:
@@ -238,7 +237,7 @@ class JitoClient:
 
         In dry_run mode the payload is built + validated and
         returned WITHOUT any HTTP POST (bundle_id None). A returned
-        bundle_id means the engine ACCEPTED the bundle — it is NOT
+        bundle_id means the engine ACCEPTED the bundle, it is NOT
         a landing confirmation. A bundle that never lands is
         UNKNOWN: reconcile from on-chain balances before retrying.
         """
@@ -271,7 +270,7 @@ class JitoClient:
 
         Returns the engine's status list (each entry carries the
         bundle's confirmation status when landed). An empty/absent
-        entry means NOT LANDED YET — still UNKNOWN, never failed.
+        entry means NOT LANDED YET, still UNKNOWN, never failed.
         Raises in dry_run mode: a bundle that was never sent has no
         status to poll.
         """
@@ -281,7 +280,7 @@ class JitoClient:
         if self._dry_run:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jito dry-run client never sent a bundle — nothing "
+                "jito dry-run client never sent a bundle, nothing "
                 "to poll",
                 detail={"reason": "jito_dry_run_no_poll"})
         body = self._post("getBundleStatuses", [ids])

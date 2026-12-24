@@ -4,7 +4,7 @@
 2. Pool-side 3SVJ buys (3SVJ_events.json): the buy txs are too large for
    the truncated public-RPC responses, so they are missing from the wallet
    trace; the pool parse already captured them exactly.
-3. Deduped failed-sig lists (djo_trace_progress.json) — NOTE: the repair
+3. Deduped failed-sig lists (djo_trace_progress.json), NOTE: the repair
    script's failed-list bookkeeping duplicated entries; dedup by sig here.
 No RPC calls. Writes djo_sample.json and prints a digest."""
 import json, os, glob
@@ -39,7 +39,7 @@ for e in pool:
     if e.get("owner") in WHALES and e.get("token_delta", 0) > 0:
         pool_buys.setdefault(e["owner"], []).append(e)
 
-# ---- hour-file loose buys (partial parse — flagged) ----
+# ---- hour-file loose buys (partial parse, flagged) ----
 hour = json.load(open(f"{OUT}/3SVJ_events_hour.json"))
 loose_hour = {}
 for w in LOOSE:

@@ -17,7 +17,7 @@
   ],
   "mint": "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
   "captured_at_utc": "2026-11-22T08:42:30Z",
-  "provider": "daemon/launch_scanner/reserves.py rpc() \u2014 Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it",
+  "provider": "daemon/launch_scanner/reserves.py rpc(),  Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it",
   "note": "PayPal USD mint on Solana (address verified against multiple published sources), Token-2022, decimals 6, extensions include permanentDelegate, transferHook (null program), metadataPointer and tokenMetadata. The safety assessment must FAIL on the permanent delegate. Raw base64 bytes cross-check the TLV decoder against the RPC's own jsonParsed parse."
  },
  "rpc_result_parsed": {

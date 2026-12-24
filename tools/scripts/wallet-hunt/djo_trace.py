@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Djo operator wallet tracer — public Solana RPC only, strict pacing.
+"""Djo operator wallet tracer, public Solana RPC only, strict pacing.
 Usage: djo_trace.py <wallet> [wallet ...]
 - getSignaturesForAddress (limit 1000, paginated) -> djo_<short>_sigs.json
 - getTransaction jsonParsed per sig -> djo_<short>_events.json (saved after every tx)

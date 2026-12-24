@@ -6,7 +6,7 @@ Root cause (fixed 2026-10-05 in daemon/launch_scanner/__init__.py):
 run_once() reloaded daemon state from disk every cycle while the full
 save was throttled to 300s, so position records written in non-save
 cycles were lost on the next reload. Broker tickets in paper_state.json
-survived — N positions the exit manager could never see or close.
+survived, N positions the exit manager could never see or close.
 
 What this does:
   * finds broker tickets not tracked in the scanner's degen_positions
@@ -21,7 +21,7 @@ What this does:
 Usage:
   reconcile_orphans.py [--apply] [--batch N]
 
-  default: dry run — prints what would change, writes nothing.
+  default: dry run, prints what would change, writes nothing.
   --apply: writes into the live daemon state journal.
   --batch N: adopt only the N oldest orphans (stagger to avoid a
              wall of close cards; e.g. three runs of --batch 10).
@@ -156,7 +156,7 @@ def main():
               % (t, sym, leg, age_h, key))
 
     if not args.apply:
-        print("\nDRY RUN — no state written. Re-run with --apply.")
+        print("\nDRY RUN, no state written. Re-run with --apply.")
         return 0
 
     for k in zombies:
@@ -167,13 +167,13 @@ def main():
     save_daemon_state(store, "launch_scanner", state)
 
     # Verify the write survived (a concurrent scanner cycle could have
-    # clobbered it — re-run if so).
+    # clobbered it, re-run if so).
     check = get_daemon_state(store, "launch_scanner") or {}
     ckeys = set((check.get("degen_positions") or {}).keys())
     missing = [k for k, _, _, _, _ in adopted if k not in ckeys]
     if missing:
         print("WARNING: %d adopted keys missing after save "
-              "(scanner cycle raced the write) — re-run." % len(missing))
+              "(scanner cycle raced the write), re-run." % len(missing))
         return 2
     print("\nAPPLIED and verified: %d orphans adopted, %d zombies dropped."
           % (len(adopted), len(zombies)))

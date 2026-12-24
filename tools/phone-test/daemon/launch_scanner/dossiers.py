@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Birth dossiers (2026-10-23, P8 — scoped).
+"""Birth dossiers (2026-10-23, P8, scoped).
 
 The Phase-1 design principle: do the homework DURING the bonding
 curve, not at graduation. When the PumpPortal stream reports a
@@ -7,24 +7,24 @@ birth that passes a cheap payload filter (meaningful dev buy or
 starting market cap), a background worker opens a dossier file at
 ~/.forex-agent/dossiers/<mint>.json and precomputes:
 
-  * instant safety — safety.check_token (RugCheck report, else the
+  * instant safety, safety.check_token (RugCheck report, else the
     instant_safety on-chain fallback), the exact function the grad
     lanes call at entry;
-  * deployer — the creating wallet from the birth event, plus how
+  * deployer, the creating wallet from the birth event, plus how
     many dossiers that deployer has opened in the TTL window;
-  * holder-velocity proxy — bonding-curve virtual SOL reserve
+  * holder-velocity proxy, bonding-curve virtual SOL reserve
     samples (open, then re-sampled on the mint's migration event):
     v_sol growth IS the curve-phase demand curve, readable free.
 
 At migration, the grad lanes READ the dossier: a fresh, conclusive
 safety result is reused instead of recomputed; a miss, a stale
 dossier, or an inconclusive (unknown) result falls back to the
-current live behavior EXACTLY — gates are unchanged, this is a pure
+current live behavior EXACTLY, gates are unchanged, this is a pure
 accelerator. TTL: dossiers are deleted 24h after birth; cleanup runs
 opportunistically inside the event handlers (no standing timer).
 
 Caps keep the precompute honest: at most MAX_OPEN_DOSSIERS live
-dossiers and MAX_PER_DAY new ones per day — the stream sees ~30k
+dossiers and MAX_PER_DAY new ones per day, the stream sees ~30k
 births/day and precomputing all of them would be waste, not signal.
 Never raises.
 """
@@ -98,7 +98,7 @@ def read_dossier(mint, now=None):
 def read_safety(mint, now=None):
     """A safety.check_token-shaped report from the dossier when it
     is fresh AND conclusive; None otherwise (caller falls back to
-    the live check — behavior identical on any doubt)."""
+    the live check, behavior identical on any doubt)."""
     try:
         now = time.time() if now is None else now
         d = read_dossier(mint, now)
@@ -192,7 +192,7 @@ def _intel_fields(deployer):
     measurement registries (rugger_registry / funding_clusters).
 
     These fields are NEVER consulted by the safety precompute or
-    any verdict — they exist so a human reading the dossier sees
+    any verdict, they exist so a human reading the dossier sees
     the deployer's record. Missing/corrupt registries -> fields
     omitted. Never raises."""
     out = {}

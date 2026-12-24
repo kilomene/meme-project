@@ -2,7 +2,7 @@
 """Degen learner plumbing tests (2026-10-23 signal-audit fixes):
 
 1. Component-less records (smart-watcher) are EXCLUDED from signal
-   stats — missing is not 0.
+   stats, missing is not 0.
 2. >=10 winners-with-features gate blocks all tuning below threshold.
 3. Peak tracker: peaks persist past the 48h polling window (90d
    retention); candidate mints are loadable for peak tracking.
@@ -49,7 +49,7 @@ check("learner: record_has_components false when absent",
 check("learner: record_has_components false on None",
       not L["record_has_components"]({"components": None}))
 # 2026-10-25 fix: tracker-style components (non-empty, but only tape
-# fields, no score keys) must NOT count as features — the old
+# fields, no score keys) must NOT count as features, the old
 # non-empty check counted these as featured winners, so with zero
 # genuine winners the stats read winners 0.0 on every signal and
 # ratcheted weights to the floor on missing-data noise.

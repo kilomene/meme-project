@@ -16,8 +16,7 @@ module:
 Also owns the incremental signature cursors the deployer and
 smart-money workloads need (audit §5): instead of re-reading a
 fixed window per poll, store ``last_seen_signature`` per wallet/mint
-and page forward with before/until. Cursors are signature strings —
-provider-independent, so a switch mid-flight loses nothing already
+and page forward with before/until. Cursors are signature strings, provider-independent, so a switch mid-flight loses nothing already
 recorded.
 
 Backfill is detection-only, never enters (Rule 1): this module
@@ -75,7 +74,7 @@ class GapDetector:
         Returns a gap dict (or None when the outage is within
         tolerance). The missed-slot estimate is the outage length
         in slots; the slack is added to the range to COVER, not to
-        the comparison — a short outage must not report a gap."""
+        the comparison, a short outage must not report a gap."""
         slots = int(disconnected_s * SLOTS_PER_SECOND)
         if slots <= self.tolerated_jump:
             return None
@@ -117,8 +116,7 @@ class EventDeduplicator:
 class CursorStore:
     """Persistent per-wallet / per-mint incremental cursors.
 
-    File: <home>/acquisition_cursors.json (atomic replace, no lock —
-    single writer per process; the deployer/smart-money passes are
+    File: <home>/acquisition_cursors.json (atomic replace, no lock, single writer per process; the deployer/smart-money passes are
     single-process background passes). A cursor is a signature
     string, provider-independent.
     """
@@ -206,7 +204,7 @@ def router_rpc_call(router, priority=None, hints=None):
     """Build an ``rpc_call(method, params)`` callable for
     ``backfill_signatures`` that routes through the central router
     (Phase 4) as a missed-event-recovery workload: Chainstack within
-    its retention window, else Alchemy (archive) — Helius last in
+    its retention window, else Alchemy (archive), Helius last in
     the shadow phase. Backfill is detection-only, never enters
     (Rule 1): this returns events; it never calls any trading path.
     """
@@ -221,7 +219,7 @@ def router_rpc_call(router, priority=None, hints=None):
 
 
 # ---------------------------------------------------------------------------
-# Phase 6 — backfill checkpoints, unrecovered gaps, dedup sink,
+# Phase 6, backfill checkpoints, unrecovered gaps, dedup sink,
 # order reconciliation, signature-range recovery, driver.
 #
 # The event store must never contain duplicate logical events just
@@ -239,15 +237,14 @@ class BackfillCheckpointStore:
     """Persistent per-key backfill checkpoints + unrecovered gaps.
 
     File: <home>/backfill_checkpoints.json (atomic replace, single
-    writer per process — same discipline as CursorStore). A
+    writer per process, same discipline as CursorStore). A
     checkpoint is the last SUCCESSFULLY processed slot + signature
     for one key (address / subscription); it only ever advances
     past data that was actually recovered, never past a failed
     range. An unrecovered gap is a slot range the providers could
     not serve; it stays recorded until a retry closes it.
 
-    File contents are slot numbers, signatures, and reasons only —
-    no provider state, no keys.
+    File contents are slot numbers, signatures, and reasons only, no provider state, no keys.
     """
 
     def __init__(self, home=None):
@@ -283,7 +280,7 @@ class BackfillCheckpointStore:
 
     def set_checkpoint(self, key, slot=None, signature=None):
         """Advance the checkpoint. Only call with data that was
-        actually recovered — never past a failed range."""
+        actually recovered, never past a failed range."""
         rec = (self._data.setdefault("checkpoints", {})
                .setdefault(key, {"last_slot": None,
                                  "last_signature": None,
@@ -299,7 +296,7 @@ class BackfillCheckpointStore:
     def record_unrecovered_gap(self, key, from_slot, to_slot, reason):
         """Record a range the providers could not serve. An identical
         open gap is bumped (attempts + last_attempt_ts), never
-        duplicated — the range stays tracked until a retry closes it."""
+        duplicated, the range stays tracked until a retry closes it."""
         gaps = self._data.setdefault("unrecovered_gaps", [])
         now = time.time()
         for gap in gaps:
@@ -342,7 +339,7 @@ class BackfillCheckpointStore:
 def event_id(event):
     """Logical identity of an event: its signature first, else an
     explicit ``id``. Two providers returning the same transaction
-    produce the same id — that is what dedup keys on."""
+    produce the same id, that is what dedup keys on."""
     if not isinstance(event, dict):
         return None
     return event.get("signature") or event.get("id")
@@ -354,7 +351,7 @@ class DedupEventSink:
     The store must never contain duplicate logical events just
     because they arrived from multiple providers: ``add`` drops an
     event whose id is already stored and counts it. This is the
-    Phase 6 sink — the durable SQLite event store is Phase 8's
+    Phase 6 sink, the durable SQLite event store is Phase 8's
     work; this sink proves the dedup guarantee the store must keep.
     """
 
@@ -369,7 +366,7 @@ class DedupEventSink:
     def add(self, event):
         """Returns True when the event is NEW and stored, False when
         it is a duplicate (dropped, counted). Events without an id
-        are stored as-is — they cannot be deduped, so callers must
+        are stored as-is, they cannot be deduped, so callers must
         give every event a signature/id."""
         ident = event_id(event)
         if ident is not None:
@@ -396,7 +393,7 @@ class DedupEventSink:
 def reconcile_event_order(events):
     """Sort events into chain order: (slot, transactionIndex,
     signature). Events with no slot sort LAST (they cannot be
-    placed — flag them upstream, never guess). Stable: equal keys
+    placed, flag them upstream, never guess). Stable: equal keys
     keep arrival order."""
     def _key(ev):
         slot = ev.get("slot") if isinstance(ev, dict) else None
@@ -414,18 +411,18 @@ def reconcile_event_order(events):
 def recover_signature_range(address, rpc_call, until_signature,
                             seen=None, limit=SIG_PAGE_LIMIT, max_pages=4):
     """Recover the signature range NEWER than ``until_signature``
-    (the last successfully processed signature — the checkpoint).
+    (the last successfully processed signature, the checkpoint).
 
     Pages ``getSignaturesForAddress`` newest-first with ``before``
     cursors and an ``until`` bound, so only signatures newer than
     the checkpoint come back. Returns (rows, pages, stats) where
     rows are the raw signature-row dicts in CHRONOLOGICAL order
-    (oldest first — the order the event store consumes), and stats
+    (oldest first, the order the event store consumes), and stats
     carries pages / rows_seen / duplicates_dropped / failed.
 
     ``seen`` is an optional callable(signature)->bool (the sink):
     rows already seen are counted as duplicates and skipped, but
-    paging continues — a seen signature does not end the range.
+    paging continues, a seen signature does not end the range.
     A non-ok page ends the recovery (stats["failed"] records the
     kind); the caller records the unrecovered gap.
     """
@@ -480,7 +477,7 @@ def fetch_transactions_for_signatures(rows, rpc_call):
     maxSupportedTransactionVersion 1). Returns (events, stats):
     an event is {"signature", "slot", "blockTime",
     "transactionIndex", "fee", "err", "result"}; a failed fetch
-    produces NO event — the signature is listed in
+    produces NO event, the signature is listed in
     stats["failed"] with its slot so the caller can record the
     unrecovered range instead of silently dropping it.
     """
@@ -517,7 +514,7 @@ class BackfillDriver:
     """Missed-event-recovery driver (Phase 6).
 
     Ties the pieces together over the central router (the ONLY
-    routing decision-maker — this driver never picks a provider):
+    routing decision-maker, this driver never picks a provider):
     gap -> signature-range recovery (``until`` = checkpoint) ->
     historical transaction retrieval -> dedup sink -> reconciled
     order -> checkpoint advance. A provider failure records an
@@ -569,7 +566,7 @@ class BackfillDriver:
                   "unrecovered_gap": None, "elapsed_s": 0.0}
         if sig_stats["failed"] is not None:
             # The signature page itself failed: the whole gap range
-            # is unrecovered — record it, do not advance anything.
+            # is unrecovered, record it, do not advance anything.
             report["unrecovered_gap"] = \
                 self.checkpoints.record_unrecovered_gap(
                     key, from_slot, to_slot,
@@ -621,7 +618,7 @@ class BackfillDriver:
     def recover_from_checkpoint(self, key, address, recent=False,
                                 max_pages=4):
         """Recover everything newer than the stored checkpoint (no
-        explicit gap — the normal steady-state catch-up)."""
+        explicit gap, the normal steady-state catch-up)."""
         checkpoint = self.checkpoints.get_checkpoint(key) or {}
         gap = {"key": key,
                "from_slot": checkpoint.get("last_slot"),

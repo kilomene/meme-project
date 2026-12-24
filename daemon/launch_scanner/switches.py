@@ -4,9 +4,9 @@
 
 DECISION + JOURNALING ONLY. This module never calls Helius, never
 touches the quiet state file, never routes around a rate limit,
-and never changes any endpoint. It answers one question — given
+and never changes any endpoint. It answers one question, given
 the 429 count the watch already measured and the quiet state the
-caller already read, should quiet engage, release, or hold? — and
+caller already read, should quiet engage, release, or hold?, and
 it journals the switch so the record shows why the fleet went
 quiet. The caller (e.g. scripts/helius-429-watch) performs the
 action: "engage" means quiet_set(hours=duration_s/3600, reason),
@@ -18,7 +18,7 @@ manual 12h quiet (helius_ratelimit.quiet_set / quiet_report_probe
 re-entry) is untouched and still the operator's lever. The public-
 RPC fallback already engages automatically when Helius reads fail
 (reserves.rpc); this module adds the decision + the journal, not
-a new fallback. It never switches endpoints to evade a 429 — it
+a new fallback. It never switches endpoints to evade a 429, it
 only REDUCES load (engage quiet) or journals a switch.
 
 Contract:
@@ -93,7 +93,7 @@ class _file_lock:
 
 
 def _num(v):
-    """float(v) or None — never raises, never coerces junk."""
+    """float(v) or None, never raises, never coerces junk."""
     if v is None or isinstance(v, bool):
         return None
     try:
@@ -150,10 +150,10 @@ def auto_quiet_decision(rate429_last_10m, quiet_state):
     ``quiet_state`` is the helius_ratelimit.quiet_status() dict
     (or any dict with "active", "until", "probe_result").
 
-      * engage — 429s >= 5 and quiet not active. duration 3600s.
-      * release — a probe succeeded and 429s < 5 (and quiet was
+      * engage, 429s >= 5 and quiet not active. duration 3600s.
+      * release, a probe succeeded and 429s < 5 (and quiet was
         active: there is nothing to release otherwise).
-      * hold — everything else: below threshold, already quiet,
+      * hold, everything else: below threshold, already quiet,
         probe still failing, or a probe success while 429s are
         still >= 5.
 
@@ -172,26 +172,26 @@ def auto_quiet_decision(rate429_last_10m, quiet_state):
         if active and probe_ok and count < AUTO_QUIET_THRESHOLD:
             return {"action": "release",
                     "reason": ("probe succeeded and %d 429s in the "
-                               "last 10m (< %d) — release quiet"
+                               "last 10m (< %d), release quiet"
                                % (count, AUTO_QUIET_THRESHOLD)),
                     "duration_s": 0}
         if count >= AUTO_QUIET_THRESHOLD and not active:
             return {"action": "engage",
                     "reason": ("%d 429s in the last 10m (>= %d), "
-                               "quiet not active — auto-quiet 1h"
+                               "quiet not active, auto-quiet 1h"
                                % (count, AUTO_QUIET_THRESHOLD)),
                     "duration_s": AUTO_QUIET_DURATION_S}
         if active:
             if probe_ok:
                 reason = ("probe succeeded but %d 429s in the last "
-                          "10m still >= %d — hold quiet"
+                          "10m still >= %d, hold quiet"
                           % (count, AUTO_QUIET_THRESHOLD))
             else:
                 reason = ("quiet already active, %d 429s in the "
-                          "last 10m — hold" % count)
+                          "last 10m, hold" % count)
         else:
             reason = ("%d 429s in the last 10m (< %d), quiet not "
-                      "active — hold"
+                      "active, hold"
                       % (count, AUTO_QUIET_THRESHOLD))
         return {"action": "hold", "reason": reason, "duration_s": 0}
     except Exception:

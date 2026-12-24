@@ -1,5 +1,5 @@
 """
-Broker adapter tests — run against FakeBroker (an in-memory
+Broker adapter tests, run against FakeBroker (an in-memory
 BrokerAdapter), DisconnectedAdapter, and the MemecoinAdapter's paper
 mode. No broker SDK import anywhere in this file.
 """

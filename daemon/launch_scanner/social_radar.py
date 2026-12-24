@@ -1,25 +1,24 @@
-"""Social attention radar — ATTENTION PROXIES ONLY (safe batch 2026-10-09).
+"""Social attention radar, ATTENTION PROXIES ONLY (safe batch 2026-10-09).
 
 Uses free keyless DexScreener endpoints:
   - GET https://api.dexscreener.com/token-boosts/top/v1     (top paid boosts)
   - GET https://api.dexscreener.com/token-boosts/latest/v1  (latest boosts)
 
-A boost is PAID PROMOTION — an honest, observable proxy for "someone is
+A boost is PAID PROMOTION, an honest, observable proxy for "someone is
 spending money to get attention on this coin". It is NOT a mention
 count, NOT KOL data, NOT sentiment. Those are never invented: if a
 proxy has no data, the tier is "unknown", recorded distinctly.
 
 Tiers:
-  high    — mint is in the top-boosts list right now
-  med     — mint is in the latest-boosts list only
-  low     — both lists fetched fine and the mint is in neither
+  high, mint is in the top-boosts list right now
+  med, mint is in the latest-boosts list only
+  low, both lists fetched fine and the mint is in neither
             (no paid promotion detected)
-  unknown — the fetch failed; never guessed
+  unknown, the fetch failed; never guessed
 
 DISPLAY ONLY: a "📣 social heat: <tier>" line on cards. No gating, no
 scoring changes, no entry/exit influence. One list fetch per ~10 min
-(cached in memory), shared 1s DexScreener politeness gap, fail-soft —
-a dead radar never affects the scan cycle.
+(cached in memory), shared 1s DexScreener politeness gap, fail-soft, a dead radar never affects the scan cycle.
 """
 
 import json
@@ -136,7 +135,7 @@ def card_line(degen: Any, mint: str) -> Optional[str]:
     """One-line card fragment, e.g. '📣 social heat: high'.
 
     Returns None when disabled or on error (fail-soft: no line rather
-    than a wrong line). 'unknown' IS rendered — the card says what it
+    than a wrong line). 'unknown' IS rendered, the card says what it
     doesn't know.
     """
     try:

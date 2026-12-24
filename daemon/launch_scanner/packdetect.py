@@ -1,8 +1,7 @@
 """Wallet pack detection (feature-flagged: off -> measure -> on).
 
 Thesis: one proven wallet buying a coin is a signal. Several wallets
-that *habitually buy the same coins within minutes of each other* —
-a pack, likely one operator or a coordinated group — buying together
+that *habitually buy the same coins within minutes of each other*, a pack, likely one operator or a coordinated group, buying together
 is a much stronger signal. Helius sells raw transactions; it will
 never tell you which wallets move as a pack. That takes private
 history, which only this bot has.
@@ -22,12 +21,12 @@ How it works:
      pack signal with strength 0..1.
 
 MODES (knob ``packdetect_mode``, default "measure"):
-  off     — nothing recorded, no signal, zero cost.
-  measure — record + detect + log every pack sighting to
+  off, nothing recorded, no signal, zero cost.
+  measure, record + detect + log every pack sighting to
             state["pack_detections"] (bounded 500, 7-day TTL).
             NOTHING touches scoring: entries, alerts, caps and picks
             are untouched.
-  on      — everything in measure, PLUS rank_candidate adds up to
+  on, everything in measure, PLUS rank_candidate adds up to
             ``sniper_pack_bonus_max`` (default 8.0) points scaled by
             pack strength. The 50-point tier bar, the 1/100 safety
             floor and the 4/hour cap are untouched.

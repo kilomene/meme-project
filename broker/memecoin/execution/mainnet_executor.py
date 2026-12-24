@@ -1,18 +1,18 @@
-"""MainnetExecutor — the real (mainnet-only) execution path for the
+"""MainnetExecutor, the real (mainnet-only) execution path for the
 live grad_select lane.
 
 Pipeline per action (mirrors DevnetExecutor's shape):
 
   1. deployment-marker check (this process runs ONLY on the user's
-     own deployment machine — never on the paper/dev VM)
+     own deployment machine, never on the paper/dev VM)
   2. fetch a recent blockhash        (MainnetRPC)
   3. build the swap transaction      (Jupiter v6, versioned)
-  4. sign with the operator's keypair (signer.py — secret stays transient)
+  4. sign with the operator's keypair (signer.py, secret stays transient)
   5. simulate, then send + wait for confirmation (MainnetRPC)
 
 What it can do:
   * connect() / get_balance_sol() / get_token_balance(mint)
-  * execute_swap(...) — Jupiter quote -> sanity check -> simulate ->
+  * execute_swap(...), Jupiter quote -> sanity check -> simulate ->
     sign -> send -> confirm -> executed amounts (Step 2)
 
 What it deliberately cannot do:
@@ -25,8 +25,7 @@ What it deliberately cannot do:
 
 Every send is confirmed before returning: methods return only after
 the network reports confirmed/finalized (or raise BROKER_UNAVAILABLE
-on timeout/failure). An unconfirmed send is UNKNOWN, never failed —
-callers must reconcile (signature status / balances) before retrying.
+on timeout/failure). An unconfirmed send is UNKNOWN, never failed, callers must reconcile (signature status / balances) before retrying.
 
 Phase 2 (optional): with a fee policy + Jito client configured,
 execute_swap(..., use_bundle=True) prices the fee from the policy,
@@ -38,8 +37,8 @@ build is on the user's direct order, not because a gate passed.
 
 Compute-unit sizing (Phase 2 item 5): after the simulation that
 already runs in execute_swap, the sim's unitsConsumed feeds
-sized_compute_units() — simulate-then-pad (max(estimate + 100k,
-estimate * 1.2), else the 200k default) — and the sized value is
+sized_compute_units(), simulate-then-pad (max(estimate + 100k,
+estimate * 1.2), else the 200k default), and the sized value is
 recorded on the result ("compute_units", "compute_units_source",
 "units_consumed"). It is recorded, NOT applied: Jupiter builds the
 swap transaction today, so the executor cannot inject a
@@ -74,7 +73,7 @@ from daemon import solana_ids as _solana_ids
 logger = logging.getLogger("broker.memecoin.execution.mainnet_executor")
 
 LAMPORTS_PER_SOL = 1_000_000_000
-# Canonical mints live in daemon/solana_ids.py — never redefine the
+# Canonical mints live in daemon/solana_ids.py, never redefine the
 # literals here (Phase 2, D-04: the USDC mint is not wSOL).
 SOL_MINT = _solana_ids.WSOL_MINT
 USDC_MINT = _solana_ids.USDC_MINT
@@ -113,8 +112,7 @@ def deployment_marker_path(live_home: Optional[str] = None) -> str:
 
 def read_deployment_marker(live_home: Optional[str] = None) -> Dict[str, Any]:
     """Load the deployment marker, or raise CONFIG_INVALID when this
-    machine is not a deployment machine. The marker is NOT secret —
-    it only names the machine and whether live sends are armed."""
+    machine is not a deployment machine. The marker is NOT secret, it only names the machine and whether live sends are armed."""
     path = deployment_marker_path(live_home)
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -122,19 +120,19 @@ def read_deployment_marker(live_home: Optional[str] = None) -> Dict[str, Any]:
     except FileNotFoundError:
         raise BrokerError(
             CONFIG_INVALID,
-            "no deployment marker at %s — this machine is not a "
+            "no deployment marker at %s, this machine is not a "
             "live deployment machine; the live executor refuses "
             "to run here" % path)
     except (ValueError, OSError) as exc:
         raise BrokerError(
             CONFIG_INVALID,
-            "deployment marker %s unreadable (%s) — refusing to "
+            "deployment marker %s unreadable (%s), refusing to "
             "run" % (path, type(exc).__name__))
     if not isinstance(marker, dict) or \
             not str(marker.get("machine") or "").strip():
         raise BrokerError(
             CONFIG_INVALID,
-            "deployment marker %s has no machine name — refusing "
+            "deployment marker %s has no machine name, refusing "
             "to run" % path)
     return marker
 
@@ -208,7 +206,7 @@ class MainnetExecutor:
         if marker.get("armed") is not True:
             raise BrokerError(
                 CONFIG_INVALID,
-                "deployment marker does not carry \"armed\": true — "
+                "deployment marker does not carry \"armed\": true, "
                 "live sends stay off (dry-run)")
         self._dry_run = False
         logger.warning("mainnet executor ARMED on machine %r",
@@ -224,8 +222,7 @@ class MainnetExecutor:
 
         Delegates to fee_policy.sized_compute_units_from_sim: the
         sim's unitsConsumed padded to max(estimate + 100_000,
-        estimate * 1.2), else the 200_000 default. Never raises —
-        any failure (no sim, failed sim, unparseable units) returns
+        estimate * 1.2), else the 200_000 default. Never raises, any failure (no sim, failed sim, unparseable units) returns
         the default with source "default", so sizing can never fail
         a trade on a missing estimate. The returned compute_units
         is the value a future local-tx build would pass to
@@ -256,7 +253,7 @@ class MainnetExecutor:
         if self._expected_pubkey and pubkey != self._expected_pubkey:
             raise BrokerError(
                 CREDENTIALS_INVALID,
-                "wallet key does not match MEMECOIN_WALLET_PUBKEY — "
+                "wallet key does not match MEMECOIN_WALLET_PUBKEY, "
                 "refusing to sign with an unexpected key")
         self._wallet_pubkey = pubkey
         slot = self._rpc.get_slot()
@@ -288,7 +285,7 @@ class MainnetExecutor:
     def get_mint_decimals(self, mint: str) -> int:
         """Decimals for a token mint (cached per process).
 
-        Raises BrokerError on any RPC/parse failure — callers treat
+        Raises BrokerError on any RPC/parse failure, callers treat
         an unknown decimal count as unknown and refuse to trade.
         """
         self._require_connected()
@@ -330,14 +327,14 @@ class MainnetExecutor:
         + simulates only (no send) and returns simulated=True with
         the QUOTE's expected out amount.
 
-        Skips (no trade, NOT an executor failure — the caller must
+        Skips (no trade, NOT an executor failure, the caller must
         not count these toward the fail-streak halt) raise
         BrokerError with detail reason in {"no_route",
         "price_impact_over_cap", "fee_over_cap",
         "price_impact_unknown", "fee_uneconomic"}. Anything else is
         a failure.
         An unconfirmed send raises reason "confirm_timeout" WITH
-        the signature attached — the send is UNKNOWN, never failed;
+        the signature attached, the send is UNKNOWN, never failed;
         the caller must reconcile from on-chain balances before
         retrying anything.
 
@@ -346,12 +343,11 @@ class MainnetExecutor:
         "jito_not_configured" / "fee_policy_required"). The priority
         fee then comes from the policy (skip "fee_over_cap" when it
         says so), the Jito tip is checked for economics (skip
-        "fee_uneconomic" when the tip eats the stake — a 0.001 SOL
+        "fee_uneconomic" when the tip eats the stake, a 0.001 SOL
         tip on a $1 stake always skips), the swap is built via a
         SignedTxTemplate (sign once), and the send goes through
         jito.send_bundle instead of rpc.send_transaction. In
-        dry-run mode a bundle is simulated only and NEVER posted —
-        the would-be bundle payload is returned in the result dict
+        dry-run mode a bundle is simulated only and NEVER posted, the would-be bundle payload is returned in the result dict
         under "bundle" for inspection. A bundle id is acceptance,
         not landing: an unlanded bundle is UNKNOWN, same rule as
         confirm_timeout. With use_bundle=False (the default) the
@@ -364,13 +360,13 @@ class MainnetExecutor:
             if self._jito is None:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "use_bundle=True but no Jito client configured — "
+                    "use_bundle=True but no Jito client configured, "
                     "refusing to bundle",
                     detail={"reason": "jito_not_configured"})
             if self._fee_policy is None:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "use_bundle=True but no fee policy configured — "
+                    "use_bundle=True but no fee policy configured, "
                     "refusing to bundle blind",
                     detail={"reason": "fee_policy_required"})
         if int(amount or 0) <= 0:
@@ -395,26 +391,26 @@ class MainnetExecutor:
             if det.get("http_status") == 400:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "jupiter has no route for this swap — skipped",
+                    "jupiter has no route for this swap, skipped",
                     detail={"reason": "no_route"}) from exc
             raise
         if not isinstance(quote, dict) or not quote.get("outAmount"):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote missing outAmount — no trade",
+                "jupiter quote missing outAmount, no trade",
                 detail={"reason": "no_route"})
         try:
             out_expected = int(quote["outAmount"])
         except (TypeError, ValueError):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote outAmount unparseable — no trade",
+                "jupiter quote outAmount unparseable, no trade",
                 detail={"reason": "no_route"})
         impact_raw = quote.get("priceImpactPct")
         if impact_raw is None:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote has no priceImpactPct — refusing to "
+                "jupiter quote has no priceImpactPct, refusing to "
                 "trade blind",
                 detail={"reason": "price_impact_unknown"})
         try:
@@ -422,13 +418,13 @@ class MainnetExecutor:
         except (TypeError, ValueError):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote priceImpactPct unparseable — "
+                "jupiter quote priceImpactPct unparseable, "
                 "refusing to trade blind",
                 detail={"reason": "price_impact_unknown"})
         if impact > float(price_impact_cap_pct):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter price impact %.2f%% over cap %.2f%% — "
+                "jupiter price impact %.2f%% over cap %.2f%%, "
                 "skipped" % (impact, price_impact_cap_pct),
                 detail={"reason": "price_impact_over_cap",
                         "price_impact_pct": impact})
@@ -444,7 +440,7 @@ class MainnetExecutor:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
                     "bundle mode needs a SOL-denominated stake to "
-                    "price the fee and tip — token-to-token swaps "
+                    "price the fee and tip, token-to-token swaps "
                     "cannot be bundled",
                     detail={"reason": "bundle_stake_unknown"})
             decision = self._fee_policy.choose_fee(trade_sol)
@@ -452,7 +448,7 @@ class MainnetExecutor:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
                     "priority fee %d lamports rejected by fee policy "
-                    "(%s) — skipped"
+                    "(%s), skipped"
                     % (int(decision.get("fee_lamports") or 0),
                        decision.get("detail") or decision.get("reason")),
                     detail={"reason": decision.get("reason")
@@ -469,7 +465,7 @@ class MainnetExecutor:
             if tip <= 0:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "bundle mode needs a positive Jito tip — skipped",
+                    "bundle mode needs a positive Jito tip, skipped",
                     detail={"reason": "fee_uneconomic"})
             tip_check = self._fee_policy.check_jito_tip(
                 trade_sol / LAMPORTS_PER_SOL, tip / LAMPORTS_PER_SOL)
@@ -477,7 +473,7 @@ class MainnetExecutor:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
                     "jito tip %d lamports (%.1f%% of stake) eats the "
-                    "trade — skipped; sizing is decided by the "
+                    "trade, skipped; sizing is decided by the "
                     "shakedown test"
                     % (tip, tip_check.get("tip_frac", 0) * 100),
                     detail={"reason": "fee_uneconomic",
@@ -490,7 +486,7 @@ class MainnetExecutor:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
                 "priority fee %d lamports exceeds 5%% of the "
-                "trade's SOL value — skipped" % fee,
+                "trade's SOL value, skipped" % fee,
                 detail={"reason": "fee_over_cap",
                         "priority_fee_lamports": fee})
 
@@ -514,7 +510,7 @@ class MainnetExecutor:
         if bundle_mode:
             # Sign ONCE into a template; the tip transfer is a
             # separate legacy tx in the same bundle. The template
-            # refuses reuse after expiry — it is consumed here,
+            # refuses reuse after expiry, it is consumed here,
             # immediately, while fresh.
             try:
                 current_slot = self._rpc.get_slot()
@@ -556,7 +552,7 @@ class MainnetExecutor:
         # -- simulate (always, dry-run and live) ------------------------
         # The sim is also the CU estimate source: its unitsConsumed
         # feeds simulate-then-pad sizing (recorded on the result;
-        # see module docstring — Jupiter builds the tx, so the sized
+        # see module docstring, Jupiter builds the tx, so the sized
         # value cannot be injected into this already-built tx).
         sim = self._rpc.simulate_transaction(b64)
         if isinstance(sim, dict) and sim.get("err"):
@@ -587,7 +583,7 @@ class MainnetExecutor:
                 "units_consumed": sized_cu["units_consumed"],
             }
             if bundle_mode:
-                # Simulated only — the bundle is NEVER posted in
+                # Simulated only, the bundle is NEVER posted in
                 # dry-run; the payload is returned for inspection.
                 result["bundle"] = {
                     "dry_run": True, "bundle_id": None,
@@ -619,7 +615,7 @@ class MainnetExecutor:
             if det.get("reason") == "confirm_timeout":
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "swap send unconfirmed (UNKNOWN, not failed) — "
+                    "swap send unconfirmed (UNKNOWN, not failed), "
                     "reconcile from on-chain balances before "
                     "retrying",
                     detail={"reason": "confirm_timeout",
@@ -634,7 +630,7 @@ class MainnetExecutor:
         if out_amount <= 0:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "confirmed swap moved no output tokens — "
+                "confirmed swap moved no output tokens, "
                 "reconcile before retrying",
                 detail={"reason": "zero_output", "signature": sig})
         if out_amount < 0.5 * out_expected:
@@ -678,7 +674,7 @@ class MainnetExecutor:
         return self.get_token_balance(mint)
 
     def sol_price_usd(self) -> Optional[float]:
-        """SOL price in USD (accounting only — never a trade input).
+        """SOL price in USD (accounting only, never a trade input).
         DexScreener first, Jupiter price API fallback, 60s cache.
         None when both sources fail (callers must fail soft)."""
         if self._sol_price_fn is not None:
@@ -722,7 +718,7 @@ class MainnetExecutor:
     def _require_connected(self) -> None:
         if not self._wallet_pubkey:
             raise BrokerError(BROKER_UNAVAILABLE,
-                              "MainnetExecutor not connected — call "
+                              "MainnetExecutor not connected, call "
                               "connect() first")
 
     def _await_confirmation(self, signature: str,

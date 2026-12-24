@@ -21,7 +21,7 @@ check("peak 2x", approx(simulate_buy(2.0), 0.438261))
 check("peak 0.8x floors at hard exit", approx(simulate_buy(0.8), -0.54))
 # peak 1.0: small loss after penalty + costs
 check("peak 1x small loss", approx(simulate_buy(1.0), -0.431304))
-# peak 1.5: still a loss — entry penalty + costs eat the move
+# peak 1.5: still a loss, entry penalty + costs eat the move
 check("peak 1.5x still loses", simulate_buy(1.5) < 0)
 # no data -> 0, never raises
 check("peak 0 -> 0", simulate_buy(0.0) == 0.0)

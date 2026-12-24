@@ -6,18 +6,18 @@ mint plus its card-time market cap are registered here. On a throttled
 poll the tracker refreshes current mcaps via DexScreener batch stats and
 emits a ``launch.milestone`` event the first time a tracked coin crosses
 2x / 5x / 10x / 25x / 50x / 100x / 250x / 500x / 1000x from its card-time
-mcap — and keeps doubling (2000x, 4000x, …) past that, so however many
+mcap, and keeps doubling (2000x, 4000x, …) past that, so however many
 x's the coin does, the run keeps getting celebrated.
 
 Anchoring is honest: the multiple is measured from OUR card, not from
-the absolute bottom tick — so "10x" means 10x from when the user was
+the absolute bottom tick, so "10x" means 10x from when the user was
 alerted. Coins carded with an unknown (zero) mcap open as PENDING and
 anchor on the first indexed price, mirroring the shadow ledger's
 pending-entry semantics.
 
 Dedupe with the slow-cooker (slowcooker.py): when a tracked coin
 becomes a late runner, the slow cooker commits FIRST in the scan cycle
-and marks the watch record ``late_runner_fired`` — this poll then
+and marks the watch record ``late_runner_fired``, this poll then
 skips the 2x celebration for that mint (higher milestones 5x/10x+
 still fire), so the user gets exactly one 2x card: the ACTIONABLE
 late-runner card, not the measurement-only celebration.
@@ -43,7 +43,7 @@ _POLL_EVERY_CYCLES = 4  # ~1 min at the scanner's 15s cadence
 # Sources that mark a tracked coin as a CONFIRMED runner. A coin first
 # carded unconfirmed (launch.early / launch.early_digest /
 # launch.lowcap_runner) and later confirmed keeps its first anchor, but
-# gains ``confirmed_runner`` on the record — the slow cooker only watches
+# gains ``confirmed_runner`` on the record, the slow cooker only watches
 # coins that never confirmed.
 _CONFIRMED_SOURCES = ("launch.detected", "launch.second_wave")
 
@@ -107,7 +107,7 @@ def _watch(state: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 def tracked(state: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """The live milestone watch records: per-mint card-time anchor plus
     ``peak_mult`` (the coin's max multiple of its anchor, maintained in
-    :func:`poll`). The second-wave re-entry module reads these — peak
+    :func:`poll`). The second-wave re-entry module reads these, peak
     tracking lives here so no other module duplicates it."""
     return _watch(state)
 
@@ -209,7 +209,7 @@ def poll(state: Dict[str, Any], degen: Any, now: float,
                 continue  # not indexed yet; keep waiting
             if rec.get("pending"):
                 # First indexed price becomes the earliest actionable
-                # anchor — same semantics as the shadow pending fix.
+                # anchor, same semantics as the shadow pending fix.
                 rec["anchor"] = mcap
                 rec["pending"] = False
                 logger.warning("MILESTONE anchor backfilled %s %s $%.0f",
@@ -242,7 +242,7 @@ def poll(state: Dict[str, Any], degen: Any, now: float,
                     # DEDUPE with the slow-cooker (slowcooker.py): the
                     # coin already got an ACTIONABLE late-runner card for
                     # this 2x (safety re-gated + paper entry), so the
-                    # measurement-only celebration stays silent — the
+                    # measurement-only celebration stays silent, the
                     # user gets exactly one 2x card. Higher milestones
                     # (5x/10x/...) still fire.
                     continue
@@ -280,7 +280,7 @@ def _grade_deployer_outcome(state: Dict[str, Any], degen: Any,
             return
         recorded = state.setdefault("deployer_outcome_recorded", {})
         if recorded.get(mint):
-            return  # already graded at the paper close — no double count
+            return  # already graded at the paper close, no double count
         deployer = ((state.get("deployer_cache") or {}).get(mint)
                     or {}).get("deployer")
         if not deployer:

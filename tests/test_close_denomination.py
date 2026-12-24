@@ -20,7 +20,7 @@ Proves, on the shared grad.py engine:
   (d) a position without notional_usd falls back to current notional;
   (e) the close record carries entry_notional_usd for future audits.
 
-Plain script — run directly, not via pytest. No network, no real
+Plain script, run directly, not via pytest. No network, no real
 ledgers: LEDGER_PATH points at a temp dir, _ks and _record_event
 are stubbed.
 """
@@ -122,7 +122,7 @@ check("(a) close record carries entry_notional_usd=1.0",
 check("(a) killswitch fed the corrected pnl",
       G._ks.recorded[-1] == -0.50)
 
-# (a2) $1 entry rugged to zero after the switch — the 25x distortion
+# (a2) $1 entry rugged to zero after the switch, the 25x distortion
 d = _ledger(1000.00)
 rec = _close(d, "AAA2pump", _pos("AAA2pump", 1.00, 0.00))
 check("(a2) $1 rug @ $25 lane: pnl is -$1.00, not -$25.00",

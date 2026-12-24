@@ -11,7 +11,7 @@ unknown inputs rejected (fail-closed), and a clean fast
 graduation ACCEPTED end-to-end through scan_once with the safety
 module rigged to explode if consulted. Plus the verdict report
 (raw + ex-top-1 + same-window head-to-head vs grad_raw).
-No network. Plain script — run directly, not via pytest.
+No network. Plain script, run directly, not via pytest.
 """
 import json
 import os
@@ -179,7 +179,7 @@ def _fake_curve_stats(addr):
 GS._curve_stats = _fake_curve_stats
 GS._creator_from_oldest_tx = lambda sig: {"sig-fb": TRADER_OK}.get(sig)
 # Canonical chain fallback (2026-11-20): stubbed to fail closed so
-# this suite stays offline — the fallback's live behavior is covered
+# this suite stays offline, the fallback's live behavior is covered
 # by tests/test_canonical_fallback.py with a fake reserves module.
 GS._canonical_pool_from_chain = \
     lambda curve_addr, pool, created_ts: None
@@ -268,7 +268,7 @@ _SAT.launches = {"STALE": sorted([
 v = _eval(MINT_COPY, "Stale")
 # Conviction gate (2026-11-21, piece 1): this fixture is a WEAK
 # candidate (new deployer + slow curve + bear 50, mcap unknown),
-# so the gate reviews it instead of passing it — the rolling-24h
+# so the gate reviews it instead of passing it, the rolling-24h
 # window itself is still the 0 counted mates, which is what this
 # test proves.
 check("filter: copycat mates 25-47h old PASS (rolling 24h window)",
@@ -298,7 +298,7 @@ _SAT.launches = {"EDGE": sorted([
 v = _eval(MINT_COPY, "Edge")
 # Conviction gate (2026-11-21, piece 1): this fixture is a WEAK
 # candidate (new deployer + slow curve + bear 50), so the gate
-# reviews it instead of passing it — the copycat boundary itself
+# reviews it instead of passing it, the copycat boundary itself
 # is still the 1 counted mate, which is what this test proves.
 check("filter: copycat mate at exactly 24h does NOT count",
       v["verdict"] == "review"
@@ -375,7 +375,7 @@ check("rule A: stream entry at 120s REJECTED slow_entry",
       v["verdict"] == "reject" and v["reason"] == "slow_entry")
 
 # Rule A on GT-backfill (2026-11-21, exit-study Rule 1): the
-# backfill exemption is gone — a backfill row is gated on the
+# backfill exemption is gone, a backfill row is gated on the
 # same 30s bar (age = now - created_ts, the pool's creation
 # second). Backfill rows are minutes old by construction, so
 # in practice backfill is detection-only.
@@ -474,7 +474,7 @@ check("dedupe: accepted mint never opens twice", res["opened"] == 0)
 # proves the workers do not mix candidates up: each open must
 # carry its OWN creator, and the reject must be the serial one.
 # The curve fake is keyed on the curve address (distinct per
-# mint) so it is thread-safe — the old _fake_curve_stats resolves
+# mint) so it is thread-safe, the old _fake_curve_stats resolves
 # via a shared mutable attribute and would race here.
 MINT_P1 = "ParMint11111111111111111111111111111111pump"
 MINT_P2 = "ParMint22222222222222222222222222222222pump"

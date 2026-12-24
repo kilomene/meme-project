@@ -4,7 +4,7 @@ Conventions (non-negotiable):
   * agent/tools NEVER imports a broker SDK (module level or lazily).
   * Trade-affecting calls go through ``gateway()`` (core.execution.gateway)
     ONLY. Read-only tools may use ``broker_adapter()``; trading tools must
-    not touch it — enforced by tests/test_iface_tools.py.
+    not touch it, enforced by tests/test_iface_tools.py.
   * ``broker_adapter()`` returns the adapter wrapped in
     core.execution.broker_guard.GatewayOnlyAdapter: direct
     submit_order/modify_order/close_position calls from ANY consumer
@@ -71,7 +71,7 @@ def _build_adapter():
     provider "memecoin" -> broker.memecoin.adapter.MemecoinAdapter
     (self-contained paper engine; live mode fails closed). Anything else
     -> broker.disconnected.DisconnectedAdapter. A single connect()
-    attempt is made; failure is logged and the adapter is kept — calls
+    attempt is made; failure is logged and the adapter is kept, calls
     then raise structured BrokerErrors that tools translate to
     BROKER_UNAVAILABLE results.
     """
@@ -90,7 +90,7 @@ def _build_adapter():
         mode = "live" if getattr(cfg, "mode", "dry_run") == "live" else "paper"
         if getattr(meme, "devnet", False):
             # Devnet execution (testing only): real devnet SOL transfers
-            # per fill. Never mainnet — the execution layer is devnet-only
+            # per fill. Never mainnet, the execution layer is devnet-only
             # by construction, and the live switch stays a separate gate.
             mode = "devnet"
         adapter = MemecoinAdapter(
@@ -121,7 +121,7 @@ def broker_adapter():
     """The configured BrokerAdapter (cached), wrapped in the broker
     write-guard. Read-only tools use this freely; any direct
     submit_order/modify_order/close_position call raises
-    GATEWAY_BYPASS_ATTEMPTED — trade-affecting calls MUST go through
+    GATEWAY_BYPASS_ATTEMPTED, trade-affecting calls MUST go through
     gateway() instead."""
     global _adapter_cache
     if "broker" in _overrides:
@@ -134,7 +134,7 @@ def broker_adapter():
 
 # -- storage --------------------------------------------------------------
 def store():
-    """storage.Store — local SQLite (event queue, audit log, journal,
+    """storage.Store, local SQLite (event queue, audit log, journal,
     risk state, kill-switch latch)."""
     if "store" in _overrides:
         return _overrides["store"]
@@ -150,7 +150,7 @@ _gateway_cache: Any = None
 
 
 def gateway():
-    """core.execution.gateway — the ExecutionGateway, constructed once per
+    """core.execution.gateway, the ExecutionGateway, constructed once per
     process from config + broker adapter + RiskManager + KillSwitch + store.
 
     Trade-affecting calls:
@@ -238,8 +238,7 @@ def performance_mod():
 def risk_engine():
     """core.risk (built by the core builder; may not exist yet).
 
-    Standing risk state is ALSO persisted in storage (get_risk_state) —
-    prefer that for reads that must work today.
+    Standing risk state is ALSO persisted in storage (get_risk_state), prefer that for reads that must work today.
     """
     def _import():
         import core.risk as risk_mod  # noqa: PLC0415

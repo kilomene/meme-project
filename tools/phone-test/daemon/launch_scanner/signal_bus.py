@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Signal Refinery Phase 0 — normalized signal bus (2026-10-17).
+"""Signal Refinery Phase 0, normalized signal bus (2026-10-17).
 
 Plumbing only. No signal producers live on this bus yet (Phase 1/2 add
 Base/ETH/HL adapters); the Solana feed scripts publish their fired signals
@@ -33,7 +33,7 @@ MAX_BUS_LINES = 5000
 # Short source codes for the "📍 I bought this" tap callback.
 # Telegram caps callback_data at 64 bytes; the full
 # "track:<chain>:<source>:<mint>" overflows it (BUTTON_DATA_INVALID at
-# send time — real bug, 2026-10-17: the first ETH runner card and a
+# send time, real bug, 2026-10-17: the first ETH runner card and a
 # smart-watcher card never delivered). Feeds send the short code; the
 # telegram tap parser resolves it back to the full source name, so the
 # tap journal and bus keep full (chain, source) attribution.
@@ -68,10 +68,10 @@ def track_callback(chain, source, mint):
 # 2026-10-17): ETH decays slowest so the runner portion can breathe;
 # Solana/Base decay fast so profit is taken aggressively.
 CHAIN_EXIT_HINT = {
-    "solana": "⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven",
-    "base": "⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven",
-    "ethereum": "🐢 ETH decays slowest — let the runner portion breathe",
-    "hyperliquid": "📋 Listing event — trade the listing, not a meme runner",
+    "solana": "⚡ Fast decay, take profit aggressively, never let a 2x ride back to breakeven",
+    "base": "⚡ Fast decay, take profit aggressively, never let a 2x ride back to breakeven",
+    "ethereum": "🐢 ETH decays slowest, let the runner portion breathe",
+    "hyperliquid": "📋 Listing event, trade the listing, not a meme runner",
 }
 
 CHAIN_LABEL = {

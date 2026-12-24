@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Phase 2 regression tests — Token-2022 extension safety, fail-closed
+"""Phase 2 regression tests, Token-2022 extension safety, fail-closed
 review (directive §7.2).
 
-Rule: an extension this parser cannot verify — unknown name,
-malformed entry, unreadable state, non-list extensions data — must
+Rule: an extension this parser cannot verify, unknown name,
+malformed entry, unreadable state, non-list extensions data, must
 NEVER silently pass. It produces an explicit REVIEW flag (score -5,
 ``passed`` unchanged); the known trap names still BLOCK via fails.
 Fixtures: recognized-safe, recognized-risky, unknown, malformed-TLV,
 and incomplete-account cases.
 
 Also covers the verdict cache: an unknown verdict (null/incomplete
-read) is NEVER cached — it must not block later retrieval of
-confirmed data — while a reached verdict is still cached.
+read) is NEVER cached, it must not block later retrieval of
+confirmed data, while a reached verdict is still cached.
 
-RPC is mocked at the module's _rpc seam. Plain script — run
+RPC is mocked at the module's _rpc seam. Plain script, run
 directly with the venv python, not pytest.
 """
 import os

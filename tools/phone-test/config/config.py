@@ -1,5 +1,5 @@
 """
-Config loader — everything sensitive comes from environment variables
+Config loader, everything sensitive comes from environment variables
 or a 0600 secrets file. Never hardcode account numbers, passwords, or
 API keys in source, and never log them (use AppConfig.redacted()).
 
@@ -8,7 +8,7 @@ environment variables override the file. Original bridge env keys are
 preserved so existing .env files keep working.
 
 Secrets file: set FOREX_SECRETS_FILE=/path/to/secrets.env containing
-KEY=VALUE lines. The file should be mode 0600 — a warning is logged
+KEY=VALUE lines. The file should be mode 0600, a warning is logged
 otherwise (but loading still proceeds; failing closed here would
 brick headless installs that manage perms differently).
 """
@@ -56,7 +56,7 @@ def _load_secrets_file() -> None:
     mode = stat.S_IMODE(p.stat().st_mode)
     if mode & 0o077:
         logger.warning(
-            "Secrets file %s has permissions %o (expected 0600) — tighten it.",
+            "Secrets file %s has permissions %o (expected 0600), tighten it.",
             path, mode,
         )
     for line in p.read_text().splitlines():
@@ -136,7 +136,7 @@ def _maybe_reload_yaml() -> None:
     """Re-read defaults.yaml if it changed on disk since last load.
 
     Daemons call load_config() every cycle inside long-lived processes, but
-    the YAML was cached at import time — so watchlist edits (manual or via
+    the YAML was cached at import time, so watchlist edits (manual or via
     the Telegram /add command) previously required a daemon restart. The
     mtime check makes them take effect on the next cycle instead.
     """
@@ -160,8 +160,7 @@ def _y(*keys: str, default: Any = None) -> Any:
 def _overrides_path() -> "Path":
     """~/.forex-agent/config_overrides.json (honors FOREX_AGENT_HOME).
 
-    Written ONLY by the user's explicit ``/tune apply`` (idea #6) —
-    nothing automatic ever touches it.
+    Written ONLY by the user's explicit ``/tune apply`` (idea #6), nothing automatic ever touches it.
     """
     base = os.environ.get("FOREX_AGENT_HOME") or str(Path.home() / ".forex-agent")
     return Path(base) / "config_overrides.json"
@@ -198,7 +197,7 @@ class MemecoinConfig:
     paper_start_sol: float = field(default_factory=lambda: _float(
         "MEMECOIN_PAPER_START_SOL", _y("memecoin", "paper_start_sol",
                                        default=10.0)))
-    # Live-mode arming (necessary, NOT sufficient — live execution is not
+    # Live-mode arming (necessary, NOT sufficient, live execution is not
     # implemented and the adapter fails closed; see RUNTIME.md).
     live_armed: bool = field(default_factory=lambda: _bool(
         "MEMECOIN_LIVE_ARMED", _y("memecoin", "live_armed", default=False)))
@@ -226,13 +225,13 @@ class MemecoinConfig:
         "MEMECOIN_WALLET_KEY_FILE",
         _y("memecoin", "wallet", "key_file", default="")))
     # Devnet execution (testing only): when true, the memecoin adapter
-    # runs in devnet mode — real devnet SOL transfers per fill, via
+    # runs in devnet mode, real devnet SOL transfers per fill, via
     # broker/memecoin/execution/. Requires wallet_pubkey plus a key
     # from wallet_key_source. Mainnet is never reachable from this flag;
     # the live switch stays a separate deliberate gate (see RUNTIME.md).
     devnet: bool = field(default_factory=lambda: _bool(
         "MEMECOIN_DEVNET", _y("memecoin", "devnet", default=False)))
-    # Devnet RPC endpoint override (must still be a devnet host — the
+    # Devnet RPC endpoint override (must still be a devnet host, the
     # execution layer refuses anything else).
     devnet_rpc_url: str = field(default_factory=lambda: _str(
         "MEMECOIN_DEVNET_RPC_URL",
@@ -295,7 +294,7 @@ class TradingConfig:
 
 @dataclass
 class RiskConfig:
-    """Guardrails — fractions of EQUITY unless noted. These exist so a
+    """Guardrails, fractions of EQUITY unless noted. These exist so a
     bug or a bad signal can't blow the account."""
     fixed_lot_size: float = field(default_factory=lambda: _float("FIXED_LOT_SIZE", _y("risk", "fixed_lot_size", default=0.01)))
     use_percent_risk_sizing: bool = field(default_factory=lambda: _bool("USE_PERCENT_RISK_SIZING", _y("risk", "use_percent_risk_sizing", default=False)))
@@ -337,7 +336,7 @@ class WorkerConfig:
 @dataclass
 class ExitManagerConfig:
     """Every action here can only reduce risk (tighten a stop, close an
-    overdue trade) — never loosen a stop or add exposure."""
+    overdue trade), never loosen a stop or add exposure."""
     enabled: bool = field(default_factory=lambda: _bool("EXIT_MANAGER_ENABLED", _y("exits", "enabled", default=True)))
     max_hold_hours: float = field(default_factory=lambda: _float("MAX_HOLD_HOURS", _y("exits", "max_hold_hours", default=48.0)))
     breakeven_trigger_atr: float = field(default_factory=lambda: _float("BREAKEVEN_TRIGGER_ATR", _y("exits", "breakeven_trigger_atr", default=1.0)))
@@ -353,7 +352,7 @@ class DegenConfig:
     Scans pump.fun launches, DexScreener boosts (solana/base/ethereum/
     robinhood) and Hyperliquid spot listings. Qualified launches get a
     paper BUY (fixed size, idempotent per mint) and ALWAYS a Telegram card
-    with the CA. Paper-only by construction — entries go through the same
+    with the CA. Paper-only by construction, entries go through the same
     paper adapter and kill-switch as everything else.
     """
     enabled: bool = field(default_factory=lambda: _bool("DEGEN_ENABLED", _y("degen", "enabled", default=True)))
@@ -375,7 +374,7 @@ class DegenConfig:
     seen_max_entries: int = field(default_factory=lambda: _int("DEGEN_SEEN_MAX_ENTRIES", _y("degen", "seen_max_entries", default=100000)))
     # State dumps no longer happen every cycle: at most one full
     # daemon_state write per interval (crash recovery may lose up to one
-    # interval of dedup watermarks — worst case a duplicate alert).
+    # interval of dedup watermarks, worst case a duplicate alert).
     state_save_interval_seconds: float = field(default_factory=lambda: _float("DEGEN_STATE_SAVE_INTERVAL_SEC", _y("degen", "state_save_interval_seconds", default=300.0)))
     stop_loss_pct: float = field(default_factory=lambda: _float("DEGEN_STOP_LOSS_PCT", _y("degen", "stop_loss_pct", default=30.0)))
     take_profit_pct: float = field(default_factory=lambda: _float("DEGEN_TAKE_PROFIT_PCT", _y("degen", "take_profit_pct", default=200.0)))
@@ -427,7 +426,7 @@ class DegenConfig:
     trail_trigger_pct: float = field(default_factory=lambda: _float("DEGEN_TRAIL_TRIGGER_PCT", _y("degen", "trail_trigger_pct", default=50.0)))
     trail_drawdown_pct: float = field(default_factory=lambda: _float("DEGEN_TRAIL_DRAWDOWN_PCT", _y("degen", "trail_drawdown_pct", default=30.0)))
     # Leg A profit lock (v2 exits, 2026-10-02): bank profit early on the
-    # classic half. Not in the feedback TUNABLE set — fixed policy.
+    # classic half. Not in the feedback TUNABLE set, fixed policy.
     leg_a_trail_trigger_pct: float = field(default_factory=lambda: _float("DEGEN_LEG_A_TRAIL_TRIGGER_PCT", _y("degen", "leg_a_trail_trigger_pct", default=20.0)))
     leg_a_trail_drawdown_pct: float = field(default_factory=lambda: _float("DEGEN_LEG_A_TRAIL_DRAWDOWN_PCT", _y("degen", "leg_a_trail_drawdown_pct", default=15.0)))
     daily_max_loss_sol: float = field(default_factory=lambda: _float("DEGEN_DAILY_MAX_LOSS_SOL", _y("degen", "daily_max_loss_sol", default=0.15)))
@@ -439,12 +438,12 @@ class DegenConfig:
     # Flash safety: run the cheap RugCheck/GoPlus screen with a short
     # timeout BEFORE the instant CA drops. Hard fails suppress the
     # instant alert (the coin stays a silent candidate); unknown/API
-    # trouble fails CLOSED — no score, no CA (strict 1/100 rule).
+    # trouble fails CLOSED, no score, no CA (strict 1/100 rule).
     # Disabling the flash screen disables instant CAs entirely.
     early_safety_flash: bool = field(default_factory=lambda: _bool("DEGEN_EARLY_SAFETY_FLASH", _y("degen", "early_safety_flash", default=True)))
     early_flash_timeout_s: float = field(default_factory=lambda: _float("DEGEN_EARLY_FLASH_TIMEOUT_S", _y("degen", "early_flash_timeout_s", default=4.0)))
     # Instant-CA quality gate: the CA drops instantly ONLY when fast
-    # analysis marks the coin a good candidate — known safety report,
+    # analysis marks the coin a good candidate, known safety report,
     # no hard fails, score >= early_min_score. Unknown/unanalyzed coins
     # are held silently (they can still confirm later). No raw CA spam.
     early_min_score: float = field(default_factory=lambda: _float("DEGEN_EARLY_MIN_SCORE", _y("degen", "early_min_score", default=1.0)))
@@ -459,7 +458,7 @@ class DegenConfig:
     insider_cluster_hard_pct: float = field(default_factory=lambda: _float("DEGEN_INSIDER_CLUSTER_HARD_PCT", _y("degen", "insider_cluster_hard_pct", default=50.0)))
     graph_insiders_max: int = field(default_factory=lambda: _int("DEGEN_GRAPH_INSERS_MAX", _y("degen", "graph_insiders_max", default=5)))
     # EVM sell simulation (Base/Ethereum): free Honeypot.is buy->sell
-    # simulation layered on top of GoPlus — "can a buyer actually
+    # simulation layered on top of GoPlus, "can a buyer actually
     # sell?". Fail-closed on a detected honeypot; API trouble only adds
     # a flag (the GoPlus screen still gated the coin).
     evm_sell_sim_enabled: bool = field(default_factory=lambda: _bool("DEGEN_EVM_SELL_SIM", _y("degen", "evm_sell_sim_enabled", default=True)))
@@ -472,7 +471,7 @@ class DegenConfig:
     # go viral. A CA drops only when the run from the sub-ceiling
     # baseline lands inside [lowcap_min_run_pct, lowcap_max_run_pct]
     # (default 70–100%) AND the fast quality gate passes (known safety
-    # report, no hard fails, min score). Alert-only, UNCONFIRMED — never
+    # report, no hard fails, min score). Alert-only, UNCONFIRMED, never
     # a paper entry; the confirmed pipeline stays the only entry path.
     lowcap_enabled: bool = field(default_factory=lambda: _bool("DEGEN_LOWCAP_ENABLED", _y("degen", "lowcap_enabled", default=True)))
     lowcap_mcap_ceiling_usd: float = field(default_factory=lambda: _float("DEGEN_LOWCAP_MCAP_CEILING", _y("degen", "lowcap_mcap_ceiling_usd", default=500000.0)))
@@ -555,13 +554,13 @@ class DegenConfig:
     # here to avoid a config -> daemon import cycle.
     logstream_rpc_urls: List[str] = field(default_factory=lambda: _list("DEGEN_LOGSTREAM_RPC_URLS", _y("degen", "logstream_rpc_urls", default=["https://api.mainnet-beta.solana.com", "https://solana.public-rpc.com", "https://rpc.ankr.com/solana"])))
     # Social sentiment tracker (sentiment.py): keyless DexScreener
-    # profile velocity -> HOT/WARM/NEUTRAL. Soft boost only — this
+    # profile velocity -> HOT/WARM/NEUTRAL. Soft boost only, this
     # module never allows, blocks, or drops a CA.
     sentiment_enabled: bool = field(default_factory=lambda: _bool("DEGEN_SENTIMENT_ENABLED", _y("degen", "sentiment_enabled", default=True)))
     sentiment_per_cycle: int = field(default_factory=lambda: _int("DEGEN_SENTIMENT_PER_CYCLE", _y("degen", "sentiment_per_cycle", default=2)))
     # AI narrative picker + heat tracker (narratives.py): classify each
     # coin's narrative and learn which narratives are running hot from
-    # closed outcomes. Soft signal only — never a gate.
+    # closed outcomes. Soft signal only, never a gate.
     narrative_enabled: bool = field(default_factory=lambda: _bool("DEGEN_NARRATIVE_ENABLED", _y("degen", "narrative_enabled", default=True)))
     # Backtesting engine + dataset recorder (backtest.py): every closed
     # candidate is appended to a JSONL dataset; scripts/backtest replays
@@ -570,7 +569,7 @@ class DegenConfig:
     backtest_dataset_path: str = field(default_factory=lambda: _str("DEGEN_BACKTEST_DATASET_PATH", _y("degen", "backtest_dataset_path", default="~/.forex-agent/launch_scanner/backtest_dataset.jsonl")))
     # Sniper tier: runner-probability ranking of quality-passed coins
     # (sniper.py). The safety gate (score >= early_min_score, currently
-    # 1/100) runs FIRST and is untouched — the ranker only orders the
+    # 1/100) runs FIRST and is untouched, the ranker only orders the
     # survivors. Tier-1 (>= threshold) stages for the instant lane
     # (4/hour cap); sub-tier joins the digest queue. Missing signals
     # contribute 0 and can never boost.
@@ -584,7 +583,7 @@ class DegenConfig:
     # --- narrative-heat boost, idea #5 (user decision 2026-09-28) --------
     # A coin riding a hot narrative (heat > 1.0) earns up to
     # narrative_boost_max extra sniper points, scaled by (heat - 1.0).
-    # Heat <= 1.0 is never a penalty — soft signal only, never a gate.
+    # Heat <= 1.0 is never a penalty, soft signal only, never a gate.
     narrative_boost_enabled: bool = field(default_factory=lambda: _bool("DEGEN_NARRATIVE_BOOST_ENABLED", _y("degen", "narrative_boost_enabled", default=True)))
     narrative_boost_max: float = field(default_factory=lambda: _float("DEGEN_NARRATIVE_BOOST_MAX", _y("degen", "narrative_boost_max", default=8.0)))
     # --- feedback loop, idea #6 (user decision 2026-09-28) ---------------
@@ -594,13 +593,13 @@ class DegenConfig:
     feedback_min_outcomes: int = field(default_factory=lambda: _int("DEGEN_FEEDBACK_MIN_OUTCOMES", _y("degen", "feedback_min_outcomes", default=20)))
     # --- confirmed-runner alert lane (user decision 2026-09-28) ------------
     # Chart-confirmed runners (multi-poll proof) drop the CA even when no
-    # safety report exists — the chart proof IS the analysis. They carry a
+    # safety report exists, the chart proof IS the analysis. They carry a
     # prominent UNVETTED label instead of a score. Hard fails (honeypot /
     # can't-sell / high sell tax / insider clusters) still block where a
     # report exists. Unconfirmed coins stay silent as before.
     confirm_unvetted_alerts: bool = field(default_factory=lambda: _bool("DEGEN_CONFIRM_UNVETTED_ALERTS", _y("degen", "confirm_unvetted_alerts", default=True)))
     # --- digest unvetted (user decision 2026-09-28) -----------------------
-    # Safety-unknown coins (the screen ran but produced NO report — NOT
+    # Safety-unknown coins (the screen ran but produced NO report, NOT
     # known-bad) join the hourly digest with a prominent UNVETTED label.
     # Never instant alerts, never paper entries. Hard fails (honeypot /
     # can't-sell / high sell tax / insider clusters), safety errors, and
@@ -621,7 +620,7 @@ class DegenConfig:
     recap_min_mult: float = field(default_factory=lambda: _float("DEGEN_RECAP_MIN_MULT", _y("degen", "recap_min_mult", default=2.0)))
     recap_max_items: int = field(default_factory=lambda: _int("DEGEN_RECAP_MAX_ITEMS", _y("degen", "recap_max_items", default=20)))
     # Weekly learner review (user decision 2026-09-28): one card every
-    # Monday 08:00 WAT — new proposals, applied changes + grades, the
+    # Monday 08:00 WAT, new proposals, applied changes + grades, the
     # week's win rate. Informational only. NOT a learning knob.
     review_enabled: bool = field(default_factory=lambda: _bool("DEGEN_REVIEW_ENABLED", _y("degen", "review_enabled", default=True)))
     review_weekday: int = field(default_factory=lambda: _int("DEGEN_REVIEW_WEEKDAY", _y("degen", "review_weekday", default=0)))
@@ -645,12 +644,12 @@ class DegenConfig:
     # --- second-wave measurement, idea #3 (user decision 2026-10-01) ------
     # Records every published second-wave card and settles it 24h later;
     # the feedback learner can propose trigger tweaks only after >= 10
-    # settled waves. Measurement only — entry behavior is unchanged.
+    # settled waves. Measurement only, entry behavior is unchanged.
     wavefront_enabled: bool = field(default_factory=lambda: _bool("DEGEN_WAVEFRONT_ENABLED", _y("degen", "wavefront_enabled", default=True)))
     # --- Top Picks shortlist (user decision 2026-10-01) -------------------
     # Once a day at toppicks_time (WAT), rank the last 24h of confirmed
     # runners by composite score and publish ONE card with the top
-    # toppicks_count — the shortlist to gamble from. Ranking only: the
+    # toppicks_count, the shortlist to gamble from. Ranking only: the
     # safety bar, hard gates, and caps are never affected; picks are
     # alert-only, never auto-traded.
     toppicks_enabled: bool = field(default_factory=lambda: _bool("DEGEN_TOPPICKS_ENABLED", _y("degen", "toppicks_enabled", default=True)))
@@ -659,14 +658,14 @@ class DegenConfig:
     # --- Intraday proof-gated Top 3 (Phase 4, user decision 2026-10-09) ---
     # Event-driven single-coin pick cards the moment a confirmed runner
     # passes all gates. ~5/day max, per-coin 6h cooldown, zero forced
-    # picks. Alert-only — never auto-trades; composes with the 4/hour
+    # picks. Alert-only, never auto-trades; composes with the 4/hour
     # instant cap and personal filters / quiet hours.
     intraday_top3_enabled: bool = field(default_factory=lambda: _bool("DEGEN_INTRADAY_TOP3_ENABLED", _y("degen", "intraday_top3_enabled", default=True)))
     intraday_top3_max_per_day: int = field(default_factory=lambda: _int("DEGEN_INTRADAY_TOP3_MAX_PER_DAY", _y("degen", "intraday_top3_max_per_day", default=5)))
     intraday_top3_cooldown_hours: float = field(default_factory=lambda: _float("DEGEN_INTRADAY_TOP3_COOLDOWN_H", _y("degen", "intraday_top3_cooldown_hours", default=6.0)))
     # --- Lifecycle cards (2026-10-09, user-approved) ---
     # Path-to-pick line on WATCH cards + thesis-break / plan-level alerts
-    # for PICKs. Display-layer only — no entry/exit/gate changes.
+    # for PICKs. Display-layer only, no entry/exit/gate changes.
     thesis_break_enabled: bool = field(default_factory=lambda: _bool("DEGEN_THESIS_BREAK_ENABLED", _y("degen", "thesis_break_enabled", default=True)))
     thesis_break_confirm_polls: int = field(default_factory=lambda: _int("DEGEN_THESIS_BREAK_CONFIRM_POLLS", _y("degen", "thesis_break_confirm_polls", default=3)))
     thesis_break_plan_levels_enabled: bool = field(default_factory=lambda: _bool("DEGEN_THESIS_BREAK_PLAN_LEVELS_ENABLED", _y("degen", "thesis_break_plan_levels_enabled", default=True)))
@@ -737,7 +736,7 @@ class NotificationsConfig:
     channel_fcm: bool = field(default_factory=lambda: _bool("NOTIFY_CHANNEL_FCM", _y("notifications", "channels", "fcm", default=False)))
     channel_webhook: bool = field(default_factory=lambda: _bool("NOTIFY_CHANNEL_WEBHOOK", _y("notifications", "channels", "webhook", default=False)))
     channel_telegram: bool = field(default_factory=lambda: _bool("NOTIFY_CHANNEL_TELEGRAM", _y("notifications", "channels", "telegram", default=False)))
-    # Prefer the NOTIFY_WEBHOOK_URL env var — the URL may embed a token.
+    # Prefer the NOTIFY_WEBHOOK_URL env var, the URL may embed a token.
     webhook_url: str = field(default_factory=lambda: _str("NOTIFY_WEBHOOK_URL", _y("notifications", "webhook_url", default="")))
     # Bot token is a secret: TELEGRAM_BOT_TOKEN env var ONLY, never yaml.
     telegram_bot_token: str = field(default_factory=lambda: _str("TELEGRAM_BOT_TOKEN", ""))
@@ -828,15 +827,14 @@ class AppConfig:
         # User-approved tuning overrides (idea #6, /tune apply). These sit
         # ON TOP of defaults.yaml + env: the user's explicit word beats
         # everything. Only #6-TUNABLE knobs are accepted (defense in
-        # depth: even a hand-edited file can't sneak a safety knob in —
-        # feedback.apply_override already refuses those at write time).
+        # depth: even a hand-edited file can't sneak a safety knob in, # feedback.apply_override already refuses those at write time).
         # Each value is coerced to the existing field's type.
         try:
             _overrides = _load_degen_overrides()
         except Exception:
             _overrides = {}
         # TUNABLE allowlist loaded straight from feedback.py by file
-        # path (not `from daemon.launch_scanner import ...` — that would
+        # path (not `from daemon.launch_scanner import ...`, that would
         # run the scanner package __init__ and risk a circular import
         # here). feedback.py is stdlib-only, so it loads standalone.
         _allowed = set()
@@ -881,7 +879,7 @@ class AppConfig:
             unknown = [c for c in self.broker.memecoin.chains if c not in valid]
             if unknown:
                 raise RuntimeError(
-                    f"CONFIG_INVALID: unknown memecoin chain(s): {unknown} — "
+                    f"CONFIG_INVALID: unknown memecoin chain(s): {unknown}, "
                     f"valid: {sorted(valid)}."
                 )
             if self.broker.memecoin.wallet_key_source not in ("none", "env", "file"):
@@ -907,7 +905,7 @@ class AppConfig:
                 if bad:
                     raise RuntimeError(
                         f"CONFIG_INVALID: unknown memecoin.wallet key(s): "
-                        f"{bad} — no live-enabling flags exist at this stage."
+                        f"{bad}, no live-enabling flags exist at this stage."
                     )
         if self.mode == "live" and self.broker.provider == "memecoin":
             missing = [k for k, v in (
@@ -917,7 +915,7 @@ class AppConfig:
             if missing:
                 raise RuntimeError(
                     f"CREDENTIALS_INVALID: live mode requires memecoin arming; "
-                    f"missing: {', '.join(missing)}. (Public key only — never "
+                    f"missing: {', '.join(missing)}. (Public key only, never "
                     f"share a wallet secret.)"
                 )
         if self.worker.enabled and not self.worker.base_url:
@@ -933,7 +931,7 @@ class AppConfig:
         return asdict(self)
 
     def redacted(self) -> Dict[str, Any]:
-        """Config as a dict with every secret value masked — safe to log."""
+        """Config as a dict with every secret value masked, safe to log."""
         d = asdict(self)
 
         def _mask(obj: Any) -> Any:

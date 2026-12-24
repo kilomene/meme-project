@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fee-tier percentile fallback + compute-unit sizing tests
-(plain script — run with the repo venv python, never pytest):
+(plain script, run with the repo venv python, never pytest):
 
     ~/workspace/Forex-agent/.venv/bin/python tests/test_fee_percentile_cu.py
 
@@ -222,7 +222,7 @@ class TestNoEstimateCall(unittest.TestCase):
 
     def test_mock_rpc_only_sees_prioritization_fees(self):
         # NOTE: the mock records methods and checks them AFTER the
-        # calls — asserting inside call() would be swallowed by the
+        # calls, asserting inside call() would be swallowed by the
         # policy source's fail-open handler (any exception -> []),
         # which would mask the failure as empty fees.
         class _StrictRPC:

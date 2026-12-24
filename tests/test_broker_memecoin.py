@@ -3,7 +3,7 @@ state persistence, honest degradation, live fail-closed, and config
 validation.
 
 Market data is a deterministic in-process double (a MemecoinMarketData
-subclass overriding only the network call) — no network in this file.
+subclass overriding only the network call), no network in this file.
 Environment mutations are scoped per-test via _EnvGuard so nothing
 leaks between tests.
 """
@@ -448,7 +448,7 @@ class TestMemecoinLiveFailClosed(unittest.TestCase):
     def test_live_submit_defensively_refused(self):
         a = _adapter(self.tmp, FakeMarket(), mode="live", live_armed=True,
                      wallet_pubkey="TestPubkey11111111111111111111111111111111")
-        # connect() refuses live, so submit dies at _ensure() — either way
+        # connect() refuses live, so submit dies at _ensure(), either way
         # it is refused, never executed.
         with self.assertRaises(BrokerError) as ctx:
             a.submit_order(_req("SOL", "BUY", 1.0))

@@ -1,19 +1,19 @@
-# Exam — Funnel Autopsy
+# Exam, Funnel Autopsy
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR:** ≥85% — at least **17 of 20** correct
+- **PASS BAR:** ≥85%, at least **17 of 20** correct
 - **Conditions:** Closed-book. Synthetic data only. Answer from the toolkit's README/module alone.
 
 ---
 
 ## QUESTIONS
 
-### Multiple choice (Q1–Q8) — choose the one correct option
+### Multiple choice (Q1–Q8), choose the one correct option
 
 **Q1.** The runner bar used everywhere in this lab is:
 - A. Liquidity ≥ $10,000, mcap ≥ $25,000, momentum positive in any snapshot
-- B. Liquidity ≥ $25,000, mcap ≥ $50,000, and positive momentum — all three in the same snapshot, thresholds inclusive
+- B. Liquidity ≥ $25,000, mcap ≥ $50,000, and positive momentum, all three in the same snapshot, thresholds inclusive
 - C. Liquidity ≥ $25,000 or mcap ≥ $50,000, momentum positive
 - D. Liquidity > $25,000, mcap > $50,000, momentum positive, averaged over the timeline
 
@@ -51,7 +51,7 @@
 - A. In the same minute as the block, by the same lane
 - B. Strictly after the first block (a retry by a different lane does count)
 - C. Accompanied by a second block
-- D. Never — retries are ignored entirely
+- D. Never, retries are ignored entirely
 
 **Q8.** A case with an empty timeline (or missing keys) classifies as:
 - A. `caught-or-other`
@@ -59,7 +59,7 @@
 - C. It raises `ValueError`
 - D. `never-met-bar` (fail-closed)
 
-### True / False with justification (Q9–Q12) — state True or False AND justify in one sentence
+### True / False with justification (Q9–Q12), state True or False AND justify in one sentence
 
 **Q9.** A token meets the bar if liquidity clears $25k in one snapshot, mcap clears $50k in a different snapshot, and momentum is positive in a third.
 
@@ -81,7 +81,7 @@
 
 **Q17.** Do the reporting helpers (`explain`, `blocking_events`, `has_ceiling_block`) ever change the verdict returned by `classify`? What are they for?
 
-### Compute it (Q18–Q20) — show your working
+### Compute it (Q18–Q20), show your working
 
 **Q18.** DACITY-like timeline (t, liq, mcap, momentum+, safety): (0, 3k, 18k, +, unknown), (1, 8k, 30k, +, unknown), (5, 40k, 120k, +, unknown), (10, 75k, 420k, +, known_ok), (40, 110k, 1.6M, +, known_ok). Compute the number of bar-meeting snapshots, `first_bar_time`, and `bar_duration_minutes`.
 
@@ -93,43 +93,43 @@
 
 ## ANSWER KEY
 
-**Q1. B** — One bar everywhere: all three conditions at once in a single snapshot, both numeric thresholds inclusive.
+**Q1. B**, One bar everywhere: all three conditions at once in a single snapshot, both numeric thresholds inclusive.
 
-**Q2. C** — Documented precedence: never-met-bar > rug > ceiling > burned > safety-lag, else caught-or-other.
+**Q2. C**, Documented precedence: never-met-bar > rug > ceiling > burned > safety-lag, else caught-or-other.
 
-**Q3. D** — Convergence fired once, was blocked, safety later became known-ok, and no retry ever came while the bar held for ~35 minutes.
+**Q3. D**, Convergence fired once, was blocked, safety later became known-ok, and no retry ever came while the bar held for ~35 minutes.
 
-**Q4. A** — The only block cites a home-grown gain ceiling on a token comfortably over the bar with safety ok.
+**Q4. A**, The only block cites a home-grown gain ceiling on a token comfortably over the bar with safety ok.
 
-**Q5. B** — A rug outcome, or a failed safety report at a bar-meeting snapshot, is a correct block and outranks every miss story except never-met-bar.
+**Q5. B**, A rug outcome, or a failed safety report at a bar-meeting snapshot, is a correct block and outranks every miss story except never-met-bar.
 
-**Q6. B** — All five spellings match, case-insensitively; an ordinary block reason does not count.
+**Q6. B**, All five spellings match, case-insensitively; an ordinary block reason does not count.
 
-**Q7. B** — A retry must be strictly after the first block; a same-minute retry does not un-burn the shot, a different lane's retry does, and a second block still counts as burned.
+**Q7. B**, A retry must be strictly after the first block; a same-minute retry does not un-burn the shot, a different lane's retry does, and a second block still counts as burned.
 
-**Q8. D** — Fail-closed: an empty or bar-less case (including missing keys) is `never-met-bar`.
+**Q8. D**, Fail-closed: an empty or bar-less case (including missing keys) is `never-met-bar`.
 
-**Q9. False** — The three conditions must coincide in one snapshot; conditions split across prints never meet the bar.
+**Q9. False**, The three conditions must coincide in one snapshot; conditions split across prints never meet the bar.
 
-**Q10. False** — A safety failure only counts as a rug block at a bar-meeting snapshot; below the bar it does not count.
+**Q10. False**, A safety failure only counts as a rug block at a bar-meeting snapshot; below the bar it does not count.
 
-**Q11. True** — Precedence places the rug verdict above the ceiling class: a funnel is never blamed via a miss story for keeping out a rug.
+**Q11. True**, Precedence places the rug verdict above the ceiling class: a funnel is never blamed via a miss story for keeping out a rug.
 
-**Q12. False** — `summarise` returns counts keyed by all six classes, zeros included.
+**Q12. False**, `summarise` returns counts keyed by all six classes, zeros included.
 
-**Q13.** (1) Safety is known-ok somewhere in the case — the token *could* have been carded once safety arrived; and (2) after the first convergence block there is no retry (strictly after that block) while the token keeps meeting the bar. If safety never becomes known-ok, the same early block is instead `safety-unknown-lag`.
+**Q13.** (1) Safety is known-ok somewhere in the case, the token *could* have been carded once safety arrived; and (2) after the first convergence block there is no retry (strictly after that block) while the token keeps meeting the bar. If safety never becomes known-ok, the same early block is instead `safety-unknown-lag`.
 
-**Q14.** A ceiling block is a self-inflicted, specifically identifiable cause — our own invented rule stopped the token regardless of any signal timing. Precedence makes the first, most actionable story win on purpose: fix the rule you invented before blaming a one-shot signal's timing.
+**Q14.** A ceiling block is a self-inflicted, specifically identifiable cause, our own invented rule stopped the token regardless of any signal timing. Precedence makes the first, most actionable story win on purpose: fix the rule you invented before blaming a one-shot signal's timing.
 
-**Q15.** Because safety later became known-ok (at t=10 and t=40), so the burned-convergence rule matches — and it sits above `safety-unknown-lag` in precedence. `safety-unknown-lag` is reserved for cases where safety never arrives at bar-meeting snapshots at all.
+**Q15.** Because safety later became known-ok (at t=10 and t=40), so the burned-convergence rule matches, and it sits above `safety-unknown-lag` in precedence. `safety-unknown-lag` is reserved for cases where safety never arrives at bar-meeting snapshots at all.
 
-**Q16.** Remove the ceiling reason — e.g. replace the gate log with a non-ceiling outcome such as "all gates passed / carded". With no ceiling block and no other miss story (no rug, no burned convergence, safety ok), the case falls through to `caught-or-other`.
+**Q16.** Remove the ceiling reason, e.g. replace the gate log with a non-ceiling outcome such as "all gates passed / carded". With no ceiling block and no other miss story (no rug, no burned convergence, safety ok), the case falls through to `caught-or-other`.
 
-**Q17.** No — reporting helpers never change the verdict. They expose the evidence behind it (bar-print counts/times, blocking events, ceiling/retry checks) so a human can audit *why* `classify` returned what it did.
+**Q17.** No, reporting helpers never change the verdict. They expose the evidence behind it (bar-print counts/times, blocking events, ceiling/retry checks) so a human can audit *why* `classify` returned what it did.
 
 **Q18.** Bar check per snapshot: t=0 fails (liq/mcap), t=1 fails (liq/mcap), t=5 passes (40k ≥ 25k, 120k ≥ 50k, +), t=10 passes, t=40 passes. **Bar-meeting snapshots = 3; first_bar_time = 5; duration = 40 − 5 = 35 minutes.**
 
-**Q19.** (a) **False** — liquidity is $1 below the inclusive $25,000 minimum. (b) **True** — both thresholds are inclusive, so exactly-at-the-bar passes with positive momentum. (c) **False** — positive momentum is required; flat/negative momentum fails regardless of the numbers.
+**Q19.** (a) **False**, liquidity is $1 below the inclusive $25,000 minimum. (b) **True**, both thresholds are inclusive, so exactly-at-the-bar passes with positive momentum. (c) **False**, positive momentum is required; flat/negative momentum fails regardless of the numbers.
 
 **Q20.** Exactly **1 in each of the six classes**: never-met-bar 1, gate-correctly-blocked-rug 1, invented-ceiling-block 1, burned-one-shot-convergence 1, safety-unknown-lag 1, caught-or-other 1 (total 6 cases).
 

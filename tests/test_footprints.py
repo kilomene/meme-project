@@ -88,7 +88,7 @@ class AccumulationTests(unittest.TestCase):
         self.assertGreaterEqual(r["vol_accel"], 2.0)
 
     def test_no_when_price_moved(self):
-        # Volume spiked but price already ran +30% — not quiet loading.
+        # Volume spiked but price already ran +30%, not quiet loading.
         obs = [_obs(0, price=1.00, vol=1000.0),
                _obs(60, price=1.10, vol=1000.0),
                _obs(120, price=1.30, vol=5000.0)]
@@ -208,7 +208,7 @@ class ConfigKnobTests(unittest.TestCase):
 
     def test_knob_defaults_used_when_missing(self):
         # A degen namespace without fp_* attrs must not crash
-        # measure() — getattr defaults apply (no repeat of the
+        # measure(), getattr defaults apply (no repeat of the
         # two-tier getattr bug).
         rec = footprints.measure({}, {}, SimpleNamespace(), "M",
                                  now=10.0)

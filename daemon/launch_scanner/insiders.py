@@ -9,8 +9,7 @@ periodically, so the warning card can say what the insiders are doing:
   "insiders 8% -> 18% (accumulating)"  concentration rising, caution
   "insiders steady at 11%"
 
-v1 is measurement + display only. The hard gate is NOT changed here —
-any behavior-based gate change waits for real data from this tracker.
+v1 is measurement + display only. The hard gate is NOT changed here, any behavior-based gate change waits for real data from this tracker.
 Cheap by design: re-uses the existing free safety check, throttled to a
 few refreshes per cycle, capped watchlist, 24h pruning. Never raises.
 
@@ -49,7 +48,7 @@ def _cfg(degen: Any, name: str, default: Any) -> Any:
 def parse_insider_signals(report: Optional[Dict[str, Any]]) -> Tuple[float, int]:
     """(cluster_pct, graph_insider_count) parsed from a safety report.
 
-    Returns (0.0, 0) when nothing parseable — the caller treats that as
+    Returns (0.0, 0) when nothing parseable, the caller treats that as
     "no insider signal", never as a fail.
     """
     cluster = 0.0
@@ -203,9 +202,9 @@ def trend_line(state: Dict[str, Any], mint: str) -> str:
         if d == "steady":
             mood = "holding steady"
         elif d == "diluting":
-            mood = "diluting — public buying in"
+            mood = "diluting, public buying in"
         else:
-            mood = "accumulating — caution"
+            mood = "accumulating, caution"
         line = "🧠 Insiders: %.0f%% → %.0f%% (%s)" % (first, last, mood)
         if t["last_graph_n"]:
             line += " · %d graph insiders" % t["last_graph_n"]
@@ -244,7 +243,7 @@ def record_outcome(state: Dict[str, Any], degen: Any, mint: str,
             return False
         entry = watch.get(mint)
         if not isinstance(entry, dict):
-            return False  # not tracked (or pruned) — nothing to join
+            return False  # not tracked (or pruned), nothing to join
         t = trend(state, mint) or {}
         direction = t.get("direction") or "steady"
         ledger = state.setdefault("insider_outcomes", [])

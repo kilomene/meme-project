@@ -9,8 +9,7 @@ ACTIONABLE ``launch.late_runner`` card: the full safety gate re-runs
 ``late_runner`` with the standard exit plan.
 
 The observation pool is the milestone tracker's own watch records
-(``state["milestone_watch"]``: anchor, card_ts, peak_mult, source) —
-digest-queued coins ARE in the pool because the scanner calls
+(``state["milestone_watch"]``: anchor, card_ts, peak_mult, source), digest-queued coins ARE in the pool because the scanner calls
 ``milestones.track_signal`` at every digest-queue site. This module
 never builds a parallel tracking pool; it is bounded by the milestone
 watch's own bound (120 records, 24h expiry).
@@ -20,14 +19,12 @@ milestone tracker fires a MEASUREMENT-ONLY 2x celebration card. The
 late-runner card is ACTIONABLE (re-gated + paper entry). Exactly one
 2x card per coin:
   * slowcooker commits FIRST in the scan cycle (before milestones.poll
-    evaluates), marking the milestone record ``late_runner_fired`` —
-    milestones.poll then SKIPS the 2x celebration for that mint
+    evaluates), marking the milestone record ``late_runner_fired``, milestones.poll then SKIPS the 2x celebration for that mint
     (higher milestones 5x/10x+ still fire).
   * if the milestone 2x already celebrated in an EARLIER cycle
-    (2.0 in the record's ``hit`` list), slowcooker skips the mint —
-    the coin already got its 2x card.
+    (2.0 in the record's ``hit`` list), slowcooker skips the mint, the coin already got its 2x card.
   * if the safety re-check FAILS, slowcooker holds SILENTLY and burns
-    nothing — the milestone 2x celebration still fires as the
+    nothing, the milestone 2x celebration still fires as the
     consolation card, and the coin may trigger again later.
 
 Discipline, matching the other lanes:
@@ -37,7 +34,7 @@ Discipline, matching the other lanes:
   holds SILENTLY: no card, no position, no fired flag burned.
 - Late-runner cards go through the NORMAL instant spam guard
   (``_early_allowed``): they count toward the 4/hour cap. If the cap
-  is hit they queue into the digest like everything else — no bypass.
+  is hit they queue into the digest like everything else, no bypass.
 - Never raises; never touches live/mainnet (entries go through the
   same paper ``_paper_enter`` path as the other lanes).
 """
@@ -115,8 +112,7 @@ def _refresh_stats(state: Dict[str, Any],
                    now: float) -> Dict[str, Dict[str, Any]]:
     """Throttled batch refresh (30s TTL, same pattern as secondwave.py).
 
-    The milestone tracker's DexScreener batch fetcher is shared —
-    slowcooker never builds its own price pipeline.
+    The milestone tracker's DexScreener batch fetcher is shared, slowcooker never builds its own price pipeline.
     """
     cached = state.get(_STATS_KEY)
     if (isinstance(cached, dict)
@@ -157,7 +153,7 @@ def poll(state: Dict[str, Any], degen: Any, now: float,
 
     A tracked coin qualifies when ALL hold:
       * its first card was not a confirmed runner (source in
-        ``_SOURCES`` — never launch.detected / launch.second_wave), and
+        ``_SOURCES``, never launch.detected / launch.second_wave), and
         it was not confirmed later either (the milestone record gains
         ``confirmed_runner`` when a confirmation card lands),
       * the initial 45-min runner-confirmation window has closed,
@@ -180,7 +176,7 @@ def poll(state: Dict[str, Any], degen: Any, now: float,
         watch = milestones.tracked(state)
         fired = state.setdefault(_FIRED_KEY, {})
         # Prune fired flags for coins that left milestone tracking (24h
-        # expiry there) — the fired set stays bounded by the watch.
+        # expiry there), the fired set stays bounded by the watch.
         for mint in list(fired):
             if mint not in watch:
                 fired.pop(mint, None)
@@ -197,7 +193,7 @@ def poll(state: Dict[str, Any], degen: Any, now: float,
             if str(mrec.get("source") or "") not in _SOURCES:
                 continue
             if mrec.get("confirmed_runner"):
-                continue  # confirmed later — not a quiet unconfirmed coin
+                continue  # confirmed later, not a quiet unconfirmed coin
             anchor = _f(mrec.get("anchor"))
             if anchor <= 0:
                 continue  # pending: no actionable reference mcap yet
@@ -232,13 +228,13 @@ def handle_late(scanner: Any, config: Any, adapter: Any,
 
     - The full safety gate re-runs at trigger time (fail-closed, trial
       bar applies). A failing re-check holds SILENTLY: no card, no
-      position, no fired flag burned — the coin may trigger again
+      position, no fired flag burned, the coin may trigger again
       later, and the milestone 2x celebration still fires as the
       consolation card.
     - On a passing re-check the ``launch.late_runner`` card goes
       through the NORMAL instant spam guard (counts toward the 4/hour
       cap). If the cap is hit the signal queues into the digest like
-      everything else — no bypass — and (like all digest items) opens
+      everything else, no bypass, and (like all digest items) opens
       no paper position.
     - The commit (instant card OR digest queue) marks the milestone
       record ``late_runner_fired`` so milestones.poll skips the 2x
@@ -260,13 +256,13 @@ def handle_late(scanner: Any, config: Any, adapter: Any,
         fired = state.setdefault(_FIRED_KEY, {})
         if mint in fired:
             return False
-        # Full safety re-check at trigger — fail-closed. The trial
+        # Full safety re-check at trigger, fail-closed. The trial
         # score bar (early_min_score) applies here exactly as it does
         # to every other actionable lane.
         ok, reason, report = scanner._confirm_safety_ok(
             degen, {"mint": mint, "chain": chain})
         if not ok:
-            logger.warning("SLOW COOKER HELD (safety) %s %s: %s — "
+            logger.warning("SLOW COOKER HELD (safety) %s %s: %s, "
                            "holding silently, no card, no position",
                            symbol, mint, reason)
             return False
@@ -291,7 +287,7 @@ def handle_late(scanner: Any, config: Any, adapter: Any,
             "entry": None,
             "note": "",
         }
-        # Commit point: the milestone record is marked (dedupe — the
+        # Commit point: the milestone record is marked (dedupe, the
         # measurement-only 2x celebration stays silent) and the per-mint
         # fired flag is set, whether the card goes out instantly or
         # queues into the digest.
@@ -306,18 +302,18 @@ def handle_late(scanner: Any, config: Any, adapter: Any,
                 from daemon.launch_scanner import count_base_positions  # noqa: PLC0415
                 if count_base_positions(state.get("degen_positions")) >= int(
                         getattr(degen, "max_positions", 5) or 5):
-                    card["note"] = "max degen positions reached — alert only"
+                    card["note"] = "max degen positions reached, alert only"
                 else:
                     entered = scanner._paper_enter(
                         config, adapter, state, card, degen, mint, symbol,
                         tag="late_runner", intel={"safety": saf})
             if not entered and not card.get("note"):
                 if chain != "solana":
-                    card["note"] = "alert only — paper engine prices Solana"
+                    card["note"] = "alert only, paper engine prices Solana"
                 elif not getattr(degen, "auto_enter", True):
-                    card["note"] = "auto_enter off — alert only"
+                    card["note"] = "auto_enter off, alert only"
             # Entry timing (measurement only): the first card always
-            # wins — this coin was carded long ago (instant or digest),
+            # wins, this coin was carded long ago (instant or digest),
             # so this records nothing new, just the journal field.
             card["latency_min"] = latency.record_first_card(
                 state, degen, mint, now, symbol=symbol,
@@ -331,7 +327,7 @@ def handle_late(scanner: Any, config: Any, adapter: Any,
                            float(late.get("hours_since_seen") or 0),
                            " [paper entry]" if entered else "")
             return True
-        # Spam cap hit — queue into the digest like everything else.
+        # Spam cap hit, queue into the digest like everything else.
         # Digest items never open paper positions.
         state.setdefault("early_digest", []).append({
             "mint": mint, "symbol": symbol,

@@ -1,4 +1,4 @@
-"""Tranche lane — leg specs, buyback rule, prereg verdict terms,
+"""Tranche lane, leg specs, buyback rule, prereg verdict terms,
 killswitch registration. Plain script: run with the repo venv
 python (never pytest). Uses a temp FOREX_AGENT_HOME so no live
 ledger, killswitch state, or verdict chain is ever touched."""

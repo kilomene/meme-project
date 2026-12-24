@@ -1,17 +1,17 @@
 """Shared Helius rate-limit guard for the launch scanner.
 
 Both ``smartmoney`` and ``deployers`` hit the same Helius RPC endpoint with
-the same API key, so they share one rate-limit bucket — and one cooldown.
+the same API key, so they share one rate-limit bucket, and one cooldown.
 Without coordination, each module retries blindly on HTTP 429 and the
 combined hammering keeps the bucket empty (2026-10-07: 42k+ 429s in the
 log, smart-money signal degraded to a limp).
 
 Protocol (fail-soft, never raises):
-- Before any Helius call: ``cooldown_remaining()`` — >0 means skip the
+- Before any Helius call: ``cooldown_remaining()``, >0 means skip the
   call and return None, exactly like a failed request today.
 - After a call: ``report_ratelimited()`` on HTTP 429, ``report_success()``
   on any successful response. Anything else (timeouts, 5xx, no key)
-  leaves the cooldown untouched — only 429 engages the brake.
+  leaves the cooldown untouched, only 429 engages the brake.
 
 Backoff: 60s, doubling to a 600s cap, reset on first success. All state is
 module-level (the daemons are single-process); stdlib only so tests can
@@ -53,7 +53,7 @@ class RateGuard:
         return set_for
 
     def report_success(self) -> None:
-        """A call got through — reset the backoff ladder."""
+        """A call got through, reset the backoff ladder."""
         self._backoff_s = _BASE_BACKOFF_S
 
     def reset(self) -> None:
@@ -78,7 +78,7 @@ def report_ratelimited(now: Optional[float] = None) -> float:
 
 
 def report_success() -> None:
-    """A call got through — reset the backoff ladder."""
+    """A call got through, reset the backoff ladder."""
     _SHARED.report_success()
 
 

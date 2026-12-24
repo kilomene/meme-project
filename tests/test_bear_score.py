@@ -10,13 +10,13 @@ and their wiring into the shared grad evaluation path:
   * per-feature contributions, exact
   * journal field present on evaluations (pass AND reject), and
     the score NEVER gates: a high-bear candidate that passes the
-    filters still passes (journal-only in v1 — no "bear_score"
+    filters still passes (journal-only in v1, no "bear_score"
     reject reason exists)
   * fail-soft wiring: a raising scorer leaves the verdict
     byte-identical
   * calibration bands on a fixture ledger with known outcomes
     (exact band closes/wins/net)
-No network. Plain script — run directly, not via pytest.
+No network. Plain script, run directly, not via pytest.
 """
 import importlib.util
 import json
@@ -145,7 +145,7 @@ TRADER_SER = "BearTraderSer111111111111111111111111111111"
 
 eng = GS.make_engine()
 # Isolate the engine: the conviction gate enqueues WEAK candidates
-# into the review queue under the engine's ledger dir — a temp dir
+# into the review queue under the engine's ledger dir, a temp dir
 # keeps test fixtures out of the LIVE review queue (2026-11-21).
 _eng_home = tempfile.mkdtemp(prefix="bear-eng-")
 eng.LEDGER_PATH = os.path.join(_eng_home, "grad_select_ledger.json")
@@ -238,12 +238,12 @@ check("journal: filter reject ALSO carries a bear_score field",
 # curve 200 trades (+5), fast age (+0), copycat 0 (+0) = 45.
 # Conviction gate (2026-11-21, piece 1): this fixture is WEAK on
 # its OTHER components too (new deployer + slow curve), so the
-# conviction gate reviews it — the bear score itself still never
+# conviction gate reviews it, the bear score itself still never
 # rejects alone (BEAR_GATE_THRESHOLD stays None; there is no
 # "bear_score" reject reason). The bear score is journaled, and
 # bear is one of eight conviction components, never a solo gate.
 v_hi = _eval(MINT_HI, "BEARHI")
-check("gate: high-bear candidate (score 45) reviews — conviction, "
+check("gate: high-bear candidate (score 45) reviews, conviction, "
       "not bear",
       v_hi["verdict"] == "review"
       and v_hi["reason"] == "conviction_review"

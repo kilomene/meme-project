@@ -3,22 +3,22 @@
 
 The old grader measured each wallet's OWN peak multiples. A peer-reviewed
 study of 6,000+ coins (Luo et al., WWW'26) found wallet-profitable models
-still produced NEGATIVE copier returns — the only metric that predicts a
+still produced NEGATIVE copier returns, the only metric that predicts a
 follower's profit is simulated follower P&L: buy at detection plus a
 realistic manual delay, exit on YOUR rules, net of costs.
 
-What this does (measurement only — never gates, scores, or removes):
+What this does (measurement only, never gates, scores, or removes):
   For every anchored wallet buy in smart_wallet_grades.json, simulate one
   manual follow and record the net outcome. Aggregates per-wallet
   expectancy over the trailing window.
 
 Simulation model (all assumptions documented, all knobs overridable):
-  - Entry: card anchor * (1 + entry_penalty). Default penalty 15% — the
+  - Entry: card anchor * (1 + entry_penalty). Default penalty 15%, the
     conservative end of the 15-40% manual-delay penalty measured in the
     field (tap -> open wallet -> paste CA -> confirm). peak_mult in the
     grades file is measured from OUR card anchor, which is ~the follower's
     reference price, so this is the right basis.
-  - Exits: the user's own ladder — half at 2x, quarter at 3x, remainder on
+  - Exits: the user's own ladder, half at 2x, quarter at 3x, remainder on
     a 30% trailing stop off peak, hard floor at -50% of entry. With only
     the 24h peak known, the trail is modeled as exiting at 70% of peak.
   - Costs: 4% round trip (research figure), subtracted from every follow.
@@ -159,7 +159,7 @@ def save_report(per_wallet: Dict[str, Dict[str, Any]],
             "ts": time.time(),
             "window_days": window_days,
             "assumptions": {
-                "entry": "card anchor * (1 + %.2f) — manual delay penalty"
+                "entry": "card anchor * (1 + %.2f), manual delay penalty"
                          % entry_penalty,
                 "exits": ("user ladder: 50%% at 2x, 25%% at 3x, rest on "
                           "30%% trail off 24h peak, -50%% hard floor"),
@@ -257,18 +257,18 @@ def format_report(per_wallet: Dict[str, Dict[str, Any]]) -> str:
     for wallet, s in rows:
         name = wallet[:10] + "…"
         if s.get("thin_data"):
-            lines.append("• %s — %d follows (thin data, unranked)"
+            lines.append("• %s, %d follows (thin data, unranked)"
                          % (name, s["n_follows"]))
             continue
         lines.append(
-            "• %s — %d follows · WR %.0f%% · avg %+.1f%% · "
+            "• %s, %d follows · WR %.0f%% · avg %+.1f%% · "
             "total %+.2fR · best %+.0f%% / worst %+.0f%%" % (
                 name, s["n_follows"], s["win_rate"] * 100,
                 s["avg_net"] * 100, s["total_net"],
                 s["best_net"] * 100, s["worst_net"] * 100))
     lines.append("")
     lines.append("Model: buy 15% above card anchor, user exit ladder, "
-                 "4% costs. Measurement only — grades nothing live.")
+                 "4% costs. Measurement only, grades nothing live.")
     return "\n".join(lines)
 
 

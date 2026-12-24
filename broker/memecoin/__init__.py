@@ -1,8 +1,8 @@
-"""Memecoin broker provider — multi-chain memecoin trading backend.
+"""Memecoin broker provider, multi-chain memecoin trading backend.
 
 Self-contained: paper trading engine, JSONL fill journal, kill-switch
 file coupling, idempotency store, and keyless public market-data
-transports (stdlib urllib only — no new dependencies). Solana is the
+transports (stdlib urllib only, no new dependencies). Solana is the
 native SOL-settled engine; additional chains are served by USDC-settled
 ChainAdapters under broker/memecoin/chains/ (see RUNTIME.md).
 

@@ -30,7 +30,7 @@ FAILURES = []
 
 
 def check(name, cond, detail=""):
-    print(f"  [{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail and not cond else ""))
+    print(f"  [{'PASS' if cond else 'FAIL'}] {name}" + (f", {detail}" if detail and not cond else ""))
     if not cond:
         FAILURES.append(name)
 

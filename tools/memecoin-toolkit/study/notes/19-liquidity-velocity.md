@@ -1,27 +1,27 @@
-# Liquidity Velocity — study notes
+# Liquidity Velocity, study notes
 
 ## Core ideas (teach-back)
 
 In a launch's first minutes, the most visible question is "how fast
 is money arriving?" This toolkit measures that pace from a stream
-of synthetic `Flow(ts, sol_in)` events — seconds since launch and
-SOL in — and then asks the uncomfortable follow-up: *even if the
+of synthetic `Flow(ts, sol_in)` events, seconds since launch and
+SOL in, and then asks the uncomfortable follow-up: *even if the
 pace predicts what happens next, is following it worth money?* The
 two answers are different, and keeping them separate is the whole
 lesson [S].
 
 The pace statistics:
 
-- **Inflow rate** — total SOL in divided by the stream's span
+- **Inflow rate**, total SOL in divided by the stream's span
   (first to last event), in SOL/minute.
-- **Trade rate** — trades per minute over the same span.
-- **Trades-normalised velocity** — inflow per minute per 100
+- **Trade rate**, trades per minute over the same span.
+- **Trades-normalised velocity**, inflow per minute per 100
   trades, a size-adjusted pace comparable between launches with
   different trade counts.
-- **Progress rate** — inflow rate expressed as bonding-curve
+- **Progress rate**, inflow rate expressed as bonding-curve
   completion percentage points per minute against the graduation
   target (default **85 SOL**).
-- **Minutes to graduation** — remaining SOL to target at the
+- **Minutes to graduation**, remaining SOL to target at the
   current rate; `None` once the target is already collected
   ("already there" is a different fact from "0 minutes away").
 
@@ -32,14 +32,14 @@ higher band). A 0–100 **graduation score** combines inflow pace
 a launch is predicted to graduate iff score ≥ **60** (default
 threshold). Below **10 events** (`MIN_TRADES`) the predictor fails
 closed: score `None`, status `"unknown"`, no call made. The
-low-level rate functions are stricter still — they raise
+low-level rate functions are stricter still, they raise
 `ValueError` on empty, single-event, or zero-duration streams
 rather than dividing by nothing [S].
 
 Then the honest part. On seeded calibration samples the velocity
 cut genuinely classifies graduation well (**0.97 accuracy**). But
 the calibrated *gross* edge of following the predictor is only
-**+3.0%**, and a realistic memecoin round trip costs ~**4%** — so
+**+3.0%**, and a realistic memecoin round trip costs ~**4%**, so
 the edge after costs is **−1.0%** and the predictor does **not**
 clear breakeven. Predicting an event is not the same as profiting
 from it [S]. This mirrors a core live-program finding: velocity
@@ -75,7 +75,7 @@ drawn around **4.0 SOL/min** (σ 1.2), non-graduates around **0.8**
 (σ 0.5), floored at 0.05. A rate cut at 2.0 SOL/min classifies them
 with accuracy **0.97** [S].
 
-**The cost reckoning** — the derivation the toolkit exists for:
+**The cost reckoning**, the derivation the toolkit exists for:
 
 ```
 calibrated outcome: 55 winners at +30%, 45 losers at −30%
@@ -97,16 +97,16 @@ line, not the accuracy line [R, arithmetic on S].
 
 Demo streams, 20 events each [S]:
 
-- **Fast launch** — 3.0 SOL every 10s: total 60 SOL over 190s
+- **Fast launch**, 3.0 SOL every 10s: total 60 SOL over 190s
   (3.167 min). Inflow rate `60 / 3.167 = 18.95 SOL/min`
   (**igniting**); trade rate `20 / 3.167 = 6.32/min`; progress
   rate `18.95 / 85 × 100 = 22.29 pts/min`. Score: 60 (inflow) +
   18 (trade pace 6.32 ≥ 5) = **78** → `will_graduate: True`.
-- **Slow launch** — 0.1 SOL every 60s: total 2 SOL over 1,140s
+- **Slow launch**, 0.1 SOL every 60s: total 2 SOL over 1,140s
   (19 min). Inflow `2 / 19 = 0.11 SOL/min` (**slow**); trade rate
   1.05/min; progress 0.12 pts/min. Score: 5 + 0 = **5** →
   `will_graduate: False`.
-- **Sparse** — 3 events of 3 SOL in 20s: the raw rate would be
+- **Sparse**, 3 events of 3 SOL in 20s: the raw rate would be
   enormous, but 3 < 10 events → `{'status': 'unknown', 'score':
   None, 'will_graduate': None}`. No confident score from thin air.
 
@@ -129,7 +129,7 @@ clears breakeven **False** [S].
   launches. (The toolkit documents its choice; the trap is
   forgetting it.)
 - T4. Returning 0 for "already graduated". `minutes_to_graduation`
-  returns `None` at the target — collapsing "done" into "instant"
+  returns `None` at the target, collapsing "done" into "instant"
   would corrupt any downstream ETA logic.
 - T5. Treating exactly-at-cost as breakeven-clearing.
   `clears_breakeven` is strictly `> 0`: an edge equal to costs is
@@ -137,8 +137,7 @@ clears breakeven **False** [S].
 - T6. Trusting raw inflow rate where pace is manufactured. A few
   huge trades inflate SOL/min while trade pace stays dead; the
   normalised velocity and the two-component score exist to catch
-  the disagreement. (Cross-check with the wash detectors —
-  pace can be bought.)
+  the disagreement. (Cross-check with the wash detectors, pace can be bought.)
 - T7. Lowering the graduation threshold to "catch more winners".
   The threshold trades classification against edge; the pinned
   result is that even the *calibrated* predictor's edge dies at
@@ -163,8 +162,8 @@ inflow velocity really does predict graduation (0.97 calibration
 accuracy, hand-checkable rates and scores), *and* that predictive
 power is commercially worthless at the calibrated edge, because
 +3% gross cannot pay a ~4% round trip. It does **not** prove
-velocity is useless — as a filter or a timing cue inside a strategy
-whose edge comes from elsewhere it may earn its keep — nor that
+velocity is useless, as a filter or a timing cue inside a strategy
+whose edge comes from elsewhere it may earn its keep, nor that
 real launches match the synthetic calibration (graduates at 4.0 vs
 0.8 SOL/min is a lab distribution); it proves the narrower, harder
 point that "we can predict the event" must never be submitted as

@@ -2,7 +2,7 @@
 
 Paper-only honesty machine for "time window" trading edges (the claim behind
 viral "my bot found BTC windows with 65% edge" posts). Tests whether specific
-time windows really beat the market — on BTC, SOL, ETH, or any symbol with
+time windows really beat the market, on BTC, SOL, ETH, or any symbol with
 hourly history.
 
 **No real money. No exchange account. No API keys.** Data comes from Binance's
@@ -15,13 +15,12 @@ free public market-data endpoint. It cannot place a trade by design.
 2. **Realistic costs.** Every hypothetical trade pays 0.2% round-trip.
 3. **Bonferroni correction** over all 62 candidates (24 hours × long/short +
    7 weekdays × long/short). Testing 62 windows guarantees a lucky-looking
-   winner — the correction holds the line.
+   winner, the correction holds the line.
 4. **Permutation test (500 shuffles)** on gross returns: shows what the "best"
    window looks like under pure noise, so a lucky train result can't fool us.
 5. **BTC-beta strip** for SOL/ETH: edges measured on residuals, so BTC's
    shadow isn't double-counted as a SOL/ETH edge.
-6. **Cost-drag stat**: reports what the average trade nets after costs —
-   usually reliably negative, which is itself a finding.
+6. **Cost-drag stat**: reports what the average trade nets after costs, usually reliably negative, which is itself a finding.
 7. **Kelly sizing** from measured (not assumed) win rate and payoff.
    No edge → Kelly says bet 0.
 
@@ -47,7 +46,7 @@ python3 paper_forward.py --freeze
 # then hourly: python3 paper_forward.py   (cron)
 ```
 
-## Results — 2026-09-30 (2y hourly, 18,000 candles/symbol)
+## Results, 2026-09-30 (2y hourly, 18,000 candles/symbol)
 
 | Symbol | Best gross window | vs noise | Cost drag/trade | Discovered |
 |---|---|---|---|---|
@@ -60,26 +59,26 @@ indistinguishable from noise, and after costs the average hourly trade is a
 reliable loser. Kelly: bet 0. Re-run monthly; if anything ever qualifies,
 `paper_forward.py --freeze` + an hourly cron tracks it out-of-sample.
 
-## Tier 1 — harder honesty (2026-10-01, user-approved)
+## Tier 1, harder honesty (2026-10-01, user-approved)
 
 Four upgrades, each in its own module, all stdlib-only:
 
-1. `walkforward.py` — 5 rolling folds (50% train / next 10% test). A window
+1. `walkforward.py`, 5 rolling folds (50% train / next 10% test). A window
    qualifies only if discovered (Bonferroni-significant, in-sample) in ≥3/5
    training folds AND positive pooled out-of-sample expectancy AND
    Bonferroni-significant pooled OOS. For SOL/ETH, BTC beta is fit on each
    fold's training data only, then frozen for that fold's test data.
-2. `deflated_sharpe.py` — Deflated Sharpe Ratio (Bailey & López de Prado):
+2. `deflated_sharpe.py`, Deflated Sharpe Ratio (Bailey & López de Prado):
    adjusts the observed Sharpe for the number of trials and the variance of
    trial Sharpes. DSR < 0.95 = no edge.
-3. `blockbootstrap.py` — null distribution of max-|t| built by reshuffling
+3. `blockbootstrap.py`, null distribution of max-|t| built by reshuffling
    24h circular blocks (500 perms, seeded), preserving autocorrelation that
    plain shuffles destroy.
-4. `costs.py` — Corwin–Schultz spread estimator on actual OHLC + 0.1%
+4. `costs.py`, Corwin–Schultz spread estimator on actual OHLC + 0.1%
    taker fee per side → measured per-hour round-trip cost, replacing the
    flat 0.2% assumption.
 
-`tier1.py` runs all four on BTC/SOL/ETH. `tier1_selftest.py` — 24 property
+`tier1.py` runs all four on BTC/SOL/ETH. `tier1_selftest.py`, 24 property
 tests, all passing (injected edges detected, pure noise rejected, seeded
 bootstrap deterministic).
 
@@ -92,12 +91,12 @@ bootstrap deterministic).
 | ETH | 0 | 0.001 | 1.63 vs 3.25 | 0.22% | 0 |
 
 (The first version of the cost-sensitivity check ranked by |t| regardless of
-sign and "found" huge t-stats — those were significant *losers* (cost drag),
+sign and "found" huge t-stats, those were significant *losers* (cost drag),
 not winners. Fixed to count only positive-expectancy windows: zero.)
 
-Verdict: every Tier 1 lens agrees — no temporal edge on the majors.
+Verdict: every Tier 1 lens agrees, no temporal edge on the majors.
 
-## Tier 2 — wider net (2026-10-01, user-approved)
+## Tier 2, wider net (2026-10-01, user-approved)
 
 - More symbols: XRP/DOGE/ADA/BNB, 2y hourly, BTC-beta stripped.
 - Longer history: BTC 4y hourly (36,006 candles), walk-forward + DSR +
@@ -108,7 +107,7 @@ Verdict: every Tier 1 lens agrees — no temporal edge on the majors.
   (71,000 candles).
 - Cross-venue: 2y hourly BTC/USD from Coinbase (17,527 candles, venue
   correlation 0.9995 vs Binance). (Kraken's public OHLC endpoint only serves
-  the most recent ~720 hourly candles — no deep history — so Coinbase was
+  the most recent ~720 hourly candles, no deep history, so Coinbase was
   used instead.)
 
 `tier2.py` runs it all → `results_tier2.json`. Fetchers: `extend_history.py`
@@ -127,7 +126,7 @@ Verdict: every Tier 1 lens agrees — no temporal edge on the majors.
 | 15m 192 cands | 0 | DSR 0.000 |
 | Coinbase cross-venue | 0 | best\|t\| 2.43 vs null p95 3.18 |
 
-Overall verdict (Tiers 0–2): no time-window edge anywhere we looked — 7
+Overall verdict (Tiers 0–2): no time-window edge anywhere we looked, 7
 symbols, 4 years, 15-minute bars, calm/volatile regimes, two exchanges.
 Cost drag (−0.20 to −0.22%/trade, t ≈ −28 to −51) is the only reliable
 "edge", and it points down. Kelly: bet 0.

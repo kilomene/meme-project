@@ -1,4 +1,4 @@
-"""Solana chain adapter — reuses the existing keyless public market-data
+"""Solana chain adapter, reuses the existing keyless public market-data
 transport (broker/memecoin/transport.py: DexScreener quotes) instead of
 duplicating it.
 

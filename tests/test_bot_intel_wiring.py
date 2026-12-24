@@ -1,5 +1,5 @@
 """Integration tests for the bot-intel layer: social sentiment tracker,
-AI narrative picker + heat, and the backtest dataset recorder — wired
+AI narrative picker + heat, and the backtest dataset recorder, wired
 into the launch scanner, the Telegram cards, and the degen config.
 
 Strict rule under test: all three are SOFT SIGNALS ONLY. They may ride
@@ -118,7 +118,7 @@ class NarrativeWiringTest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.tmp))
 
     def test_record_narrative_close_never_raises(self):
-        # missing tags map, zero entry_sol — must not raise
+        # missing tags map, zero entry_sol, must not raise
         self.sc._record_narrative_close(_degen(entry_sol=0), {}, "M", 1.0)
 
 
@@ -254,7 +254,7 @@ class IntelCardTest(unittest.TestCase):
 
     def test_intel_line_empty_when_nothing(self):
         self.assertEqual(alerts._intel_line({}), "")
-        # "other" tags are noise — omitted
+        # "other" tags are noise, omitted
         self.assertEqual(alerts._intel_line(
             {"narratives": ["other"], "narrative_heat": 1.0}), "")
 
@@ -269,7 +269,7 @@ class IntelCardTest(unittest.TestCase):
     def test_confirmed_card_includes_intel(self):
         card = alerts._launch(
             dict(self._event(), tier="runner", confirmed=True,
-                 safety="score 72/100 — no hard fails"))
+                 safety="score 72/100, no hard fails"))
         self.assertIn("🏷️", card)
         self.assertIn("💬", card)
         self.assertIn("72/100", card)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""diff_v1.py — rebuild the funding candidate set twice with
+"""diff_v1.py, rebuild the funding candidate set twice with
 funding_candidates.py's exact conventions (same window, cut, exclusions,
 dedupe): once from the snapshot originals only (baseline; must reproduce the
 383 in funding_candidates.json), once from originals + v1-repair sidecars.

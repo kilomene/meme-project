@@ -3,7 +3,7 @@
 
 DISPLAY-LAYER ONLY: these tests assert rendering, watcher logic, and
 rate-limit composition. Entries, exits, gates, caps and strategy are
-untouched — a source scan at the bottom proves no behavior symbols are
+untouched, a source scan at the bottom proves no behavior symbols are
 reachable from the new code.
 """
 
@@ -62,8 +62,7 @@ class PathToPickTests(unittest.TestCase):
         self.assertIn("1/100", line)
 
     def test_pick_eligible_coin_stays_silent(self):
-        # Confirmed + safety-passed: the Top 3 machinery owns it —
-        # no invented conditions.
+        # Confirmed + safety-passed: the Top 3 machinery owns it, # no invented conditions.
         e = {"event": "launch.detected", "tier": "degen", "symbol": "T",
              "mint": "M", "safety_score": 80}
         self.assertEqual(alerts._path_to_pick(e), "")
@@ -76,7 +75,7 @@ class PathToPickTests(unittest.TestCase):
         self.assertIn("1/100", line)
 
     def test_watch_footer_survives(self):
-        # The line is NOT a buy signal — the footer stays.
+        # The line is NOT a buy signal, the footer stays.
         e = {"event": "launch.early", "tier": "early", "symbol": "T",
              "mint": "M"}
         text = alerts.format_alert(e)
@@ -146,8 +145,7 @@ class ThesisBreakConfirmationTests(unittest.TestCase):
         w = state["thesis_watch"]["MINT1"]
         self.assertEqual(thesis_watch._evaluate(w, 900_000.0, 3, True), [])
         self.assertEqual(thesis_watch._evaluate(w, 950_000.0, 3, True), [])
-        # 800k is below BOTH the 1M invalidation and the 1.4M stop —
-        # both confirm together, honestly.
+        # 800k is below BOTH the 1M invalidation and the 1.4M stop, # both confirm together, honestly.
         self.assertEqual(thesis_watch._evaluate(w, 800_000.0, 3, True),
                          ["break", "stop"])
         self.assertTrue(w["fired_break"])
@@ -286,7 +284,7 @@ class RendererTests(unittest.TestCase):
              "mint": "MINT1", "invalidation_level": 1_000_000.0,
              "card_mcap": 2_000_000.0, "break_mcap": 900_000.0,
              "break_pct": -55.0, "polls_below": 3,
-             "plan_text": "exit — thesis failed"}
+             "plan_text": "exit, thesis failed"}
         text = alerts.format_alert(e)
         self.assertTrue(text.splitlines()[0].startswith("📉 THESIS BREAK"))
         self.assertIn("$1.00M", text)  # the exact published level

@@ -1,13 +1,13 @@
 """Per-account provider usage store + budgets (Phases 3-4, §7).
 
 The Helius usage manager (§7) data layer. Every request the router
-serves is recorded here against the ACCOUNT that serviced it — never
+serves is recorded here against the ACCOUNT that serviced it, never
 against a provider family in aggregate, because accounts have
 separate quotas and separate disablement:
 
 - ``helius_main`` / ``helius_discovery`` / ``helius_vault`` are
   separate Helius key sources (capability audit §1). The two disk
-  keys may belong to ONE Helius account — no second 1M-credit
+  keys may belong to ONE Helius account, no second 1M-credit
   allowance is assumed. The router's Helius adapter records against
   ``helius_main``; the reserves transport rotates keys internally
   and per-key attribution is NOT visible from this layer (recorded
@@ -17,24 +17,23 @@ separate quotas and separate disablement:
 
 Budgets come from ``provider_capabilities.py`` (quotas as config,
 not assumptions). A budget with ``amount=None`` is UNENFORCED and
-recorded as such — never assumed to be infinite, never assumed to
+recorded as such, never assumed to be infinite, never assumed to
 be zero.
 
 Thresholds (module constants; override per account in
 ``BUDGET_OVERRIDES`` only with a recorded reason):
-- ``WARN_PCT = 0.80`` — warn before exhaustion (once per month).
-- ``STOP_NONESSENTIAL_PCT = 0.95`` — stop NONESSENTIAL requests
+- ``WARN_PCT = 0.80``, warn before exhaustion (once per month).
+- ``STOP_NONESSENTIAL_PCT = 0.95``, stop NONESSENTIAL requests
   (deployer + background priorities; entry/exit-critical and card
-  traffic is essential and is never stopped by this manager —
-  exhaustion of an essential budget is an operator decision, not a
+  traffic is essential and is never stopped by this manager, exhaustion of an essential budget is an operator decision, not a
   silent drop).
 
 Files (under FOREX_AGENT_HOME, atomic replace, flock-guarded):
-- ``acquisition_provider_usage.json`` — per-account counters for the
+- ``acquisition_provider_usage.json``, per-account counters for the
   current calendar month (YYYY-MM). Counters reset when the month
   rolls over; the previous month's totals are kept in
   ``previous_month`` for one rollover (audit trail, not billing).
-- ``acquisition_provider_usage.jsonl`` — one line per serviced
+- ``acquisition_provider_usage.jsonl``, one line per serviced
   request: ts, account, provider, method, workload, priority,
   helius_priority, cost, cost_unit, kind, elapsed_s, cached,
   fallback, fallback_difference. NEVER key material, NEVER URLs.
@@ -44,7 +43,7 @@ evade rate limits, quotas, billing, or terms. This store exists to
 make that verifiable: per-account usage is tracked separately, an
 account can be disabled individually, and the journal shows exactly
 which account serviced each request. If an account is rate-limited,
-the correct responses are backoff, quiet, and fallback — never a
+the correct responses are backoff, quiet, and fallback, never a
 new key.
 """
 
@@ -73,8 +72,7 @@ STOP_NONESSENTIAL_PCT = 0.95
 BUDGET_OVERRIDES = {}
 
 # Per-feature hard budgets (Phase 3): {(account, feature): amount}
-# in the account's own unit, per calendar month. Empty by default —
-# a feature budget must be set deliberately by the operator (there
+# in the account's own unit, per calendar month. Empty by default, # a feature budget must be set deliberately by the operator (there
 # is no safe invented default: parsed-events at 10 credits/call and
 # parsed-streams at unknown per-message cost cannot share one
 # number). When set, nonessential traffic for that feature stops at
@@ -104,7 +102,7 @@ def daily_budget_for(account):
 
     Operator-configured ONLY, via
     BUDGET_OVERRIDES[account]["daily_amount"]. The default is None
-    (unenforced): there is no safe invented default — monthly/30
+    (unenforced): there is no safe invented default, monthly/30
     would trip the daily stop on any legitimate single-day bulk
     spend (e.g. a backfill) and contradict the established policy
     that deployer traffic stays allowed at 80% of the monthly
@@ -145,7 +143,7 @@ def budget_for(account):
 
     Returns {"account", "unit", "amount", "warn_at", "stop_at",
     "enforced", "note"}. ``enforced`` is False when the quota amount
-    is None (UNVERIFIED / unmetered) — the tracker records usage
+    is None (UNVERIFIED / unmetered), the tracker records usage
     but cannot enforce a limit it does not know."""
     rec = caps.get_account(account) or {}
     quota = rec.get("monthly_quota") or {}
@@ -207,8 +205,7 @@ class UsageStore:
     All mutations go through a flock-guarded read-modify-write so
     several processes (fleet daemons) can record against one file
     without losing counts. A corrupt/empty file reseeds to empty
-    counters (usage history is accounting, not financial state —
-    the journal lines survive independently; a reseed is logged).
+    counters (usage history is accounting, not financial state, the journal lines survive independently; a reseed is logged).
     """
 
     def __init__(self, home=None):
@@ -241,7 +238,7 @@ class UsageStore:
         """Read-modify-write under an exclusive flock. Returns
         fn(data)'s return value. On lock failure, degrades to an
         in-memory pass (the journal append below still records the
-        request; the counters may lag — logged, never silent)."""
+        request; the counters may lag, logged, never silent)."""
         try:
             lock_fh = open(self._lock_path, "w")
             fcntl.flock(lock_fh, fcntl.LOCK_EX)
@@ -268,7 +265,7 @@ class UsageStore:
         line is appended even when the counters cannot be updated.
 
         ``cost`` is the per-call cost in the account's own unit
-        (credits/CU/RU) or None when UNVERIFIED/uncached — an
+        (credits/CU/RU) or None when UNVERIFIED/uncached, an
         unknown cost is recorded as unknown (cost_spent unchanged),
         never assumed to be 0 or 1.
         """
@@ -319,7 +316,7 @@ class UsageStore:
             # Daily rollover (Phase 3): daily counters reset on the
             # UTC calendar day; the monthly counters above are
             # untouched. Records written before Phase 3 have no
-            # "day" key — they start a fresh day, never a crash.
+            # "day" key, they start a fresh day, never a crash.
             day = time.strftime("%Y-%m-%d", time.gmtime(ts))
             if rec.get("day") != day:
                 rec["day"] = day

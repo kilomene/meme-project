@@ -1,7 +1,7 @@
 """Tip-line /vet tests (2026-10-10).
 
 The tip-line is READ-ONLY: it never enters, alerts, or tracks. These
-tests pin the verdict logic and the fail-soft behavior — unknown is
+tests pin the verdict logic and the fail-soft behavior, unknown is
 reported as unknown, never guessed, and nothing ever raises.
 """
 

@@ -1,30 +1,27 @@
-# Deployer Forensics — study notes
+# Deployer Forensics, study notes
 
 ## Core ideas (teach-back)
 
 Before asking "is this token good?", ask "who launched it, and what
 does their record actually support saying about them?" This toolkit
-grades a token **deployer** (creator) from their launch history —
-each record a `Launch(deployer, mint, name, timestamp_hours,
-funded_by, outcome)` with outcome `rug / runner / flat / unknown` —
-into exactly one of four verdicts [S]:
+grades a token **deployer** (creator) from their launch history, each record a `Launch(deployer, mint, name, timestamp_hours,
+funded_by, outcome)` with outcome `rug / runner / flat / unknown`, into exactly one of four verdicts [S]:
 
-- **UNKNOWN** — no history at all, or a history whose outcomes are
+- **UNKNOWN**, no history at all, or a history whose outcomes are
   *all* unknown. The headline principle: **unknown is not clean**.
   Absence of evidence is not evidence of a clean creator.
-- **SERIAL_RUGGER** — the conviction bar: **≥ 3 launches AND ≥ 2
+- **SERIAL_RUGGER**, the conviction bar: **≥ 3 launches AND ≥ 2
   rugs**. Both halves required.
-- **WATCH** — worth attention, not conviction: any single rug below
+- **WATCH**, worth attention, not conviction: any single rug below
   the serial bar, heavy funding-source reuse, heavy name-pattern
   reuse, or a record too thin or too incomplete to clear.
-- **CLEAN** — earned only with real evidence: **≥ 2 launches, every
+- **CLEAN**, earned only with real evidence: **≥ 2 launches, every
   outcome known, zero rugs, and no reuse flags**. Anything less
   stays WATCH or UNKNOWN.
 
 Only `SERIAL_RUGGER` triggers the veto: `should_veto()` is true for
 that verdict alone, and `blacklist_candidates()` lists exactly
-those deployers. WATCH and UNKNOWN *inform without convicting* —
-and a non-veto must never be read as "clean" [S].
+those deployers. WATCH and UNKNOWN *inform without convicting*, and a non-veto must never be read as "clean" [S].
 
 Around the verdict sits a **fingerprint**: launch count, known
 outcomes, rug count, distinct funding sources, funding-reuse ratio,
@@ -41,7 +38,7 @@ rug or a recycled pattern is a warning to weigh [M].
 
 ## Key derivations & formulas
 
-**Rug rate — over known outcomes only:**
+**Rug rate, over known outcomes only:**
 
 ```
 known      = launches with outcome ∈ {rug, runner, flat}
@@ -59,7 +56,7 @@ unknown outcomes → rug rate `None`, verdict UNKNOWN.)
 is_serial_rugger ⇔ launch_count ≥ 3 AND rug_count ≥ 2
 ```
 
-Two launches, both rugs: **not** serial (WATCH) — the launch-count
+Two launches, both rugs: **not** serial (WATCH), the launch-count
 half protects against convicting on a sample so thin that two bad
 outcomes could be circumstance rather than a pattern [R, from the
 rule structure in S].
@@ -75,11 +72,10 @@ median_interval = median of consecutive timestamp gaps (None if < 2 launches)
 ```
 
 **Name normalisation** (`name_pattern`): lowercase, strip
-punctuation/non-alphanumerics, strip trailing digits/separators —
-so `"MoonCat"`, `"MoonCat 2"` and `"MoonCat 2!!"` collide into one
+punctuation/non-alphanumerics, strip trailing digits/separators, so `"MoonCat"`, `"MoonCat 2"` and `"MoonCat 2!!"` collide into one
 pattern. An unusable name becomes `"<empty>"`. Note it strips
 trailing *digits and spaces* only: `"MoonCat IV"` normalises to
-`"mooncat iv"`, a distinct pattern — the fixture's numbers depend
+`"mooncat iv"`, a distinct pattern, the fixture's numbers depend
 on exactly that [S].
 
 **Verdict procedure**, in order:
@@ -98,7 +94,7 @@ otherwise                               → CLEAN
 
 ## Worked example
 
-The mixed synthetic history — four deployers, four verdicts [S]:
+The mixed synthetic history, four deployers, four verdicts [S]:
 
 - **SerialSam → SERIAL_RUGGER.** 4 launches (MoonCat, MoonCat 2,
   MoonCat 3!, MoonCat IV), 3 rugs, rug rate **75%**, one funding
@@ -113,7 +109,7 @@ The mixed synthetic history — four deployers, four verdicts [S]:
   collide), median interval 30.0h. One rug + total reuse = watched,
   not vetoed.
 - **GhostGary → UNKNOWN.** 1 launch, outcome `unknown`, rug rate
-  **unknown** (None) — and the demo makes the point explicitly:
+  **unknown** (None), and the demo makes the point explicitly:
   vetoing a total stranger returns False, *but their verdict is
   UNKNOWN, not CLEAN* [S].
 
@@ -138,10 +134,10 @@ The mixed synthetic history — four deployers, four verdicts [S]:
 - T6. Over-trusting name matching. Normalisation catches
   "MoonCat 2!!" but not "MoonCat IV" (letters survive), and a
   legitimate creator running an honest series could trip the same
-  reuse flag — which is why reuse warns and never vetoes.
+  reuse flag, which is why reuse warns and never vetoes.
 - T7. Treating cadence as character. A 6h median interval fits the
   serial fixture and a 130h interval the clean one, but cadence is
-  a fingerprint feature, not a verdict input — fast is not guilty.
+  a fingerprint feature, not a verdict input, fast is not guilty.
 
 ## Source flags
 
@@ -162,8 +158,7 @@ with a small, auditable rule set: unknown never promotes to clean,
 conviction requires both repetition (≥3 launches) and harm (≥2
 rugs), cleanliness must be *earned* with complete known history,
 and soft signals (funding/name reuse, cadence) warn without
-convicting. It does **not** prove any real deployer is a rugger —
-all histories are synthetic — it cannot see a creator's *first*
+convicting. It does **not** prove any real deployer is a rugger, all histories are synthetic, it cannot see a creator's *first*
 rug before it happens (a stranger stays merely UNKNOWN), and a
 determined serial rugger who rotates funders, names, and wallets
 defeats exactly the fingerprints this lab measures.

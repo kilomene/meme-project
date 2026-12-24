@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 """Armed-position push watcher (2026-10-23, P1 + P7 + P9a).
 
-Positions whose peak is >= 1.5x entry ("armed" — they have profit to
+Positions whose peak is >= 1.5x entry ("armed", they have profit to
 lose) get PER-SLOT push pricing instead of polled quotes: one Helius
 standard-WSS connection (free tier; subscriptions verified live
 2026-10-23) holds accountSubscribe on the two PumpSwap VAULT token
 accounts of every armed Solana position. Every swap moves a vault
 balance, so every swap pushes a notification; the price is recomputed
 from the two vault amounts the moment either side moves and handed
-to the caller's on_price callback — exits then evaluate on the event,
+to the caller's on_price callback, exits then evaluate on the event,
 not on a clock.
 
 Freshness state machine (P7): the watcher is LIVE while connected,
 STALE when the socket is down / silent past STALE_S, and RECONCILING
-on reconnect — during which it re-reads every armed position's
+on reconnect, during which it re-reads every armed position's
 reserves directly (account reads), re-emits prices, and reports via
 on_reconcile(moved, gap_s) any position whose price moved more than
 MOVE_JOURNAL_PCT while the stream was dark, so the caller can
 journal the gap before the state returns to LIVE.
 
 Scope: Solana PumpSwap positions (pair = pool address). Anything
-else (Raydium pairs, EVM, HL) is simply not watched here — the
+else (Raydium pairs, EVM, HL) is simply not watched here, the
 existing tape/daemon paths keep pricing those, unchanged.
 
 One connection, consolidated subscriptions (free-tier WSS allows
@@ -58,7 +58,7 @@ _RECV_TICK_S = 5.0
 
 def _shared_guard():
     """Fleet-wide Helius guard, or None when unavailable (fail-open:
-    the watcher behaves as before — unguarded handshake attempts).
+    the watcher behaves as before, unguarded handshake attempts).
     Patchable in tests."""
     if _guard_mod is None:
         return None
@@ -71,7 +71,7 @@ def _shared_guard():
 def _helius_quiet_active():
     """True while the fleet Helius quiet period is in force.
     Fail-open False when the guard module is unavailable (the
-    watcher then behaves as before — guard-gated handshakes).
+    watcher then behaves as before, guard-gated handshakes).
     Patchable in tests."""
     if _guard_mod is None:
         return False
@@ -84,7 +84,7 @@ def _helius_quiet_active():
 def _quiet_probe_pending():
     """True while a post-quiet probe is unclaimed (quiet expired,
     single probe not yet taken). The watcher must not claim the
-    probe with a WSS handshake — the probe has to be a cheap RPC
+    probe with a WSS handshake, the probe has to be a cheap RPC
     read, not a handshake (a 429 handshake would re-enter 12h
     quiet on a handshake's evidence). Fail-open False when the
     guard module is unavailable. Patchable in tests."""
@@ -130,9 +130,9 @@ def armed_positions(positions):
 class ArmedWatcher:
     """Background accountSubscribe watcher over armed positions.
 
-    on_price(mint, price_usd, ts) — called from the watcher thread
+    on_price(mint, price_usd, ts), called from the watcher thread
     on every vault move (and once per position after reconciliation).
-    on_state(state, info) — state transitions; info carries gap_s
+    on_state(state, info), state transitions; info carries gap_s
     and moved=[{mint, from_px, to_px, pct}] on RECONCILING->LIVE.
     Thread-safe set_positions(); never raises.
     """
@@ -176,7 +176,7 @@ class ArmedWatcher:
             return self._state
 
     def price(self, mint, max_age_s=15.0, now=None):
-        """Last pushed price for a mint when fresh, else 0.0 — the
+        """Last pushed price for a mint when fresh, else 0.0, the
         price_fn contract lanes already understand."""
         now = time.time() if now is None else now
         with self._lock:
@@ -256,7 +256,7 @@ class ArmedWatcher:
         pacer_logged = False
         while not self._stop.is_set():
             # Helius quiet period (2026-11-20): pause WSS handshake
-            # attempts entirely — the handshake itself 429s while
+            # attempts entirely, the handshake itself 429s while
             # the flag is active, and quiet exists to give the flag
             # a full window without a single Helius attempt of any
             # kind. Exit pricing is unaffected: while STALE the
@@ -266,7 +266,7 @@ class ArmedWatcher:
             if _helius_quiet_active():
                 if not quiet_logged:
                     logger.warning(
-                        "armed_watch: Helius quiet active — pausing "
+                        "armed_watch: Helius quiet active, pausing "
                         "WSS handshake, exit pricing on polled quotes")
                     quiet_logged = True
                 self._set_state("STALE")
@@ -282,13 +282,13 @@ class ArmedWatcher:
                 continue
             quiet_logged = False
             # Post-quiet probe pending (2026-11-22): quiet expired
-            # and the single probe is unclaimed — let an RPC caller
+            # and the single probe is unclaimed, let an RPC caller
             # claim and resolve it first. The probe must be a cheap
             # RPC read, not a WSS handshake.
             if _quiet_probe_pending():
                 if not probe_logged:
                     logger.warning(
-                        "armed_watch: Helius quiet probe pending — "
+                        "armed_watch: Helius quiet probe pending, "
                         "pausing WSS handshake until an RPC caller "
                         "resolves the probe")
                     probe_logged = True
@@ -307,7 +307,7 @@ class ArmedWatcher:
                 if remaining > 0:
                     # Helius is rate-limited fleet-wide (HTTP 429s, or
                     # a 429 handshake from this or another watcher):
-                    # do NOT attempt the handshake — it would 429 and
+                    # do NOT attempt the handshake, it would 429 and
                     # add nothing. Before this gate each trader retried
                     # the handshake every 60s forever (13,303 failures
                     # on 2026-11-16). Wait out the cooldown in small
@@ -318,7 +318,7 @@ class ArmedWatcher:
                     if not guard_hot_logged:
                         logger.warning(
                             "armed_watch: Helius guard hot (%.0fs left) "
-                            "— skipping WSS handshake, exit pricing on "
+                            ", skipping WSS handshake, exit pricing on "
                             "polled quotes", remaining)
                         guard_hot_logged = True
                     self._set_state("STALE")
@@ -329,7 +329,7 @@ class ArmedWatcher:
             guard_hot_logged = False
             # Pacer gate (2026-11-22): the handshake is a Helius
             # call on the same key, so it takes a pacer token like
-            # every other Helius call — this serialises reconnect
+            # every other Helius call, this serialises reconnect
             # herds across the fleet (before this gate the
             # handshakes bypassed the pacer entirely: 1,026
             # handshake 429s in 48h, invisible to the spike
@@ -347,7 +347,7 @@ class ArmedWatcher:
                 if not _paced:
                     if not pacer_logged:
                         logger.warning(
-                            "armed_watch: Helius pacer throttled — "
+                            "armed_watch: Helius pacer throttled, "
                             "skipping WSS handshake, exit pricing on "
                             "polled quotes")
                         pacer_logged = True
@@ -365,14 +365,14 @@ class ArmedWatcher:
                     # process stop attempting until it clears. Only
                     # 429s engage the guard; other failures keep the
                     # local exponential backoff below. A WSS success
-                    # deliberately does NOT clear the bucket — the
+                    # deliberately does NOT clear the bucket, the
                     # watcher makes no HTTP calls, so it has no
                     # evidence about HTTP health.
                     try:
                         guard.report_ratelimited(bucket)
                     except Exception:
                         pass
-                    # 2026-11-22: also engage the pacer — before
+                    # 2026-11-22: also engage the pacer, before
                     # this a handshake 429 never reached the pacer,
                     # so the spike monitor, the auto-quiet and the
                     # RPC backoff were all blind to the largest

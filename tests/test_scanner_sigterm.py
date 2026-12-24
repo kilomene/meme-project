@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """SIGTERM graceful-stop checks for the launch scanner (Item 3, 2026-11-16).
 
-Bug: the scanner logged "received signal 15, stopping" but kept scanning —
-Daemon._stop was only honored BETWEEN run_once() cycles, while a cycle
+Bug: the scanner logged "received signal 15, stopping" but kept scanning, Daemon._stop was only honored BETWEEN run_once() cycles, while a cycle
 (judge backlog + 240s scan budget) runs for minutes, so restarts needed
 SIGKILL and the "stopped" line never appeared. The fix honors _stop
 inside the long loops (drains, scan candidate loop, judge loop) and at
@@ -27,7 +26,7 @@ FAILURES = []
 
 def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name
-          + ((" — " + detail) if detail and not cond else ""))
+          + ((", " + detail) if detail and not cond else ""))
     if not cond:
         FAILURES.append(name)
 

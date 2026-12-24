@@ -19,7 +19,7 @@ import unittest
 import unittest.mock
 
 # Isolated home (2026-11-22): the suite must not read live fleet
-# state — with auto-quiet active in the real home, pacer_acquire
+# state, with auto-quiet active in the real home, pacer_acquire
 # refused and test_discovery_rpc_uses_own_bucket failed. Same
 # pattern as test_armed_watch_guard.py.
 _TMP_HOME = tempfile.mkdtemp(prefix="helius-dualkey-test-")

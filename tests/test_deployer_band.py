@@ -5,13 +5,12 @@ Covers grad_select.py + grad_raw.py + tranche.py +
 tranche_protect.py _deployer_band banding ("0" / "1-2" / "3+" /
 "unknown", including the fail-closed unknown case) and the
 _stamp_detection band stamping in all four lanes (reusing the count
-Filter 1 already computed — no recompute, no RPC — and never gating
-an entry), plus the deployer-band-report math on fixture closes —
-window enforcement, no backfill, per-band win rate + PnL.
+Filter 1 already computed, no recompute, no RPC, and never gating
+an entry), plus the deployer-band-report math on fixture closes, window enforcement, no backfill, per-band win rate + PnL.
 
 No network, no live ledgers (report math runs on in-memory fixtures;
 the evaluate test stubs every data source in-process, same pattern as
-tests/test_ab_forward.py). Plain script — run directly, not via pytest.
+tests/test_ab_forward.py). Plain script, run directly, not via pytest.
 """
 import contextlib
 import importlib.util
@@ -127,7 +126,7 @@ check("grad_raw: ab_arm still 'A+B' alongside band '1-2'",
       and ef_ab_r.get("deployer_band") == "1-2")
 
 # grad_raw with values=None (pre-filter entry): no select measurement,
-# so no band stamp — the report counts it as unstamped, never as "0".
+# so no band stamp, the report counts it as unstamped, never as "0".
 ef_none = _stamp(GR, None)
 check("grad_raw: no band stamped when values is None "
       "(unstamped, not '0')",
@@ -136,7 +135,7 @@ check("grad_raw: no band stamped when values is None "
 
 # ---------------- HARD RULE: band never gates an entry ------------
 # A 1-launch candidate (band "1-2") still PASSES evaluation when
-# Rule A passes — the band is journal-only, the filters + Rule A
+# Rule A passes, the band is journal-only, the filters + Rule A
 # decide alone. Same stub pattern as tests/test_ab_forward.py.
 NOW = time.time()
 MINT_B = "BandMintB111111111111111111111111111111111pump"
@@ -262,7 +261,7 @@ check("report: band_of returns 'unknown' for unknown stamp",
       RPT.band_of(_close(START + 1, "unknown", 1.0)) == "unknown")
 
 # Verdict refusal below 100 closes: summarize() carries no verdict
-# logic at all — the gate lives in main(), which prints NO VERDICT
+# logic at all, the gate lives in main(), which prints NO VERDICT
 # while total < required.
 check("report: verdict threshold is 100 forward closes",
       RPT.VERDICT_CLOSES_REQUIRED == 100)

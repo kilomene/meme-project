@@ -8,7 +8,7 @@ Fixtures are real on-chain transactions captured via
 daemon/launch_scanner/reserves.py rpc() (public-RPC fallback; Helius
 failed closed during capture) plus the sibling Phase 3a NOTAI
 fixtures. Every expected value below was verified against the
-official program IDLs and the fixture bytes themselves — nothing is
+official program IDLs and the fixture bytes themselves, nothing is
 asserted from memory.
 
 Cross-checks against the existing in-repo parsers

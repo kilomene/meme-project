@@ -2,7 +2,7 @@
 """Pidfile rollout (2026-11-16, user order "fix everything").
 
 Bug: the supervisor was the only duplicate protection for the bot's
-daemons — no daemon called acquire_pidfile, so a manual spawn could
+daemons, no daemon called acquire_pidfile, so a manual spawn could
 race the supervisor's adopt-before-spawn check and run a second
 instance (~1 min of duplicate traders on 2026-11-16, zero harm,
 quota dead). The helper already existed (daemon/common.py) with an
@@ -12,9 +12,9 @@ Fix: every roster daemon now claims its pidfile at startup.
   * module daemons (6): Daemon.run_forever() already acquired; it
     now passes the cmdline token and exits 1 (was 0) on a duplicate.
   * script daemons (22): guard_singleton(name, token) is the first
-    statement of main() — a duplicate exits 1 before any work.
+    statement of main(), a duplicate exits 1 before any work.
   * helper hardening: with a token, a recorded pid counts as live
-    only when its cmdline contains the token — the 2026-11-16
+    only when its cmdline contains the token, the 2026-11-16
     telegram incident (stale pidfile held a pid the kernel had
     recycled to an unrelated process, blocking every respawn) can
     no longer happen.
@@ -44,7 +44,7 @@ FAILURES = []
 
 def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name
-          + ((" — " + detail) if detail and not cond else ""))
+          + ((", " + detail) if detail and not cond else ""))
     if not cond:
         FAILURES.append(name)
 
@@ -125,7 +125,7 @@ def test_second_holder_refused():
         holder.kill()
         holder.wait()
     # Racing acquirers: exactly one winner out of six. The winner
-    # must HOLD the pidfile (sleep) while the others attempt — a
+    # must HOLD the pidfile (sleep) while the others attempt, a
     # winner that exits at once leaves a stale file the next racer
     # legitimately reclaims, which would read as extra winners.
     home2 = _tmp_home()
@@ -204,7 +204,7 @@ def test_run_forever_duplicate_exits_1():
     try:
         _plant_pidfile(home, "health_monitor", decoy.pid)
         # NOTE: compound statements (class) cannot follow ';' on one
-        # line under `python -c` — build the driver as real lines.
+        # line under `python -c`, build the driver as real lines.
         code = "\n".join([
             "import sys",
             "sys.path.insert(0, %r)" % REPO,

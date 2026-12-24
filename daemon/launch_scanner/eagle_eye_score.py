@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Eagle Eye momentum scoring: composite 0-100 with traceable factors.
 
-SILENT — no signals, no Telegram. Pure computation for the data layer.
+SILENT, no signals, no Telegram. Pure computation for the data layer.
 
 Score components (weights from research):
 - Volume acceleration (0-30): RVOL m5 vs baseline + heat accelerator

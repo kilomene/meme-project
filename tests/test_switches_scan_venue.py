@@ -10,7 +10,7 @@ fail-closed unverified_pool + empty pool).
 
 No network, no live ledgers, no daemons: all journal writes go
 to a temp home (FOREX_AGENT_HOME is pointed at it, and every
-call passes home explicitly). Plain script — run directly with
+call passes home explicitly). Plain script, run directly with
 the venv python, not pytest.
 """
 import os
@@ -315,7 +315,7 @@ check("venue: raydium dex + migration match -> raydium",
       r == {"venue": "raydium", "verified": True,
             "reason": "migration_match"})
 # recorder/chain match basis ALONE (no migration_pool) does NOT
-# verify — fail-closed, the match must be passed as the pool.
+# verify, fail-closed, the match must be passed as the pool.
 r = VN.classify_venue({"pool": POOL, "dex": "pumpswap",
                        "migration_pool": None,
                        "canonical_basis": "recorder_migration_match",
@@ -368,6 +368,6 @@ check("venue: bonding-curve dex -> pumpfun_curve",
 
 print("")
 if fails:
-    print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))
+    print("FAILURES: %d, %s" % (len(fails), "; ".join(fails)))
     sys.exit(1)
 print("ALL SWITCHES/SCAN/VENUE TESTS PASSED")

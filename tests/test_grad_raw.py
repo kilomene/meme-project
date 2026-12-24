@@ -7,7 +7,7 @@ pre-registered no-gate terms, PumpPortal migration conversion,
 NO-GATE entry (a candidate opens even though the safety module
 would explode if consulted), stream-vs-backfill detection stamps,
 dedupe-ever, and the absence of a daily entry cap. No network:
-every feed is stubbed. Plain script — run directly, not via pytest.
+every feed is stubbed. Plain script, run directly, not via pytest.
 """
 import json
 import os
@@ -100,7 +100,7 @@ eng._safety = _ExplodingSafety()
 
 # ---------------- filter data stubs (2026-11-10 filter port) ----------------
 # The raw lane now gates entries on grad_select's four filters, via
-# the SHARED module — seed its in-memory index through GR._select
+# the SHARED module, seed its in-memory index through GR._select
 # (the exact object the lane code calls, never a second copy).
 # Refresh disabled; no network. Same stub shapes as
 # test_grad_select.py.
@@ -232,13 +232,13 @@ check("dedupe: same mint never opens twice", res2["opened"] == 0)
 
 # ---------------- GT backfill path + no daily cap ----------------
 # Pre-load today's entry count far beyond the gated lane's cap of
-# 20 — the raw lane must still enter (bankroll is its only limit).
+# 20, the raw lane must still enter (bankroll is its only limit).
 with eng._ledger_lock():
     d = eng._read()
     d["entries_day"] = {"date": eng._today(), "count": 5000}
     eng._write(d)
 # Rule A (2026-11-21, exit-study Rule 1): the backfill exemption
-# is gone — a 15-min-old GT graduation no longer enters; only a
+# is gone, a 15-min-old GT graduation no longer enters; only a
 # fresh backfill row (graduated within 30s) opens. The old row
 # uses MINT2 (now dead: slow_entry) and the fresh row uses
 # MINT2B, so the exits section below still has two positions.
@@ -314,7 +314,7 @@ check("phantom guard: first-detection stamp kept (stream source)",
 # The curve fake is already keyed on the curve address (thread-
 # safe). Top up the temp ledger first: the lane's $100 bankroll
 # already spent $75 on MINT1/2/3, and two more $25 opens need
-# the headroom — the top-up is test bookkeeping, not lane logic.
+# the headroom, the top-up is test bookkeeping, not lane logic.
 MINT4 = "RawMint44444444444444444444444444444444pump"
 MINT5 = "RawMint55555555555555555555555555555555pump"
 MINT6 = "RawMint66666666666666666666666666666666pump"

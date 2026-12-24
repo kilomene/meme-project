@@ -35,7 +35,7 @@ _UA = {"User-Agent": "forex-agent/1.0 (+paper-trading-bot)",
        "Connection": "close"}
 
 # Bounded retry for flaky upstreams (DexScreener / Hyperliquid sometimes
-# reset connections or truncate bodies). Never raises — returns None after
+# reset connections or truncate bodies). Never raises, returns None after
 # the budget is spent so a bad poll can't stall the scanner cycle.
 _RETRYABLE = (
     urllib.error.URLError,
@@ -49,7 +49,7 @@ try:
         _http_client.RemoteDisconnected,
         _http_client.BadStatusLine,
     )
-except Exception:  # pragma: no cover — stdlib always has http.client
+except Exception:  # pragma: no cover, stdlib always has http.client
     _http_client = None
 
 _MAX_ATTEMPTS = 3
@@ -71,7 +71,7 @@ _BOOST_CHAINS = {"solana", "base", "ethereum", "robinhood"}
 # payload carries no token symbols in `included`), never by name.
 # GeckoTerminal network id -> our canonical chain name. The safety
 # gate keys EVM checks off "base"/"ethereum" (see safety._CHAIN_IDS),
-# so "eth" must map to "ethereum" — a raw "eth" chain would come back
+# so "eth" must map to "ethereum", a raw "eth" chain would come back
 # safety-unknown and be held silently by the fail-closed gate.
 _GECKO_NETWORK_TO_CHAIN = {"solana": "solana", "base": "base",
                            "eth": "ethereum"}
@@ -89,10 +89,10 @@ _GECKO_USDC_NETWORKS = (
 def _curl_bytes(url: str, data: Optional[bytes] = None,
                 extra_headers: Optional[Dict[str, str]] = None,
                 timeout: float = _HTTP_TIMEOUT) -> Optional[bytes]:
-    """Fetch raw body bytes via curl (no shell — arg list only).
+    """Fetch raw body bytes via curl (no shell, arg list only).
 
     VM egress quirk: Python's urllib through the MITM proxy intermittently
-    fails against DexScreener (IncompleteRead / connection reset — currently
+    fails against DexScreener (IncompleteRead / connection reset, currently
     ~100% failure) while curl succeeds consistently (10/10). Prefer curl
     when available; the urllib loop below is the fallback. Returns None on
     any failure (never raises).
@@ -126,7 +126,7 @@ def _get_json(url: str) -> Optional[Any]:
         try:
             return json.loads(raw.decode("utf-8", "replace"))
         except ValueError:
-            pass  # garbage payload — fall through to urllib
+            pass  # garbage payload, fall through to urllib
     last_exc: Optional[Exception] = None
     for attempt in range(_MAX_ATTEMPTS):
         try:
@@ -152,7 +152,7 @@ def _post_json(url: str, payload: Dict[str, Any]) -> Optional[Any]:
         try:
             return json.loads(raw.decode("utf-8", "replace"))
         except ValueError:
-            pass  # garbage payload — fall through to urllib
+            pass  # garbage payload, fall through to urllib
     last_exc: Optional[Exception] = None
     for attempt in range(_MAX_ATTEMPTS):
         try:
@@ -181,7 +181,7 @@ def _f(value: Any) -> float:
 
 
 # ----------------------------------------------------------------------
-# pump.fun — newest launches on Solana
+# pump.fun, newest launches on Solana
 # ----------------------------------------------------------------------
 def pumpfun_new() -> List[Dict[str, Any]]:
     data = _get_json(_PUMPFUN_URL)
@@ -214,7 +214,7 @@ def pumpfun_new() -> List[Dict[str, Any]]:
 
 
 # ----------------------------------------------------------------------
-# DexScreener — top boosted tokens (multi-chain runner visibility)
+# DexScreener, top boosted tokens (multi-chain runner visibility)
 # ----------------------------------------------------------------------
 def dexscreener_boosts() -> List[Dict[str, Any]]:
     data = _get_json(_DEX_BOOSTS_URL)
@@ -267,7 +267,7 @@ def _pair_to_stats(top: Dict[str, Any]) -> Dict[str, Any]:
         "sells_m5": int(txns_m5.get("sells") or 0),
         # h1 windows (2026-10-21): the sniper tape fallback divides the
         # m5 rate by the h1 rate to measure acceleration from ONE
-        # snapshot — additive fields, existing consumers unaffected.
+        # snapshot, additive fields, existing consumers unaffected.
         "vol_h1": _f((top.get("volume") or {}).get("h1")),
         "buys_h1": int(txns_h1.get("buys") or 0),
         "sells_h1": int(txns_h1.get("sells") or 0),
@@ -288,7 +288,7 @@ def dexscreener_batch_stats(mints: List[str],
                             chain: str = "solana") -> Dict[str, Dict[str, Any]]:
     """Batch pair stats: one HTTP call for up to 30 mints.
 
-    GET /tokens/v1/{chain}/{m1,m2,...} — free, no key. Returns
+    GET /tokens/v1/{chain}/{m1,m2,...}, free, no key. Returns
     {mint: stats}; mints with no indexed pair are simply absent.
     Highest-liquidity pair wins per mint.
     """
@@ -330,16 +330,16 @@ def dexscreener_token_stats(mint: str) -> Optional[Dict[str, Any]]:
 
 
 # ----------------------------------------------------------------------
-# GeckoTerminal — fallback tape when DexScreener is unreachable
+# GeckoTerminal, fallback tape when DexScreener is unreachable
 # ----------------------------------------------------------------------
 # 2026-10-21: DexScreener went fully dark from this VM (empty replies /
-# timeouts) while RugCheck stayed green — and DexScreener is the single
+# timeouts) while RugCheck stayed green, and DexScreener is the single
 # live-price source for the realtime tape, the CEO/mirror runner gates
 # and entry quotes. All those paths fail-closed (safe, but blind).
 # This layer gives them a second venue, with the SAME tape dict shape
 # so every consumer works unchanged, and with fail-closed semantics
 # preserved: fields GT cannot provide are None (never 0 or guessed),
-# and if both venues are dark the mints are simply absent — identical
+# and if both venues are dark the mints are simply absent, identical
 # to dexscreener_batch_stats-alone behavior.
 _GT_TOKENS_MULTI_URL = ("https://api.geckoterminal.com/api/v2/networks/"
                         "{network}/tokens/multi/{addrs}")
@@ -365,7 +365,7 @@ def _gt_budget_ok() -> bool:
     """Claim one GT call from the shared 25/min cross-process budget.
 
     rt_sync, ceo-trader, mirror-exits and the scanner are separate
-    processes — the budget lives in a flock-guarded state file so they
+    processes, the budget lives in a flock-guarded state file so they
     share it. False = spend nothing (the fetch is skipped; callers
     degrade to DS-only behavior, i.e. today's behavior). Never raises.
     """
@@ -397,7 +397,7 @@ def _gt_budget_ok() -> bool:
 
 def _gt_get_json(url: str) -> Optional[Any]:
     """Single-bounded GT fetch: curl-first (10s), one urllib shot, no
-    retry loop — callers already have their own cadences. Never raises;
+    retry loop, callers already have their own cadences. Never raises;
     None on any failure."""
     global _GT_LAST_CALL
     now = time.time()
@@ -410,7 +410,7 @@ def _gt_get_json(url: str) -> Optional[Any]:
         try:
             return json.loads(raw.decode("utf-8", "replace"))
         except ValueError:
-            return None  # garbage payload — not worth a urllib shot
+            return None  # garbage payload, not worth a urllib shot
     try:
         req = urllib.request.Request(url, headers=_UA)
         with urllib.request.urlopen(req,
@@ -425,7 +425,7 @@ def _gt_token_to_stats(token: Dict[str, Any], chain: str,
     """GT token resource -> _pair_to_stats-shaped tape dict.
 
     The GT token endpoint carries NO transaction/buy-sell/volume
-    windows — those fields are None (unknown), never 0-guessed.
+    windows, those fields are None (unknown), never 0-guessed.
     Consumers treat unknown txn data as fail-closed (tape_composite
     returns None without txn data; gates read only liq/mcap/momentum,
     where unknown momentum reads as 0 and blocks).
@@ -475,7 +475,7 @@ def geckoterminal_token_stats(mints: List[str],
     ``total_reserve_in_usd`` AGGREGATED across all pools (verified
     live: SOL reads ~1.6e10), while DexScreener's is the single best
     pair's. It can only make the liq leg of an entry gate PASS, never
-    fail — so GT-sourced entries lean on the mcap + rising-momentum
+    fail, so GT-sourced entries lean on the mcap + rising-momentum
     legs for selectivity, and momentum is frequently absent on GT
     (reads None -> the gate blocks). The DS latch keeps GT as the
     exception, not the rule."""
@@ -543,7 +543,7 @@ def tape_batch_stats(mints: List[str],
             if _GT_DS_FAILS >= _GT_DARK_AFTER:
                 _GT_DS_DARK_UNTIL = now + _GT_DARK_TTL_S
                 logger.warning(
-                    "DexScreener dark %d consecutive batches — "
+                    "DexScreener dark %d consecutive batches, "
                     "tape on GeckoTerminal fallback for %.0fs",
                     _GT_DS_FAILS, _GT_DARK_TTL_S)
         out.update(ds)
@@ -558,7 +558,7 @@ def tape_batch_stats(mints: List[str],
 
 
 # ----------------------------------------------------------------------
-# GeckoTerminal — trending pools (established-coin momentum discovery)
+# GeckoTerminal, trending pools (established-coin momentum discovery)
 # ----------------------------------------------------------------------
 _GECKO_TRENDING_URL = ("https://api.geckoterminal.com/api/v2/networks/"
                        "{network}/trending_pools")
@@ -569,7 +569,7 @@ def geckoterminal_trending_pools(network: str = "solana"
     """Pools people are actually trading right now (free endpoint).
 
     This is the established-coin momentum feed: unlike new_pools (birth
-    hunting), trending_pools surfaces coins mid-run — the FWOG/NEET/
+    hunting), trending_pools surfaces coins mid-run, the FWOG/NEET/
     ANTFUN-shaped moves. Each pool carries 1h/24h price change, 24h
     volume and liquidity so the momentum scanner can qualify runners
     and skip exhausted tops. Never raises.
@@ -618,7 +618,7 @@ def geckoterminal_trending_pools(network: str = "solana"
 
 
 # ----------------------------------------------------------------------
-# GeckoTerminal — newest pools quoted in USDC (organic launch discovery)
+# GeckoTerminal, newest pools quoted in USDC (organic launch discovery)
 # ----------------------------------------------------------------------
 def _gecko_token_addr(token_id: Any) -> str:
     """'solana_<mint>' / 'base_0x..' / 'eth_0x..' -> bare token address."""
@@ -693,7 +693,7 @@ def geckoterminal_usdc_pools() -> List[Dict[str, Any]]:
             })
     return out
 # ----------------------------------------------------------------------
-# GeckoTerminal — raw newest pools (graduation detection, 2026-10-21)
+# GeckoTerminal, raw newest pools (graduation detection, 2026-10-21)
 # ----------------------------------------------------------------------
 def geckoterminal_new_pools(network: str = "solana",
                             pages: int = 2) -> List[Dict[str, Any]]:
@@ -701,7 +701,7 @@ def geckoterminal_new_pools(network: str = "solana",
 
     Unlike geckoterminal_usdc_pools (USDC-quoted discovery only), this
     returns every fresh pool with its dex id and creation time so
-    callers can detect venue events — the grad lane (grad.py) watches
+    callers can detect venue events, the grad lane (grad.py) watches
     for pump.fun graduations: a `pump`-suffixed mint whose FIRST real
     pool (PumpSwap / Raydium) was created moments ago. The bonding
     curve itself shows up here too (dex id "pump-fun") and is the
@@ -756,7 +756,7 @@ def geckoterminal_new_pools(network: str = "solana",
 
 
 # ----------------------------------------------------------------------
-# Hyperliquid — new spot listings
+# Hyperliquid, new spot listings
 # ----------------------------------------------------------------------
 def hyperliquid_listings() -> List[Dict[str, Any]]:
     data = _post_json(_HL_URL, {"type": "spotMeta"})

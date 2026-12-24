@@ -1,22 +1,22 @@
 """Central provider router (Phase 4).
 
 THE single routing layer. ALL provider selection passes through
-this module — no other module in the codebase makes a routing
+this module, no other module in the codebase makes a routing
 decision. ``provider_manager`` delegates to it; the shadow harness
 (``shadow.py``) addresses providers explicitly BY DESIGN (it compares
-named providers — that is verification, not selection); probes and
+named providers, that is verification, not selection); probes and
 benchmarks likewise address providers explicitly.
 
 Routing is decided from three inputs, in this order:
-1. WORKLOAD CLASSIFICATION — what kind of work is this?
+1. WORKLOAD CLASSIFICATION, what kind of work is this?
    (``classify_workload``; the caller may declare a workload in
-   ``hints`` — a declaration that contradicts the method is refused,
+   ``hints``, a declaration that contradicts the method is refused,
    never silently reinterpreted.)
-2. CAPABILITY MATCHING — which providers CAN serve this method on
+2. CAPABILITY MATCHING, which providers CAN serve this method on
    their free tier? (``provider_capabilities.py``: free-tier
    refusals, UNVERIFIED methods. A provider that cannot perform the
    method is never sent the request.)
-3. LIVE STATE — configured? disabled (usage/capabilities)? in
+3. LIVE STATE, configured? disabled (usage/capabilities)? in
    scheduler backoff? circuit breaker open? over budget for
    nonessential traffic?
 
@@ -29,7 +29,7 @@ Routing rules (§8 + the validated end-state allocation):
   Alchemy
 - independent verification      -> Chainstack (recent reads only)
 - selected complex tx parsing   -> Helius (Parsed Events) ONLY;
-  no fallback — a substitute would change the meaning
+  no fallback, a substitute would change the meaning
 - high-priority parsed tx stream -> Helius (Parsed Streams /
   LaserStream WSS standard) ONLY
 - preprocessed early observation -> REFUSED, always. Helius
@@ -43,7 +43,7 @@ P0–P2 work and is the last resort for P3 work. When False, Helius
 is absent from every order (end state).
 
 Helius P0–P3 prioritization (§7):
-- P0: preprocessed observations (REFUSED — paid-gated) + high-value
+- P0: preprocessed observations (REFUSED, paid-gated) + high-value
   time-sensitive monitoring (parsed stream, critical).
 - P1: Parsed Streams for selected programs + important DEX
   transactions; entry/exit-critical routine reads.
@@ -51,7 +51,7 @@ Helius P0–P3 prioritization (§7):
   conflicting-decoder verification; card/deployer routine reads;
   historical reads Alchemy cannot cover alone.
 - P3: historical investigation Chainstack can handle, routine
-  metadata, ordinary balances, repeated cached requests — normally
+  metadata, ordinary balances, repeated cached requests, normally
   routed ELSEWHERE; Helius is only the last resort.
 
 Fallback discipline: a fallback NEVER silently changes the meaning
@@ -65,7 +65,7 @@ streams, preprocessed) is REFUSED instead of substituted.
 
 Also enforced here: priority scheduling (via the shared-quota
 scheduler), request quotas, provider-specific rate limits, usage
-accounting (via the usage tracker — every serviced request is
+accounting (via the usage tracker, every serviced request is
 recorded against the account that serviced it), response caching
 (idempotent reads only, per-provider, short TTLs), circuit
 breakers (consecutive errors/timeouts; 429s are the scheduler's
@@ -154,12 +154,12 @@ WORKLOAD_TIMEOUTS = {
 }
 
 # Routing modes (Phase 3). The mode is the ONE switch that decides
-# which allocation the router enforces — there is no second copy of
+# which allocation the router enforces, there is no second copy of
 # the rules anywhere else.
-#   "shadow"    — Helius is the live leg and leads P0–P2 work (the
+#   "shadow", Helius is the live leg and leads P0–P2 work (the
 #                 mode this program runs in; Alchemy/Chainstack
 #                 carry NO live workload).
-#   "end_state" — Alchemy-first (routine reads, signature history,
+#   "end_state", Alchemy-first (routine reads, signature history,
 #                 routine recovery), Chainstack for recent reads +
 #                 independent verification, Helius ONLY for its
 #                 specialised products (Parsed Streams / Parsed
@@ -178,7 +178,7 @@ P3 = "P3"
 
 # Response-cache TTLs (seconds) for idempotent reads. Only "ok"
 # results are cached, per provider (providers may legitimately
-# differ — e.g. Chainstack recent-only vs Alchemy archive — so a
+# differ, e.g. Chainstack recent-only vs Alchemy archive, so a
 # cached answer never crosses providers). getSlot / getHealth /
 # send / simulate / getSignaturesForAddress / getProgramAccounts are
 # NEVER cached (live, mutating, or range reads).
@@ -199,7 +199,7 @@ BREAKER_COOLDOWN_S = 60.0
 PREPROCESSED_REFUSAL = (
     "PAID-GATED: Helius Preprocessed Transactions "
     "(preprocessedSubscribe) is available on Helius paid plans only "
-    "(0.1 credits/message) — NOT on Free. Recorded as disabled in "
+    "(0.1 credits/message), NOT on Free. Recorded as disabled in "
     "the free-only program; never enabled without an explicit paid "
     "decision by the operator.")
 
@@ -222,11 +222,10 @@ def classify_workload(method, params=None, hints=None,
     """(workload, helius_priority, error).
 
     ``hints`` may carry: workload (explicit declaration),
-    historical (bool — this read targets old data), recent (bool —
-    caller asserts the target is inside Chainstack's retention
+    historical (bool, this read targets old data), recent (bool, caller asserts the target is inside Chainstack's retention
     window), target_slot / latest_slot (for the retention-window
-    check), high_value (bool — high-value time-sensitive monitoring),
-    wallet_investigation / conflicting (bool — P2 Helius work).
+    check), high_value (bool, high-value time-sensitive monitoring),
+    wallet_investigation / conflicting (bool, P2 Helius work).
 
     Returns error (a string) instead of a workload when the method
     is unknown or the declared workload contradicts the method.
@@ -311,7 +310,7 @@ def chainstack_window_covers(hints, window_slots=None):
     Chainstack's retention window. Chainstack's published retention
     (400M-shred ledger) has NO published slot/time depth, so without
     an explicit ``recent`` assertion or a measured window + slot
-    hints, coverage is NOT assumed — the router falls back to
+    hints, coverage is NOT assumed, the router falls back to
     Alchemy (archive). ``window_slots`` is the operator-measured
     window (None = unknown)."""
     hints = hints or {}
@@ -328,7 +327,7 @@ def chainstack_window_covers(hints, window_slots=None):
 
 
 # ---------------------------------------------------------------------------
-# Candidate ordering (the routing rules — the ONLY place they live)
+# Candidate ordering (the routing rules, the ONLY place they live)
 # ---------------------------------------------------------------------------
 def _end_state_order(workload, method, hints, window_slots=None):
     """Candidate order with Helius absent (end state)."""
@@ -344,7 +343,7 @@ def _end_state_order(workload, method, hints, window_slots=None):
     if workload in (HISTORICAL_RANGE, MISSED_EVENT_RECOVERY):
         # Chainstack first ONLY where its window covers the target
         # AND it can serve the method (getSignaturesForAddress is a
-        # free-tier refusal there — capability filtering below drops
+        # free-tier refusal there, capability filtering below drops
         # it; the order here is the preference, not a guarantee).
         if covers:
             return ["chainstack", "alchemy", "public"]
@@ -361,13 +360,12 @@ def end_state_order(workload, method, hints=None, window_slots=None):
     Routine account/tx reads, signature history and routine
     recovery go Alchemy-first; Chainstack serves recent reads and
     independent verification of known signatures (its Developer
-    plan cannot serve getSignaturesForAddress / getProgramAccounts
-    — capability filtering drops those, never retries them);
+    plan cannot serve getSignaturesForAddress / getProgramAccounts, capability filtering drops those, never retries them);
     Helius appears ONLY for its specialised products (Parsed
     Streams / Parsed Events), which return ["helius"] via
     candidate_order, never via this function. This is a VIEW of
     the routing rules for the shadow program's cutover decisions,
-    not a second copy — _end_state_order() is the implementation.
+    not a second copy, _end_state_order() is the implementation.
     """
     return _end_state_order(workload, method, hints or {},
                             window_slots)
@@ -405,7 +403,7 @@ def failover_order(method, helius_enabled=True):
     Kept for compatibility with provider_manager and the Phase 2
     tests: getSignaturesForAddress excludes Chainstack (free-tier
     refusal), recent reads include it. Delegates to the router's
-    own classification — this is a VIEW of the routing rules, not a
+    own classification, this is a VIEW of the routing rules, not a
     second copy of them."""
     workload, prio, err = classify_workload(method)
     if err is not None:
@@ -428,7 +426,7 @@ class CircuitBreaker:
     429s do NOT trip the breaker (the scheduler owns 429 backoff);
     unsupported/unconfigured outcomes do not either. After the
     threshold the provider is skipped for the cooldown; then one
-    half-open probe is allowed — success closes it, failure re-opens
+    half-open probe is allowed, success closes it, failure re-opens
     it for a full cooldown.
     """
 
@@ -565,24 +563,24 @@ def fallback_difference(primary, serving, method, workload):
                 "completeness may differ from the primary provider")
     if primary == "chainstack" and serving == "alchemy":
         return ("Chainstack unavailable for this call; Alchemy served "
-                "instead (full archive — a SUPERSET of Chainstack's "
+                "instead (full archive, a SUPERSET of Chainstack's "
                 "recent window, no data lost)")
     if primary == "alchemy" and serving == "chainstack":
         return ("Chainstack served instead of Alchemy: RECENT reads "
                 "only; below firstAvailable+5000 would be archive "
-                "(-32002 on Developer) — completeness may differ")
+                "(-32002 on Developer), completeness may differ")
     if primary == "helius" and serving == "alchemy":
         return ("Alchemy served instead of the live Helius leg "
                 "(Helius unavailable/backoff); same standard-RPC data")
     if primary == "helius" and serving == "chainstack":
         return ("Chainstack served instead of Helius: RECENT reads "
                 "only; below firstAvailable+5000 would be archive "
-                "(-32002 on Developer) — completeness may differ")
+                "(-32002 on Developer), completeness may differ")
     if primary == "alchemy" and serving == "helius":
         return ("live Helius leg served instead of Alchemy (shadow "
                 "phase); same standard-RPC data")
     return ("served by %s instead of primary %s; provider "
-            "capabilities differ — see provider_capabilities.py"
+            "capabilities differ, see provider_capabilities.py"
             % (serving, primary))
 
 
@@ -599,8 +597,8 @@ class ProviderRouter:
         """mode="shadow" (default): Helius leads, the live leg.
         mode="end_state": Alchemy-first, Helius absent from ordinary
         routing (specialised products only). When mode is None (the
-        default) it is DERIVED from ``helius_enabled`` — True ->
-        shadow, False -> end_state — so the pre-Phase-3
+        default) it is DERIVED from ``helius_enabled``, True ->
+        shadow, False -> end_state, so the pre-Phase-3
         ``helius_enabled=False`` contract (used by the router,
         workload, and benchmark suites) keeps working unchanged.
         An explicit mode wins over helius_enabled; a mismatch is
@@ -634,7 +632,7 @@ class ProviderRouter:
         self._now = now
         self._adapters = {}
         # Cheap configured flags only. Helius configured() imports
-        # the live transport (daemon.launch_scanner.reserves — the
+        # the live transport (daemon.launch_scanner.reserves, the
         # monolith); it is evaluated lazily in call(), which updates
         # the health flag there. Nothing here imports reserves.
         for provider in ("alchemy", "chainstack", "public"):
@@ -727,7 +725,7 @@ class ProviderRouter:
                 "refusal_reason": None}
 
     def select(self, method, priority=PRIORITY_CARD, hints=None):
-        """(primary, fallbacks) — the preference order for a call.
+        """(primary, fallbacks), the preference order for a call.
         Compatibility seam for provider_manager; the router owns the
         decision."""
         decision = self.route(method, priority=priority, hints=hints)
@@ -779,7 +777,7 @@ class ProviderRouter:
         circuit-breaking, caching, and failover.
 
         Returns the first RpcResult with kind == "ok", else the last
-        attempt's result — annotated with routing metadata:
+        attempt's result, annotated with routing metadata:
         workload, helius_priority, account, attempts (per-provider
         outcomes), fallback (bool), fallback_difference (str|None),
         cached (bool). Callers fail closed on non-ok.
@@ -915,7 +913,7 @@ class ProviderRouter:
                     pass
             cost = adapter.cost(method)
             # The journal records the fallback that actually served
-            # (or attempted) this request — not just cache hits.
+            # (or attempted) this request, not just cache hits.
             # Before this fix only the cache-hit path passed
             # fallback/fallback_difference, so a failover serve
             # looked like a primary serve in the journal.
@@ -951,7 +949,7 @@ class ProviderRouter:
                     decision["primary"], provider, method, workload)
                 if adapter.unverified(method):
                     unverified_note = (
-                        "%s support on %s is UNVERIFIED — result is "
+                        "%s support on %s is UNVERIFIED, result is "
                         "provisional" % (method, provider))
                     diff = ((diff + "; ") if diff else "") + unverified_note
                 result["fallback_difference"] = diff

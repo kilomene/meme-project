@@ -1,36 +1,35 @@
-"""Graduation filter (Phase 5, user decision 2026-10-09 — judgment mode).
+"""Graduation filter (Phase 5, user decision 2026-10-09, judgment mode).
 
 Rule: FULL-SIZE paper entries open ONLY on graduated coins. Scouts
-(0.01 SOL, Phase 3) may still enter pre-graduation at tiny size — the
+(0.01 SOL, Phase 3) may still enter pre-graduation at tiny size, the
 filter never blocks scouts.
 
 "Graduated" = the bonding curve completed and the coin trades on a real
 DEX pool. Modern pump.fun graduations land on PumpSwap (not Raydium).
 
 Three-valued: True = graduated, False = known bonding-curve,
-None = unknown. Unknown FAILS CLOSED for full-size entries — the
+None = unknown. Unknown FAILS CLOSED for full-size entries, the
 user-approved rule is "not proven graduated = no full-size entry".
 A filter-code exception fails OPEN with a loud log, so a bug in this
 module can never silently halt entries (safety gates stay fail-closed;
 this is a judgment-mode profitability filter, not a safety gate).
 
 Sources, first hit wins:
-  1. Migration annotation — Phase 2 records pumpportal migration events
+  1. Migration annotation, Phase 2 records pumpportal migration events
      on state["seen"][mint]["extra"]["migration"], and milestone
      records carry migration_pool. A direct graduation event → True.
-  2. pump.fun "complete" flag — candidate extra["complete"] from the
+  2. pump.fun "complete" flag, candidate extra["complete"] from the
      pump.fun frontend feed: True = curve complete → True;
      False = still on the curve → False.
-  3. DexScreener venue — highest-liquidity pair dexId. DexScreener
-     reports the pump.fun bonding curve as dexId "pump" (exact match —
-     note "pumpswap" merely contains the substring) → False. Any
+  3. DexScreener venue, highest-liquidity pair dexId. DexScreener
+     reports the pump.fun bonding curve as dexId "pump" (exact match, note "pumpswap" merely contains the substring) → False. Any
      other non-empty venue is a real DEX pool → True. Absent → None.
      Read from card["dex"] when the caller threads it through, else one
      defensive live lookup (fail-soft; skipped under unit tests).
   4. Otherwise → None.
 
 Blocked full-size entries are journaled as ``graduation.blocked``
-events (INFO — routine filter hold, never an alert) so the weekly
+events (INFO, routine filter hold, never an alert) so the weekly
 review can report the counter. Journaling is fail-soft and skipped
 under unit tests (no test pollution of the live journal).
 
@@ -49,7 +48,7 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.graduation")
 
 # DexScreener dexId for the pump.fun bonding curve (NOT graduated).
-# Exact match only — "pumpswap" is a real DEX and merely contains "pump".
+# Exact match only, "pumpswap" is a real DEX and merely contains "pump".
 _BONDING_CURVE_DEXES = frozenset({"pump"})
 
 _SENTINEL = "sentinel"  # _live_dex default = do the real lookup
@@ -113,7 +112,7 @@ def is_graduated(state: Dict[str, Any], mint: str,
         mint = str(mint or "")
         if not mint:
             return None
-        # 1. Migration event — direct graduation evidence.
+        # 1. Migration event, direct graduation evidence.
         if _migration_recorded(state, mint):
             return True
         # 2. pump.fun "complete" flag.
@@ -144,7 +143,7 @@ def check(state: Dict[str, Any], degen: Any, mint: str,
     """Entry gate. Returns (allow, reason, graduation_state).
 
     Scouts always pass (tiny size). Unknown fails CLOSED for full-size
-    entries per the user-approved rule. Pure decision — no side
+    entries per the user-approved rule. Pure decision, no side
     effects; callers journal blocks via ``record_block``. Never raises.
     """
     try:
@@ -156,8 +155,8 @@ def check(state: Dict[str, Any], degen: Any, mint: str,
         if g is True:
             return True, "graduated", True
         if g is False:
-            return False, "bonding curve — not graduated", False
-        return False, "graduation unknown — not proven graduated", None
+            return False, "bonding curve, not graduated", False
+        return False, "graduation unknown, not proven graduated", None
     except Exception:
         logger.exception("graduation gate failed for %s", mint)
         return True, "check-error (fail-open)", None

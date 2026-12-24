@@ -1,4 +1,4 @@
-"""Tests for posttrade.py — every number below was computed by hand
+"""Tests for posttrade.py, every number below was computed by hand
 from the 10-close fixture in posttrade.demo_fixture() (see module docs).
 
 Fixture realized: degen 2.6, 0.4, 0.0, 1.8, 0.7 (sum 5.5)

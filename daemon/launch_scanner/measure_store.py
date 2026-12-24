@@ -5,7 +5,7 @@ Problem: ``proof.measure()`` and ``footprints.measure()`` record into
 the ``daemon_state`` journal blob. On a reboot the journal read can come
 back empty (``get_daemon_state`` returns {} on any read error); the
 throttled save then persists the empty blob and the keep=10 prune ages
-the populated rows out — the measurement ledger is wiped (observed:
+the populated rows out, the measurement ledger is wiped (observed:
 28 records -> 2).
 
 This module is the backstop: the same two ledgers are persisted as JSON
@@ -93,8 +93,7 @@ def _resolve_path(path: Optional[str]) -> Optional[str]:
 
 
 def load(path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
-    """Read the durable ledgers, TTL-pruned. Returns {} on any failure —
-    a missing/corrupt file is not an error, it just means no backstop."""
+    """Read the durable ledgers, TTL-pruned. Returns {} on any failure, a missing/corrupt file is not an error, it just means no backstop."""
     out: Dict[str, Dict[str, Any]] = {}
     p = _resolve_path(path)
     if not p:
@@ -128,8 +127,7 @@ def save(path: Optional[str], ledgers: Dict[str, Any]) -> bool:
     """Atomic, 0600 write of the ledgers. True on success. Never raises.
 
     Serializes fully BEFORE touching the filesystem, writes to a temp
-    file in the same directory, then os.replace()s it over the target —
-    a crash can never leave a partial/corrupt measurement.json."""
+    file in the same directory, then os.replace()s it over the target, a crash can never leave a partial/corrupt measurement.json."""
     p = _resolve_path(path)
     if not p:
         return False
@@ -188,7 +186,7 @@ def restore(state: Dict[str, Any],
             path: Optional[str] = None) -> bool:
     """Merge durable records into an empty/missing in-memory ledger.
 
-    Only acts when the blob's ledger is missing or empty — live
+    Only acts when the blob's ledger is missing or empty, live
     in-memory data is never overwritten. Used both at load time
     (run_once, after the journal read) and as the anti-clobber guard
     right before every save_daemon_state: NEVER persist an empty
@@ -238,7 +236,7 @@ def maybe_persist(state: Dict[str, Any],
             return False
         existing = load(p)
         # Normalize: load() drops empty ledgers, but merged always
-        # carries both keys — normalize before the equality check so
+        # carries both keys, normalize before the equality check so
         # unchanged content is not rewritten.
         existing = {k: existing.get(k, {}) for k in LEDGER_KEYS}
         cutoff = now - _LEDGER_TTL_S

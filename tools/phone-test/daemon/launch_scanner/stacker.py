@@ -89,7 +89,7 @@ def score_stacker(t: Dict) -> Dict:
 
     # --- Scored components (max 100) ---
 
-    # 1. 2x confirmation strength (30 pts) — closer to 2.0-2.5 = stronger
+    # 1. 2x confirmation strength (30 pts), closer to 2.0-2.5 = stronger
     if 2.0 <= mult <= 2.5:
         score += 30
         reasons.append(f"2x confirm ({mult:.1f}x) +30")

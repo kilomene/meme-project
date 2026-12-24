@@ -1,6 +1,6 @@
 """Per-wallet PnL grading for tracked smart-money wallets.
 
-Measurement only — grading NEVER auto-adds or removes wallets; the user
+Measurement only, grading NEVER auto-adds or removes wallets; the user
 decides via /smartadd / /smartremove.
 
 Pipeline (wired by the integration step, never by this module):
@@ -13,13 +13,13 @@ Pipeline (wired by the integration step, never by this module):
 2. Periodically (every ~10 scanner cycles is plenty) the scanner calls
    :func:`reconcile` with the launch_scanner daemon state. It anchors each
    unanchored buy to the milestone tracker's card-time mcap
-   (``state["milestone_watch"][mint]["anchor"]`` — the same anchor the
+   (``state["milestone_watch"][mint]["anchor"]``, the same anchor the
    pending-entry fix backfills) and reads that record's ``hit`` list and
    ``peak_mult`` for outcomes.
 
 Honesty notes:
 - Multiples are PEAK multiples of OUR card-time anchor within the
-  milestone tracker's 24h window — a measure of what the wallet's pick
+  milestone tracker's 24h window, a measure of what the wallet's pick
   did at its best, NOT the wallet's realized PnL (we don't see their
   exits). The metric "reached 2x" means "crossed 2x of our card anchor
   within 24h".
@@ -152,7 +152,7 @@ def reconcile(launch_state: Dict[str, Any], degen: Any = None) -> int:
 
     Anchors unanchored buys to the card-time mcap and refreshes
     ``hit_2x`` / ``peak_mult`` from the watch record. Watch records
-    expire after 24h — a buy whose watch is gone keeps its last recorded
+    expire after 24h, a buy whose watch is gone keeps its last recorded
     values (frozen at window end). Prunes buys older than
     ``_PRUNE_AFTER_DAYS``. Returns the number of buys updated. Never
     raises.
@@ -265,7 +265,7 @@ def format_grades(registry: Dict[str, Dict[str, Any]],
         g = grade_wallet(wallet, registry, degen, now)
         name = g["label"] or g["short"]
         if not g["buys_tracked"]:
-            lines.append("• %s — no buys in trailing %dd" % (
+            lines.append("• %s, no buys in trailing %dd" % (
                 name, int(window_days)))
             continue
         unanchored = g["buys_tracked"] - g["buys_graded"]
@@ -276,22 +276,22 @@ def format_grades(registry: Dict[str, Dict[str, Any]],
                     g["worst_mult"], _ago(g["last_active_ts"], now)))
         if unanchored:
             stat += " · %d uncarded" % unanchored
-        lines.append("• %s — %s" % (name, stat))
+        lines.append("• %s, %s" % (name, stat))
     lines.append("")
     lines.append("Multiples = peak multiple of our card anchor within "
                  "24h (measurement only, not realized PnL). Grading never "
-                 "adds/removes wallets — /smartadd / /smartremove decide.")
+                 "adds/removes wallets, /smartadd / /smartremove decide.")
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
 # Grade-weighted scoring (2026-10-09): the sniper's smart-wallet signal
-# used to count every tracked wallet equally — a wallet whose picks
+# used to count every tracked wallet equally, a wallet whose picks
 # consistently bleed counted the same as a proven picker. These weights
 # turn the grade ledger into a per-wallet multiplier.
 #
 # Skill metric: median peak multiple of our card-time anchor over the
-# trailing window (continuous, not the harsh binary 2x flag — a wallet
+# trailing window (continuous, not the harsh binary 2x flag, a wallet
 # whose picks reliably peak at 1.5x is skilled even if they rarely 2x).
 # The metric understates absolute skill (wallets buy before our card, so
 # their entries are better than our anchor) but the bias applies equally
@@ -299,12 +299,12 @@ def format_grades(registry: Dict[str, Dict[str, Any]],
 #
 # Honesty guards:
 # - Fewer than ``smart_grade_min_graded`` (default 5) graded buys ->
-#   weight 1.0 (not enough data — neutral, never punished).
+#   weight 1.0 (not enough data, neutral, never punished).
 # - Shrinkage toward 1.0: shrunk = (n*median + k*1.0)/(n+k), k default
 #   10. Small samples stay near neutral; the weight sharpens as history
 #   deepens.
 # - Clamped to [0.5, 1.5]: modest by design. With today's thin history
-#   (2 graded wallets) the differentiation is small — and that's honest.
+#   (2 graded wallets) the differentiation is small, and that's honest.
 # - Score-only: weights feed the sniper rank, never the safety gate.
 # ---------------------------------------------------------------------------
 

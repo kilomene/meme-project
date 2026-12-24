@@ -1,15 +1,15 @@
-"""General Solana transaction parsing — pure stdlib.
+"""General Solana transaction parsing, pure stdlib.
 
 Decodes a getTransaction result in any of the encodings the RPC
 serves:
 
-* "jsonParsed" — instructions already parsed by the RPC; account
+* "jsonParsed", instructions already parsed by the RPC; account
   keys arrive as objects {pubkey, signer, source, writable}
   (source "transaction" or "lookupTable") on current RPC versions,
   or as plain strings on older ones.
-* "json" — instructions in raw form (programIdIndex / account
+* "json", instructions in raw form (programIdIndex / account
   indexes / base58 data); account keys are plain strings.
-* "base64" — the raw wire transaction; the message is parsed
+* "base64", the raw wire transaction; the message is parsed
   locally (legacy and v0 fully; see _parse_wire_message).
 
 Versioned transactions and address lookup tables: the message's
@@ -18,7 +18,7 @@ resolver (table address -> [addresses] or None). Resolution is
 fail-closed, mirroring broker/memecoin/execution/tx.py's
 versioned_tx_loaded_account_keys: a lookup table that cannot be
 resolved, or an index out of range, leaves the transaction
-"unverified" with the account list marked incomplete — never a
+"unverified" with the account list marked incomplete, never a
 partial account set presented as complete. When the RPC already
 resolved the loaded addresses (jsonParsed accountKeys with source
 "lookupTable", or meta.loadedAddresses) those are used directly
@@ -29,10 +29,10 @@ see account_decoder.lookup_table_addresses_from_account_data.
 
 Transaction versions: legacy, 0 and 1 are all seen on mainnet
 (v1 carries its compute budget inline as Message.config,
-SIMD-0385 — the repo's tx.py documents the model in
+SIMD-0385, the repo's tx.py documents the model in
 tx_version_from_bytes). The jsonParsed/json paths decode every
 version opaquely. The wire path decodes legacy and v0 fully; a v1
-wire message is reported "unknown" with a note — the v1 wire
+wire message is reported "unknown" with a note, the v1 wire
 layout of Message.config was not verified for this decoder
 version, and a layout must never be guessed.
 
@@ -40,7 +40,7 @@ Every decoded transaction carries signature, slot, block time
 (when available), program ids, instruction info, relevant account
 addresses, decoded event type, raw or referenced transaction data,
 decoder version and validation status. A transaction that cannot
-be decoded confidently is "unknown"/"unverified" — never an
+be decoded confidently is "unknown"/"unverified", never an
 invented event.
 """
 import base64
@@ -56,7 +56,7 @@ _VERSION_PREFIX_MASK = 0x80
 
 
 # ---------------------------------------------------------------------
-# Short-vector (compact-u16) codec — Solana wire format
+# Short-vector (compact-u16) codec, Solana wire format
 # ---------------------------------------------------------------------
 
 def _read_shortvec(data, offset):
@@ -244,7 +244,7 @@ def resolve_address_table_lookups(lookups, resolver):
     `resolver` takes a table address (base58) and returns its
     addresses (base58 list) or None. Returns (loaded_accounts,
     status, notes) where loaded_accounts are in message order
-    (writable then readonly per lookup — the same order
+    (writable then readonly per lookup, the same order
     tx.py::versioned_tx_loaded_account_keys uses). A lookup that
     cannot be resolved, or an index out of range, yields status
     "unverified" and an incomplete list; the caller must not
@@ -418,7 +418,7 @@ def decode_transaction(tx, resolver=None):
 
     `tx` is the RPC result object: {"slot", "blockTime",
     "transaction": {"message": {...}, "signatures": [...]},
-    "meta": {...}} — message in jsonParsed, json or base64 form
+    "meta": {...}}, message in jsonParsed, json or base64 form
     (base64 arrives as transaction: [b64, "base64"]). `resolver`
     is an optional address-lookup-table resolver callable (see
     resolve_address_table_lookups); it is only consulted when the
@@ -428,8 +428,8 @@ def decode_transaction(tx, resolver=None):
     Validation: "verified" only when the message, the full account
     list (static + ALT-loaded), the meta, AND every instruction
     parsed with no gaps (an instruction for a program this core
-    decoder does not know — e.g. the pump.fun program, which the
-    sibling pumpfun decoder owns — leaves the transaction
+    decoder does not know, e.g. the pump.fun program, which the
+    sibling pumpfun decoder owns, leaves the transaction
     "unverified" at this layer, with the per-instruction statuses
     carrying the detail); "unverified" when ALT resolution failed,
     the meta is missing, or any instruction is unknown/unverified;

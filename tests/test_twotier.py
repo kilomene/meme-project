@@ -69,8 +69,7 @@ class _Adapter:
 
 def _enter(sc, d, state=None, price=0.001):
     state = state if state is not None else {"degen_positions": {}}
-    # Graduation evidence so the Phase 5 filter lets the entry through —
-    # these tests are about the two-tier leg split, not graduation.
+    # Graduation evidence so the Phase 5 filter lets the entry through, # these tests are about the two-tier leg split, not graduation.
     card = {"entry": None, "note": "", "tier": "early",
             "source": "pumpfun", "extra": {"complete": True}}
     ad = _Adapter(price=price)
@@ -221,7 +220,7 @@ class TwoTierExitsTest(unittest.TestCase):
                                    places=9)
 
     def test_legacy_position_uses_global_defaults(self):
-        # Pre-two-tier position: no leg/volume/max_hold keys — must
+        # Pre-two-tier position: no leg/volume/max_hold keys, must
         # behave exactly like the old code.
         now = time.time()
         state = {"degen_positions": {

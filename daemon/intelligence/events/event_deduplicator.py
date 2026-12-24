@@ -1,13 +1,13 @@
 """Duplicate-event detection (Phase 8, 2026-11-22).
 
-Duplicate delivery — the same event from two providers, or a
-replayed observation — must produce ONE stored event. Identity is
+Duplicate delivery, the same event from two providers, or a
+replayed observation, must produce ONE stored event. Identity is
 the deterministic event ID (signature + slot); the store is the
 authoritative check and this in-memory set is the fast path.
 
 The set is bounded (default 100k IDs, FIFO eviction) so a
 long-running process cannot grow without limit; eviction only
-affects the fast path — the store check still catches duplicates.
+affects the fast path, the store check still catches duplicates.
 """
 
 from __future__ import annotations

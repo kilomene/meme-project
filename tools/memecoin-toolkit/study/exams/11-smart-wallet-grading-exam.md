@@ -1,15 +1,15 @@
-# Exam — Smart-Wallet Grading
+# Exam, Smart-Wallet Grading
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR:** ≥85% — at least **17 of 20** correct
+- **PASS BAR:** ≥85%, at least **17 of 20** correct
 - **Conditions:** Closed-book. Synthetic data only. Answer from the toolkit's README/module alone.
 
 ---
 
 ## QUESTIONS
 
-### Multiple choice (Q1–Q8) — choose the one correct option
+### Multiple choice (Q1–Q8), choose the one correct option
 
 **Q1.** Which lag gains does `follow()` accept?
 - A. Any non-negative float
@@ -20,13 +20,13 @@
 **Q2.** How is a copier's entry price determined?
 - A. Exactly entry price × (1 + lag gain)
 - B. The average of the prints around the target level
-- C. The first path print at or above the target level — overshoot is charged to the copier
+- C. The first path print at or above the target level, overshoot is charged to the copier
 - D. The wallet's own entry price, adjusted by a fixed fee
 
 **Q3.** The lag level is never reached on the price path. What happens?
 - A. The copier enters at the last print anyway
 - B. The copier enters at the highest print
-- C. The follow returns `None` — a skip, never a chased entry
+- C. The follow returns `None`, a skip, never a chased entry
 - D. A `ValueError` is raised
 
 **Q4.** In plain `follow()`, when does the copier exit?
@@ -38,7 +38,7 @@
 **Q5.** Before any "several wallets agree" signal is counted, wallets are collapsed into independent actors by what key?
 - A. Mint
 - B. Entry timestamp, to the nearest minute
-- C. Funder — wallets sharing a funder count as one actor
+- C. Funder, wallets sharing a funder count as one actor
 - D. Wallet name prefix
 
 **Q6.** `grade_weight()` clamps its result to which interval, and what weight does the neutral prior (0.0) produce?
@@ -59,7 +59,7 @@
 - C. Follow count only
 - D. Average realised fraction, then name
 
-### True / False with justification (Q9–Q12) — state True or False AND justify in one sentence
+### True / False with justification (Q9–Q12), state True or False AND justify in one sentence
 
 **Q9.** Path points printed before the wallet's own buy can trigger a copier's follow entry.
 
@@ -71,7 +71,7 @@
 
 ### Short answer (Q13–Q17)
 
-**Q13.** This lab grades a wallet by the copier's result, not the wallet's own result. Why — what does the wallet's own hold-to-the-end fraction fail to capture?
+**Q13.** This lab grades a wallet by the copier's result, not the wallet's own result. Why, what does the wallet's own hold-to-the-end fraction fail to capture?
 
 **Q14.** On the demo path (1.00 → 1.20 → 1.60 → 2.10 → 1.40 → 0.40), why does the +15% copier pay 1.20 rather than exactly 1.15?
 
@@ -81,7 +81,7 @@
 
 **Q17.** Define `independence_ratio()`. What does it return for an empty wallet set?
 
-### Compute it (Q18–Q20) — show your working
+### Compute it (Q18–Q20), show your working
 
 **Q18.** Using `grade_weight(n, avg, prior=0.0, m=10)`: compute the weight for a new wallet with n = 2 follows averaging +0.90.
 
@@ -93,35 +93,35 @@
 
 ## ANSWER KEY
 
-**Q1. B** — Only the three documented lag gains are legal; an undocumented lag raises `ValueError` (and that propagates through `simulate_follows`).
+**Q1. B**, Only the three documented lag gains are legal; an undocumented lag raises `ValueError` (and that propagates through `simulate_follows`).
 
-**Q2. C** — Entry is the first print at/above the target (an exact print counts); the copier pays the print, not the target.
+**Q2. C**, Entry is the first print at/above the target (an exact print counts); the copier pays the print, not the target.
 
-**Q3. C** — Fail-closed: an unreached level is a skip (`None`); an empty path is likewise a skip.
+**Q3. C**, Fail-closed: an unreached level is a skip (`None`); an empty path is likewise a skip.
 
-**Q4. B** — Every plain follow exits at the last path point, which is why a run-then-die path punishes larger lags.
+**Q4. B**, Every plain follow exits at the last path point, which is why a run-then-die path punishes larger lags.
 
-**Q5. C** — `group_wallets` keys on funder; `convergence_count` is the number of distinct funders.
+**Q5. C**, `group_wallets` keys on funder; `convergence_count` is the number of distinct funders.
 
-**Q6. B** — `weight = clamp(1.0 + shrunk, 0.5, 1.5)` and prior 0.0 gives shrunk = 0 at n = 0, i.e. weight 1.0.
+**Q6. B**, `weight = clamp(1.0 + shrunk, 0.5, 1.5)` and prior 0.0 gives shrunk = 0 at n = 0, i.e. weight 1.0.
 
-**Q7. C** — Muted iff `n_follows >= 10 and avg_realized <= -0.20`; exactly 10 at exactly −0.20 is muted.
+**Q7. C**, Muted iff `n_follows >= 10 and avg_realized <= -0.20`; exactly 10 at exactly −0.20 is muted.
 
-**Q8. B** — Weight first, then follow count (evidence), then name as the final tie-break.
+**Q8. B**, Weight first, then follow count (evidence), then name as the final tie-break.
 
-**Q9. False** — Pre-buy path points are explicitly ignored; only prints at/after the wallet's buy are considered.
+**Q9. False**, Pre-buy path points are explicitly ignored; only prints at/after the wallet's buy are considered.
 
-**Q10. False** — Fail-closed in the other direction: a funder-less (or empty-funder) wallet is treated as its own funder and never merged; unknown funding never creates a pack.
+**Q10. False**, Fail-closed in the other direction: a funder-less (or empty-funder) wallet is treated as its own funder and never merged; unknown funding never creates a pack.
 
-**Q11. False** — `stop_fraction` must lie in the open interval (0, 1); both 0 and 1 are rejected.
+**Q11. False**, `stop_fraction` must lie in the open interval (0, 1); both 0 and 1 are rejected.
 
-**Q12. False** — It returns `None` on empty input; there is no median of nothing.
+**Q12. False**, It returns `None` on empty input; there is no median of nothing.
 
-**Q13.** The wallet's own fraction assumes the wallet's entry price and timing. A copier necessarily arrives later, pays a higher (lag-triggered) entry, and holds to the same end — on a run-then-die path the wallet can show a gain while every lagged copy loses. Grading the wallet by its own result would certify signals that lose money for anyone who could actually act on them.
+**Q13.** The wallet's own fraction assumes the wallet's entry price and timing. A copier necessarily arrives later, pays a higher (lag-triggered) entry, and holds to the same end, on a run-then-die path the wallet can show a gain while every lagged copy loses. Grading the wallet by its own result would certify signals that lose money for anyone who could actually act on them.
 
-**Q14.** The target is 1.00 × 1.15 = 1.15, but entry is the first *print* at or above the target. The prints after entry are 1.20, 1.60, … — the first print ≥ 1.15 is 1.20, and the overshoot (1.20 vs 1.15) is charged to the copier.
+**Q14.** The target is 1.00 × 1.15 = 1.15, but entry is the first *print* at or above the target. The prints after entry are 1.20, 1.60, …, the first print ≥ 1.15 is 1.20, and the overshoot (1.20 vs 1.15) is charged to the copier.
 
-**Q15.** It is the wallet's own realised fraction minus the copier's realised fraction at that lag — the fraction of the move the delay cost. It is `None` when the copier never entered (lag level unreached), because there is no copier fraction to subtract.
+**Q15.** It is the wallet's own realised fraction minus the copier's realised fraction at that lag, the fraction of the move the delay cost. It is `None` when the copier never entered (lag level unreached), because there is no copier fraction to subtract.
 
 **Q16.** Shrunk average = (n·avg + m·prior)/(n + m); with n = 2 and m = 10 the prior contributes 10/12 of the blend, so two lucky (or unlucky) follows move the weight only slightly from neutral 1.0. This stops thin evidence from producing extreme weights; the weight earns its distance from 1.0 only as follow count grows.
 
@@ -140,6 +140,6 @@
 - **Multiple choice (Q1–Q8):** 1 point for the correct letter only; no partial credit.
 - **True/False with justification (Q9–Q12):** 1 point only if BOTH the verdict and the justification are correct. A correct verdict with a wrong or missing reason scores 0.
 - **Short answer (Q13–Q17):** 1 point if the answer states the mechanism named in the key (wording may differ). Answers that restate the question or give a plausible-but-different mechanism score 0.
-- **Compute it (Q18–Q20):** 1 point for the correct final value(s) with working shown that follows the toolkit's formula. Correct working with a single arithmetic slip scores 0 — recompute before submitting. Multi-part questions require every part correct.
+- **Compute it (Q18–Q20):** 1 point for the correct final value(s) with working shown that follows the toolkit's formula. Correct working with a single arithmetic slip scores 0, recompute before submitting. Multi-part questions require every part correct.
 - **Pass rule:** ≥85% = **17 or more of 20**. 16 or fewer is a fail.
 - **On a fail:** re-study the toolkit note/README, re-derive every missed computation by hand, and retake the full exam (not just the missed questions) no sooner than the next study session.

@@ -7,7 +7,7 @@ Per close it records: hold time, close multiple, peak multiple,
 time-to-peak, and dump speed (multiples lost per hour from peak to
 close). The dataset lives in runtime state (``<home>/launch_scanner/
 exit_clock.json``, 0600, atomic writes), bounded (1000 records) with a
-7-day TTL — mirroring the proof/footprint stores.
+7-day TTL, mirroring the proof/footprint stores.
 
 MEASUREMENT ONLY. Two observation hooks, zero behavior change:
   - note_price(mint, price_sol, ts): called from the exit loop for open
@@ -122,7 +122,7 @@ def note_price(mint: str, price_sol: float, ts: float) -> None:
     """Observe an open position's price (exit-loop hook).
 
     Tracks the peak price + its timestamp per mint so record_close can
-    compute time-to-peak. Pure observation — never raises, never
+    compute time-to-peak. Pure observation, never raises, never
     affects the exit loop.
     """
     try:
@@ -164,7 +164,7 @@ def record_close(degen: Any, mint: str, entry_ts: float, entry_px: float,
 
         # Time-to-peak from the in-memory peak watch; unknown (None)
         # when the watch never saw this mint (e.g. daemon restarted
-        # mid-position) — recorded distinctly, never guessed.
+        # mid-position), recorded distinctly, never guessed.
         peak_info = _PEAKS.pop(mint, None)
         time_to_peak_h: Optional[float] = None
         dump_per_h: Optional[float] = None

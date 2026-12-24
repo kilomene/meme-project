@@ -1,4 +1,4 @@
-"""Base58 (Bitcoin alphabet) encode/decode — pure stdlib.
+"""Base58 (Bitcoin alphabet) encode/decode, pure stdlib.
 
 No `base58` package exists in the venv and the AGT prefix cannot be
 assumed to have the venv's packages, so the decoders carry their own

@@ -4,7 +4,7 @@ MemecoinAdapter chain plumbing.
 
 No network in this file: every chain adapter is constructed with
 injected `quotes` (dict), never the default public sources. Dummy hex
-keys only — nothing real. Environment mutations are scoped per-test
+keys only, nothing real. Environment mutations are scoped per-test
 via _EnvGuard so nothing leaks between tests.
 """
 
@@ -43,7 +43,7 @@ from broker.memecoin.wallet import (
     build_key_provider,
 )
 
-# Dummy key material for tests — never a real secret.
+# Dummy key material for tests, never a real secret.
 _DUMMY_KEY = "0x" + "ab" * 32
 _DUMMY_KEY_2 = "0x" + "cd" * 32
 _TOKEN = "0x" + "11" * 20  # valid EVM address shape
@@ -518,7 +518,7 @@ class TestMemecoinConfigValidation(unittest.TestCase):
 
     def test_chains_env_override(self):
         from config.config import MemecoinConfig
-        with _EnvGuard(MEMECOIN_CHAINS="solana, base ,hyperliquid"):
+        with _EnvGuard(MEMECOIN_CHAINS="solana, base,hyperliquid"):
             cfg = MemecoinConfig()
             self.assertEqual(cfg.chains, ["solana", "base", "hyperliquid"])
 

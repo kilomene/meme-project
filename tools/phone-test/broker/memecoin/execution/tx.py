@@ -94,7 +94,7 @@ def signature_str(tx) -> str:
 
 
 # ---------------------------------------------------------------------
-# Versioned (v0) transactions — Jupiter's swap API returns base64
+# Versioned (v0) transactions, Jupiter's swap API returns base64
 # versioned transactions. Legacy builders above cannot represent
 # them (address lookup tables, v0 message). These helpers mirror
 # the legacy ones: deserialize -> sign -> serialize.
@@ -102,7 +102,7 @@ def signature_str(tx) -> str:
 
 # Program ids a Jupiter swap transaction is allowed to touch. Any
 # other program id in a swap tx is refused before signing (the swap
-# tx the API returns is trusted as built — this is the check that
+# tx the API returns is trusted as built, this is the check that
 # it only touches the expected programs).
 JUPITER_AGGREGATOR_PROGRAM_ID = \
     "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
@@ -149,8 +149,7 @@ def deserialize_versioned_tx(b64_tx: str):
 def sign_versioned_tx(vtx, keypair):
     """Sign a versioned transaction with one keypair.
 
-    solders 0.20 has no in-place sign on VersionedTransaction —
-    signing happens at construction — so this rebuilds the
+    solders 0.20 has no in-place sign on VersionedTransaction, signing happens at construction, so this rebuilds the
     transaction from its message with the keypair (deterministic
     Ed25519: the rebuilt signature equals a constructor-signed one
     byte for byte). Returns (signed_vtx, signature_bytes)."""
@@ -216,7 +215,7 @@ def check_swap_tx(vtx, payer: str, input_mint: str,
       * any instruction uses a program outside the allowlist,
       * the expected input/output mints do not appear among the
         transaction's accounts.
-    Multi-hop routes may touch intermediate mints — those are not
+    Multi-hop routes may touch intermediate mints, those are not
     rejected, only the program allowlist is strict. Never raises on
     a clean tx."""
     _require_solders()
@@ -224,17 +223,17 @@ def check_swap_tx(vtx, payer: str, input_mint: str,
     if not keys or keys[0] != payer:
         raise BrokerError(
             BROKER_UNAVAILABLE,
-            "swap transaction fee payer is not our wallet — "
+            "swap transaction fee payer is not our wallet, "
             "refusing to sign")
     for pid in versioned_tx_program_ids(vtx):
         if pid not in _ALLOWED_SWAP_PROGRAM_IDS:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "swap transaction uses unexpected program %s — "
+                "swap transaction uses unexpected program %s, "
                 "refusing to sign" % pid)
     for mint in (input_mint, output_mint):
         if mint and mint not in keys:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "swap transaction does not touch expected mint %s — "
+                "swap transaction does not touch expected mint %s, "
                 "refusing to sign" % mint[:16])

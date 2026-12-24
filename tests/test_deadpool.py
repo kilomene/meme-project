@@ -2,12 +2,12 @@
 
 Two coupled bugs (2026-10-05):
 1. `_manage_exits` skipped any position whose quote was missing
-   (`continue` before every exit check) — a dead pool could never
+   (`continue` before every exit check), a dead pool could never
    close. Now: when the market feed is healthy for other coins in the
    same cycle but one pool is specifically dead, the time stop fires
    at ~0 ("dead_pool") instead of skipping forever.
 2. `run_once()` reloaded daemon state from disk every cycle while the
-   full save was throttled to 300s — position keys added/removed in a
+   full save was throttled to 300s, position keys added/removed in a
    non-save cycle were lost on the next reload, orphaning broker
    tickets (never closable) and resurrecting closed ones (zombie close
    retries every cycle). degen_positions key changes now trigger an
@@ -18,7 +18,7 @@ Phase 1b (2026-10-09):
    position past its time stop closes even when its own quote is gone,
    as reason "pool_gone" at ~0.0. Feed health no longer rests on
    market_alive alone (which conflated "all my tracked pools are dead"
-   with "the feed is down") — SOL is always registered on a fresh
+   with "the feed is down"), SOL is always registered on a fresh
    adapter, so its quote is an independent feed check. A feed outage
    still never mass-closes positions.
 4. Broker orphan tickets (held by the paper broker, absent from every
@@ -305,7 +305,7 @@ class OrphanReconcileTests(unittest.TestCase):
         self.assertEqual(published, [])
 
     def test_young_quoteless_orphan_gets_grace_period(self):
-        # A just-opened orphan may simply not be indexed yet — the entry
+        # A just-opened orphan may simply not be indexed yet, the entry
         # path creates the broker ticket BEFORE recording scanner state,
         # so a crash in that window strands a young orphan. Never
         # pool-gone-close inside the grace period.

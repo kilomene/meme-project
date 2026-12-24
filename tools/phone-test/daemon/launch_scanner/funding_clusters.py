@@ -7,8 +7,8 @@ code may READ for display (e.g. dossier surfacing); no caller may
 turn a cluster into a decision input without a separate, explicit,
 user-approved change.
 
-Idea: a fresh wallet's FIRST funder — the wallet that first sent it
-SOL — almost always belongs to whoever operates the wallet. Wallets
+Idea: a fresh wallet's FIRST funder, the wallet that first sent it
+SOL, almost always belongs to whoever operates the wallet. Wallets
 that share a first funder (directly, or through a funding chain) are
 therefore probably one actor running many wallets. Clustering is
 union-find over wallet -> funder mappings.
@@ -27,7 +27,7 @@ A wallet whose funder is null is ATTEMPTED-but-unknown (resolution
 failed or the wallet has too much history to reach its first tx);
 it forms no cluster. A cluster exists only where >= 2 TRACKED
 wallets (wallets present in "funders") land in one union-find
-component. Singles return None from cluster_of() — being tracked is
+component. Singles return None from cluster_of(), being tracked is
 not the same as being clustered.
 
 cluster_id is derived from the component's ultimate funder (walk
@@ -38,13 +38,13 @@ not rename the cluster. When a component has no resolvable root
 Resolution (resolve_first_funder): Helius RPC
 getSignaturesForAddress walked newest -> oldest via `before`
 cursors (bounded pages), then getTransaction (jsonParsed) on the
-OLDEST signature, parsed for the earliest funding transfer — a
+OLDEST signature, parsed for the earliest funding transfer, a
 parsed system transfer / createAccount whose destination is the
 wallet; its source is the funder (the bundle.py pattern). Fallback:
 the tx fee payer when it differs from the wallet (the deployers.py
 heuristic). Key loading prefers the DISCOVERY key
 (HELIUS_API_KEY_DISCOVERY env / helius/api_key_discovery file) and
-falls back to the main key — this is batch/background work and must
+falls back to the main key, this is batch/background work and must
 not contend with live signals; key values are never logged. Any
 error, timeout, or malformed input resolves to None (unknown):
 this module never raises into callers.
@@ -360,7 +360,7 @@ def cluster_of(wallet):
 
 def clusters_for_wallets(wallets):
     """{wallet: cluster_of(wallet)} for the clustered subset of a
-    wallet list — the dossier-surfacing helper. Never raises."""
+    wallet list, the dossier-surfacing helper. Never raises."""
     out = {}
     try:
         for w in wallets or []:
@@ -409,7 +409,7 @@ def stats():
 
 def _helius_key():
     """Discovery key first (batch work must not contend with live
-    signals), main key fallback — the reserves.py pattern. The value
+    signals), main key fallback, the reserves.py pattern. The value
     is never logged or returned to callers."""
     for env, fn in (("HELIUS_API_KEY_DISCOVERY", "api_key_discovery"),
                     ("HELIUS_API_KEY", "api_key")):
@@ -456,7 +456,7 @@ def parse_funder_from_tx(tx, wallet):
     """Pure: the first funder of `wallet` visible in one parsed tx.
 
     Looks through top-level AND inner instructions for a parsed
-    system transfer (or createAccount) INTO the wallet — that
+    system transfer (or createAccount) INTO the wallet, that
     source is the funder (bundle.py pattern). Fallback: the fee
     payer (accountKeys[0]) when it is not the wallet itself
     (deployers.py heuristic). None when nothing qualifies.
@@ -554,7 +554,7 @@ def seed_from_deployer_funders(path=None):
     launch_scanner/deployer_funders.json cache. Its null entries are
     deliberately NOT imported: that cache's resolver never requested
     jsonParsed transactions, so its nulls mean 'not parsed', not
-    'no funder' — those wallets stay eligible for real resolution.
+    'no funder', those wallets stay eligible for real resolution.
     Returns the number of mappings imported. Never raises."""
     try:
         path = path or os.path.join(

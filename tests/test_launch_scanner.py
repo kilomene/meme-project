@@ -5,10 +5,10 @@ Test-repair note (2026-10-23): state isolation added at import time
 (same pattern as tests/test_killswitch.py, tests/test_mirror.py and
 tests/test_veto_log.py). _paper_enter's killswitch gate (added
 2026-10-15, after this suite was written) does a bare
-``import killswitch`` — resolvable only when daemon/launch_scanner is
+``import killswitch``, resolvable only when daemon/launch_scanner is
 on sys.path, which every production entry script arranges
 (scripts/degen-feed, scripts/grad-trader, ...) but this suite never
-did — and it reads $FOREX_AGENT_HOME/killswitch/state.json, where the
+did, and it reads $FOREX_AGENT_HOME/killswitch/state.json, where the
 live main lane has been halted since 2026-10-15. Without isolation
 both PaperEntryTest entries died at the gate with "killswitch gate
 error" before any entry logic ran. PaperEntryTest also stubs the veto
@@ -66,11 +66,11 @@ def _degen(**kw):
                 early_alert_max_per_window=10,
                 early_alert_window_seconds=300.0,
                 # Hermetic: the feedback scan reads the real paper-outcome
-                # dataset by default — unit tests must never depend on
+                # dataset by default, unit tests must never depend on
                 # (or publish from) live HOME state.
                 feedback_enabled=False,
                 # Same for the weekly review card: it reads the live
-                # dataset and publishes — unit scans stay silent.
+                # dataset and publishes, unit scans stay silent.
                 review_enabled=False)
     base.update(kw)
     return SimpleNamespace(**base)
@@ -327,7 +327,7 @@ class PaperEntryTest(unittest.TestCase):
         # seconds-to-minutes) based on the network. Established suite
         # style: test_grad/test_ceo/test_mirror stub their module's
         # veto dependency to a passing result the same way. The
-        # killswitch gate is NOT stubbed — it reads the temp
+        # killswitch gate is NOT stubbed, it reads the temp
         # FOREX_AGENT_HOME set at import, where no lane is halted.
         from daemon.launch_scanner import veto as veto_mod
         self._veto_patch = patch.object(
@@ -435,7 +435,7 @@ class LaunchCardTest(unittest.TestCase):
              "chain": "base", "mint": "0xABC", "symbol": "BASE",
              "name": "", "url": "https://dexscreener.com/x",
              "usd_market_cap": 200000, "age_minutes": 0,
-             "entry": None, "note": "alert only — paper engine prices Solana"}
+             "entry": None, "note": "alert only, paper engine prices Solana"}
         text = alerts.format_alert(e)
         self.assertIn("0xABC", text)
         self.assertIn("alert only", text)
@@ -562,8 +562,7 @@ class TwoStageFlowTest(unittest.TestCase):
     def test_consider_emits_early_alert_not_confirmed(self):
         from agent import events as event_bus
         from daemon.launch_scanner import safety
-        # Strict fail-closed: the instant CA needs a LIVE safety screen —
-        # flash-disabled no longer emits. Mock the screen as passing.
+        # Strict fail-closed: the instant CA needs a LIVE safety screen, # flash-disabled no longer emits. Mock the screen as passing.
         # Sniper tier: threshold 0 stages everything tier-1; the flush
         # publishes highest-rank-first through the standing cap.
         d = _degen(early_safety_flash=True, sniper_tier_threshold=0.0)
@@ -660,7 +659,7 @@ class TwoStageFlowTest(unittest.TestCase):
 
     def test_confirmed_card_passes_event_validation(self):
         # Regression: launch.detected must declare every field _on_launch
-        # sets — the bus rejects unknown fields, and the judge was
+        # sets, the bus rejects unknown fields, and the judge was
         # crashing on every real confirmation (judge failed in prod logs).
         from agent import events as event_bus
         from agent.events.bus import validate_event
@@ -746,7 +745,7 @@ class TwoStageFlowTest(unittest.TestCase):
              "evidence": {"gain_mult": 2.5, "rising_polls": 3,
                           "vol_m5": 8000, "liquidity": 25000,
                           "buys_m5": 30, "sells_m5": 6},
-             "upside": "micro-cap — 10x = $300k", "url": "u"}
+             "upside": "micro-cap, 10x = $300k", "url": "u"}
         text = alerts._launch(e)
         self.assertIn("👀 WATCH", text)
         self.assertIn("CA: MINT1", text)
@@ -827,7 +826,7 @@ class FlashSpamLogstreamTest(unittest.TestCase):
 
     def test_flash_disabled_is_fail_closed(self):
         # Disabling the flash safety screen disables instant CAs
-        # entirely — no screen ran, so no CA may drop. The coin stays a
+        # entirely, no screen ran, so no CA may drop. The coin stays a
         # silent candidate and can still reach the confirmed stage.
         from agent import events as event_bus
         from daemon.launch_scanner import safety
@@ -842,8 +841,7 @@ class FlashSpamLogstreamTest(unittest.TestCase):
         self.assertIn("MINT1", state["candidates"])
 
     def test_scan_seeds_hyperliquid_baseline_silently(self):
-        # An empty HL baseline + a full-book feed must seed silently —
-        # never fire the whole existing book as "new listings" (the
+        # An empty HL baseline + a full-book feed must seed silently, # never fire the whole existing book as "new listings" (the
         # 2026-09-23 alert storm: ~500 bogus listing cards).
         from agent import events as event_bus
         from daemon.launch_scanner import sources
@@ -885,7 +883,7 @@ class FlashSpamLogstreamTest(unittest.TestCase):
         self.assertEqual(detected[0]["symbol"], "CCC")
 
     def test_listing_without_mint_skips_instant_card(self):
-        # CEX listings carry no CA — no instant card (the confirmed
+        # CEX listings carry no CA, no instant card (the confirmed
         # listing card is the whole signal). Still becomes a candidate.
         from agent import events as event_bus
         from daemon.launch_scanner import safety
@@ -963,7 +961,7 @@ class FlashSpamLogstreamTest(unittest.TestCase):
         self.assertEqual(state["early_digest"], [])
 
     # -- digest quality gate ------------------------------------------
-    # The spam-guard digest ALSO drops CAs — so the quality gate must run
+    # The spam-guard digest ALSO drops CAs, so the quality gate must run
     # before digest queuing, not just before the instant card. Unknown /
     # failed / low-score coins can NEVER enter the digest.
     def _tripped_degen(self, **kw):
@@ -1000,7 +998,7 @@ class FlashSpamLogstreamTest(unittest.TestCase):
             self.sc._consider(cfg, None, state,
                               _pump_coin(mint="BAD1", symbol="BAD1",
                                          usd_market_cap=15000.0))
-        pub.assert_not_called()  # held silently — never queued, never sent
+        pub.assert_not_called()  # held silently, never queued, never sent
         self.assertEqual(state.get("early_digest", []), [])
         self.assertIn("BAD1", state["candidates"])  # still tracked
 
@@ -1372,7 +1370,7 @@ class DailyBreakerTest(unittest.TestCase):
 # regression tests for the 2026-09-23 hardening pass
 # ----------------------------------------------------------------------
 class RunnerCadenceTest(unittest.TestCase):
-    """Duplicate/cached pair-stats polls must be neutral — they must not
+    """Duplicate/cached pair-stats polls must be neutral, they must not
     reset the rising streak, or real runners can never confirm."""
 
     def _judge(self):
@@ -1442,7 +1440,7 @@ class HyperliquidQualifyTest(unittest.TestCase):
         state = {}
         tier = self.sc._qualify(d, self._listing("PURR"), self._entry(),
                                time.time(), state)
-        self.assertIsNone(tier)  # baseline — no alert on startup
+        self.assertIsNone(tier)  # baseline, no alert on startup
         self.assertIn("PURR", state["hl_tokens"])
 
     def test_new_listing_after_seed_alerts_once(self):

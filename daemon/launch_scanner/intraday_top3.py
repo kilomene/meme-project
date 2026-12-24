@@ -1,25 +1,25 @@
-"""Intraday proof-gated Top 3 (Phase 4, user decision 2026-10-09 — judgment mode).
+"""Intraday proof-gated Top 3 (Phase 4, user decision 2026-10-09, judgment mode).
 
 Event-driven single-coin pick cards: the moment a confirmed runner passes
 ALL gates, a 🎯 TOP 3 card drops intraday. Max ~5 picks/day, per-coin 6h
-cooldown, ZERO forced picks — on days nothing qualifies, nothing drops
+cooldown, ZERO forced picks, on days nothing qualifies, nothing drops
 (never "best of the worst").
 
 Judgment-mode gates (the Friday verdict earned no gates):
   (a) safety: known score >= 1/100 with no hard-gate failures; UNVETTED
       confirmed coins are allowed but labeled UNVETTED plainly (the
-      confirmed lane itself admits them — user decision 2026-09-28);
-  (b) holder-concentration proof check must not FAIL — a fail blocks the
+      confirmed lane itself admits them, user decision 2026-09-28);
+  (b) holder-concentration proof check must not FAIL, a fail blocks the
       pick, "unknown" is allowed with an honest "?" on the card. The LP
       check is dead (0% coverage, ignored); distribution is WATCH-only
       (never fires, not gated on).
 
 Ranking reuses ``toppicks.composite`` (sniper/winner/holder/smart/
-fingerprint) for the score + "why" line — no new ranking invented.
+fingerprint) for the score + "why" line, no new ranking invented.
 
 Alert-only: picks NEVER open positions (scouts handle entries; the
 existing daily Top Picks are never auto-traded and neither is this).
-Composes with (never bypasses) the 4/hour instant cap — a cap-tripped
+Composes with (never bypasses) the 4/hour instant cap, a cap-tripped
 pick is skipped for this cycle WITHOUT burning the per-coin cooldown,
 so the next qualifying confirmed card for the coin can still pick it
 up. Personal filters / quiet-hours apply via SIGNAL_EVENTS.
@@ -70,7 +70,7 @@ def _safety_ok(report: Optional[Dict[str, Any]], unvetted: bool,
     """Gate (a): safety bar for a Top 3 pick.
 
     Returns (ok, label, is_unvetted). Unvetted confirmed coins are
-    allowed — labeled UNVETTED plainly — because the confirmed lane
+    allowed, labeled UNVETTED plainly, because the confirmed lane
     itself admits them; hard fails always block.
     """
     try:
@@ -93,7 +93,7 @@ def _proof_ok(proof_rec: Optional[Dict[str, Any]]) -> Tuple[bool, str]:
     """Gate (b): holder-concentration must not FAIL.
 
     LP ignored (dead check), distribution WATCH-only. Unknown is
-    allowed — the card shows "?" honestly.
+    allowed, the card shows "?" honestly.
     """
     try:
         rec = proof_rec or {}
@@ -214,8 +214,7 @@ def maybe_pick(cap_check: Optional[Callable[[], bool]],
 
     ``snap`` carries the card-time score snapshot + safety context:
     mint, symbol, chain, sniper, winner, holder, smart_buys, fp, mcap,
-    report (safety dict or None), unvetted (bool), proof_rec (optional —
-    read from state["proof_checks"] when omitted).
+    report (safety dict or None), unvetted (bool), proof_rec (optional, read from state["proof_checks"] when omitted).
 
     ``cap_check`` is a zero-arg callable for the 4/hour instant cap;
     a trip skips the pick WITHOUT burning the cooldown. Publishes
@@ -241,7 +240,7 @@ def maybe_pick(cap_check: Optional[Callable[[], bool]],
                         snap.get("symbol"), mint, reason)
             return None
 
-        # 4/hour instant cap composes here — a trip skips this cycle
+        # 4/hour instant cap composes here, a trip skips this cycle
         # without stamping, so the next qualifying card can still pick.
         try:
             allowed = cap_check() if cap_check is not None else True
@@ -282,7 +281,7 @@ def maybe_pick(cap_check: Optional[Callable[[], bool]],
             "safety": safety_label,
             "proof": proof_line(proof_rec),
             "usd_market_cap": _f(snap.get("mcap")),
-            "note": ("Intraday proof-gated pick — alert only, never "
+            "note": ("Intraday proof-gated pick, alert only, never "
                      "auto-traded. Paper-tracked, not financial advice."),
         }
         event_bus.publish(pick)

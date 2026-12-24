@@ -3,7 +3,7 @@
 When the network degrades, individually timeout-bounded calls accumulate
 into multi-minute cycles, stalling saves, re-scores and alerts (observed:
 a degraded-egress night froze full cycles). Past the budget, the
-candidate loops defer remaining work to the next cycle — nothing is
+candidate loops defer remaining work to the next cycle, nothing is
 decided or dropped on a skipped pass.
 """
 

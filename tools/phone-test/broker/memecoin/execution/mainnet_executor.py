@@ -1,18 +1,18 @@
-"""MainnetExecutor — the real (mainnet-only) execution path for the
+"""MainnetExecutor, the real (mainnet-only) execution path for the
 live grad_select lane.
 
 Pipeline per action (mirrors DevnetExecutor's shape):
 
   1. deployment-marker check (this process runs ONLY on the user's
-     own deployment machine — never on the paper/dev VM)
+     own deployment machine, never on the paper/dev VM)
   2. fetch a recent blockhash        (MainnetRPC)
   3. build the swap transaction      (Jupiter v6, versioned)
-  4. sign with the operator's keypair (signer.py — secret stays transient)
+  4. sign with the operator's keypair (signer.py, secret stays transient)
   5. simulate, then send + wait for confirmation (MainnetRPC)
 
 What it can do:
   * connect() / get_balance_sol() / get_token_balance(mint)
-  * execute_swap(...) — Jupiter quote -> sanity check -> simulate ->
+  * execute_swap(...), Jupiter quote -> sanity check -> simulate ->
     sign -> send -> confirm -> executed amounts (Step 2)
 
 What it deliberately cannot do:
@@ -25,8 +25,7 @@ What it deliberately cannot do:
 
 Every send is confirmed before returning: methods return only after
 the network reports confirmed/finalized (or raise BROKER_UNAVAILABLE
-on timeout/failure). An unconfirmed send is UNKNOWN, never failed —
-callers must reconcile (signature status / balances) before retrying.
+on timeout/failure). An unconfirmed send is UNKNOWN, never failed, callers must reconcile (signature status / balances) before retrying.
 """
 
 import json
@@ -83,8 +82,7 @@ def deployment_marker_path(live_home: Optional[str] = None) -> str:
 
 def read_deployment_marker(live_home: Optional[str] = None) -> Dict[str, Any]:
     """Load the deployment marker, or raise CONFIG_INVALID when this
-    machine is not a deployment machine. The marker is NOT secret —
-    it only names the machine and whether live sends are armed."""
+    machine is not a deployment machine. The marker is NOT secret, it only names the machine and whether live sends are armed."""
     path = deployment_marker_path(live_home)
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -92,19 +90,19 @@ def read_deployment_marker(live_home: Optional[str] = None) -> Dict[str, Any]:
     except FileNotFoundError:
         raise BrokerError(
             CONFIG_INVALID,
-            "no deployment marker at %s — this machine is not a "
+            "no deployment marker at %s, this machine is not a "
             "live deployment machine; the live executor refuses "
             "to run here" % path)
     except (ValueError, OSError) as exc:
         raise BrokerError(
             CONFIG_INVALID,
-            "deployment marker %s unreadable (%s) — refusing to "
+            "deployment marker %s unreadable (%s), refusing to "
             "run" % (path, type(exc).__name__))
     if not isinstance(marker, dict) or \
             not str(marker.get("machine") or "").strip():
         raise BrokerError(
             CONFIG_INVALID,
-            "deployment marker %s has no machine name — refusing "
+            "deployment marker %s has no machine name, refusing "
             "to run" % path)
     return marker
 
@@ -169,7 +167,7 @@ class MainnetExecutor:
         if marker.get("armed") is not True:
             raise BrokerError(
                 CONFIG_INVALID,
-                "deployment marker does not carry \"armed\": true — "
+                "deployment marker does not carry \"armed\": true, "
                 "live sends stay off (dry-run)")
         self._dry_run = False
         logger.warning("mainnet executor ARMED on machine %r",
@@ -194,7 +192,7 @@ class MainnetExecutor:
         if self._expected_pubkey and pubkey != self._expected_pubkey:
             raise BrokerError(
                 CREDENTIALS_INVALID,
-                "wallet key does not match MEMECOIN_WALLET_PUBKEY — "
+                "wallet key does not match MEMECOIN_WALLET_PUBKEY, "
                 "refusing to sign with an unexpected key")
         self._wallet_pubkey = pubkey
         slot = self._rpc.get_slot()
@@ -226,7 +224,7 @@ class MainnetExecutor:
     def get_mint_decimals(self, mint: str) -> int:
         """Decimals for a token mint (cached per process).
 
-        Raises BrokerError on any RPC/parse failure — callers treat
+        Raises BrokerError on any RPC/parse failure, callers treat
         an unknown decimal count as unknown and refuse to trade.
         """
         self._require_connected()
@@ -266,13 +264,13 @@ class MainnetExecutor:
         + simulates only (no send) and returns simulated=True with
         the QUOTE's expected out amount.
 
-        Skips (no trade, NOT an executor failure — the caller must
+        Skips (no trade, NOT an executor failure, the caller must
         not count these toward the fail-streak halt) raise
         BrokerError with detail reason in {"no_route",
         "price_impact_over_cap", "fee_over_cap",
         "price_impact_unknown"}. Anything else is a failure.
         An unconfirmed send raises reason "confirm_timeout" WITH
-        the signature attached — the send is UNKNOWN, never failed;
+        the signature attached, the send is UNKNOWN, never failed;
         the caller must reconcile from on-chain balances before
         retrying anything.
         """
@@ -300,26 +298,26 @@ class MainnetExecutor:
             if det.get("http_status") == 400:
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "jupiter has no route for this swap — skipped",
+                    "jupiter has no route for this swap, skipped",
                     detail={"reason": "no_route"}) from exc
             raise
         if not isinstance(quote, dict) or not quote.get("outAmount"):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote missing outAmount — no trade",
+                "jupiter quote missing outAmount, no trade",
                 detail={"reason": "no_route"})
         try:
             out_expected = int(quote["outAmount"])
         except (TypeError, ValueError):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote outAmount unparseable — no trade",
+                "jupiter quote outAmount unparseable, no trade",
                 detail={"reason": "no_route"})
         impact_raw = quote.get("priceImpactPct")
         if impact_raw is None:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote has no priceImpactPct — refusing to "
+                "jupiter quote has no priceImpactPct, refusing to "
                 "trade blind",
                 detail={"reason": "price_impact_unknown"})
         try:
@@ -327,13 +325,13 @@ class MainnetExecutor:
         except (TypeError, ValueError):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter quote priceImpactPct unparseable — "
+                "jupiter quote priceImpactPct unparseable, "
                 "refusing to trade blind",
                 detail={"reason": "price_impact_unknown"})
         if impact > float(price_impact_cap_pct):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "jupiter price impact %.2f%% over cap %.2f%% — "
+                "jupiter price impact %.2f%% over cap %.2f%%, "
                 "skipped" % (impact, price_impact_cap_pct),
                 detail={"reason": "price_impact_over_cap",
                         "price_impact_pct": impact})
@@ -346,7 +344,7 @@ class MainnetExecutor:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
                 "priority fee %d lamports exceeds 5%% of the "
-                "trade's SOL value — skipped" % fee,
+                "trade's SOL value, skipped" % fee,
                 detail={"reason": "fee_over_cap",
                         "priority_fee_lamports": fee})
 
@@ -414,7 +412,7 @@ class MainnetExecutor:
             if det.get("reason") == "confirm_timeout":
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
-                    "swap send unconfirmed (UNKNOWN, not failed) — "
+                    "swap send unconfirmed (UNKNOWN, not failed), "
                     "reconcile from on-chain balances before "
                     "retrying",
                     detail={"reason": "confirm_timeout",
@@ -429,7 +427,7 @@ class MainnetExecutor:
         if out_amount <= 0:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "confirmed swap moved no output tokens — "
+                "confirmed swap moved no output tokens, "
                 "reconcile before retrying",
                 detail={"reason": "zero_output", "signature": sig})
         if out_amount < 0.5 * out_expected:
@@ -465,7 +463,7 @@ class MainnetExecutor:
         return self.get_token_balance(mint)
 
     def sol_price_usd(self) -> Optional[float]:
-        """SOL price in USD (accounting only — never a trade input).
+        """SOL price in USD (accounting only, never a trade input).
         DexScreener first, Jupiter price API fallback, 60s cache.
         None when both sources fail (callers must fail soft)."""
         if self._sol_price_fn is not None:
@@ -509,7 +507,7 @@ class MainnetExecutor:
     def _require_connected(self) -> None:
         if not self._wallet_pubkey:
             raise BrokerError(BROKER_UNAVAILABLE,
-                              "MainnetExecutor not connected — call "
+                              "MainnetExecutor not connected, call "
                               "connect() first")
 
     def _await_confirmation(self, signature: str,

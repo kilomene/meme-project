@@ -4,7 +4,7 @@ maximizes expectancy on real paper-trade price paths?
 Half A variants (tick order mirrors the live engine: stop -> TP ->
 max_hold -> trail, exits at market price on the trigger tick):
   classic: stop 30%, TP at X, 4h hold, single trail (arm +50%, 30% back)
-  v2:      same + profit lock (arm +20%, 15% back) — what actually runs now
+  v2:      same + profit lock (arm +20%, 15% back), what actually runs now
 Half B fixed at the proven best: no fixed TP, 30% trail, 24h hold.
 two_tier = 0.5*A + 0.5*B. Trustworthy subset via exit-reason agreement,
 same as simulate.py validation.

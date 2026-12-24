@@ -2,7 +2,7 @@
 
 Pure logic tests: series are hand-built, no network, no broker, no
 real daemon state. Breakout detection must never have position
-side-effects — it only writes "breakout_log" / "breakout_cooldown".
+side-effects, it only writes "breakout_log" / "breakout_cooldown".
 """
 
 import time

@@ -1,4 +1,4 @@
-"""Historical data fetch for backtesting — exclusively through BrokerAdapter.
+"""Historical data fetch for backtesting, exclusively through BrokerAdapter.
 
 No broker SDK import must ever appear here (or anywhere in backtesting/).
 All market data comes from `broker.BrokerAdapter.candles()`, which by

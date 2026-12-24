@@ -1,4 +1,4 @@
-# Copy-Trading Economics — study notes
+# Copy-Trading Economics, study notes
 
 ## Core ideas (teach-back)
 
@@ -6,7 +6,7 @@ Copy trading sounds like free alpha: a smart wallet buys, you buy the same thing
 share the win. This toolkit runs that story as a simulation and lets the result emerge: a **leader**
 buys at t0 on a seeded synthetic price path; **followers** copy at fixed lags, paying extra slippage
 that grows with the lag; everyone exits on the **same exit ladder**. Over 200 seeded paths the leader
-makes money and *every* follower bucket loses — increasingly with lag. The headline is produced by the
+makes money and *every* follower bucket loses, increasingly with lag. The headline is produced by the
 simulation and then pinned by tests, not asserted in advance [S].
 
 The price path is built to look like a memecoin launch: starting at 1.0, with 5-second steps over 400
@@ -14,7 +14,7 @@ steps (~33 minutes), a sharp pump (drift **+3%/step** for the first 25 steps, ~2
 (**−1.2%/step** to step 200), then a slower bleed (**−0.4%/step**), volatility 3%/step, floored at 0.02.
 The same seed always reproduces the same path [S].
 
-The lag buckets (`LAG_BUCKETS`) pair each delay with its extra slippage — late copies chase a thinner,
+The lag buckets (`LAG_BUCKETS`) pair each delay with its extra slippage, late copies chase a thinner,
 more picked-over book:
 
 | bucket | lag | steps (5s each) | slippage |
@@ -28,7 +28,7 @@ more picked-over book:
 The exit ladder is identical for everyone: sell **50%** when the market price first reaches **2×** the
 entry spot; let the rest ride on a **30% trailing stop** from the peak; if 2× never comes, cut
 everything at a **−50% hard stop**; anything left exits at the final price. Two distinct costs therefore
-hit the follower: the **information cost** (the pump is spent by the time they land — the entry price
+hit the follower: the **information cost** (the pump is spent by the time they land, the entry price
 itself is worse) and the **slippage cost** (they pay more over spot for the same fills). The toolkit's
 tests separate them: lag *alone*, with slippage zeroed or equalised, already costs the follower [S].
 
@@ -70,7 +70,7 @@ at path end: sell any remainder at the final price
 ```
 
 Note the hard stop only exists in the "2× never came" branch, and the trailing stop only exists after
-the half has been sold — the ladder's two halves live different lives, which is what lets a follower
+the half has been sold, the ladder's two halves live different lives, which is what lets a follower
 occasionally beat the leader on a single path (the leader may have banked half and trailed out while a
 later entrant's position rides a second wind) even though the aggregate is brutal [S].
 
@@ -92,7 +92,7 @@ Expectancy across **200 seeded paths**, verbatim from the demo [S]:
 
 | bucket | expectancy | viable | penalty vs leader |
 |--------|-----------:|--------|------------------:|
-| leader | **+31.2%** | —       | —                 |
+| leader | **+31.2%** |, |, |
 | 15s    | **−6.2%**  | False   | −37.4 pts         |
 | 1m     | **−50.3%** | False   | −81.5 pts         |
 | 5m     | **−53.4%** | False   | −84.6 pts         |
@@ -102,7 +102,7 @@ Read the shape, not just the signs. The **15s → 1m cliff** (−6% → −50%) 
 lasts ~25 steps (125s), so a 12-step (60s) follower enters halfway up a move that is about to bleed at
 −1.2%/step, and the −50% hard stop does the rest. The **5m / 15m compression** (−53% vs −56%) is the
 ladder's floor: once you are deep in the bleed, the hard stop and the price floor bound how much worse
-"later" can get, so extra lag stops mattering — stop design, not timing, sets the tail.
+"later" can get, so extra lag stops mattering, stop design, not timing, sets the tail.
 
 Sanity cases from the tests [S]: on a perfectly flat path a copy loses exactly its slippage (proceeds
 are spot-priced but divided by the inflated entry); on a clean double the ladder pays in full; returns
@@ -118,14 +118,14 @@ are bounded above total loss (never below −100%).
   win rate as viability. "The leader wins often" says nothing about the follower's expectancy; the
   toolkit's win rates collapse with lag, and viability is defined on expectancy > 0, not on the leader's
   hit rate. - T4. Assuming per-path monotonicity. Individual paths exist where a follower beats the
-  leader (ladder path-dependence); the claim is aggregate and monotone *on average* — a single anecdotal
+  leader (ladder path-dependence); the claim is aggregate and monotone *on average*, a single anecdotal
   copy win refutes nothing. - T5. Reading the 5m/15m closeness as "lag stops mattering after 5 minutes,
   so 15m is fine". Both are catastrophic; the compression is the hard stop bounding losses, i.e. the
   ladder rescuing the tail, not the entry improving. - T6. Crediting the ladder for the leader's edge.
   Everyone runs the *same* ladder; the only differences are entry step and slippage. The experiment is
   controlled precisely so "better exits" cannot explain the gap. - T7. Extrapolating to zero lag. A
   hypothetical 1-second, leader-grade-slippage copy is outside the tested buckets; the model's path (a
-  clean 2-minute pump, no front-running, no copy impact of its own) is most fragile exactly there — in
+  clean 2-minute pump, no front-running, no copy impact of its own) is most fragile exactly there, in
   real markets the copier's own flow and adversarial wallets farming copiers are first-order effects
   this lab does not model.
 
@@ -142,10 +142,10 @@ are bounded above total loss (never below −100%).
 ## One-paragraph verdict
 
 This toolkit proves, inside a controlled simulation where leader and followers share signal and exit
-ladder, that delayed copying is negative at *every* tested lag and worsens monotonically — +31.2% for
-the leader against −6.2% at just 15 seconds — because the follower buys the top of a move the leader
+ladder, that delayed copying is negative at *every* tested lag and worsens monotonically, +31.2% for
+the leader against −6.2% at just 15 seconds, because the follower buys the top of a move the leader
 created and pays extra slippage to inherit the bleed. It does **not** prove copying can never work
 (sub-second execution, different path shapes, or leaders whose edge is selection rather than speed are
 outside the model), and its paths are synthetic with tuned phases; what it establishes is the burden of
-proof — anyone selling or enabling copying must produce *follower-grade* expectancy, because the
+proof, anyone selling or enabling copying must produce *follower-grade* expectancy, because the
 leader's record is not evidence about the follower's trade.

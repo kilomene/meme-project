@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Cover decision (2026-11-21, exit-study follow-up).
 
-JOURNAL-ONLY DECISION LAYER — this module never changes a live
+JOURNAL-ONLY DECISION LAYER, this module never changes a live
 leg, never exits a position, never gates an entry, never touches
 a ledger, the network, or real money. It answers one question
 per exit eval, from the position dict and the current price
-alone: "what would the cover rules say here — hold, take profit
+alone: "what would the cover rules say here, hold, take profit
 at a rung, or cut cover on a fast loser?" The caller journals
 the returned dict (e.g. into pos["cover_decision"]); nothing
 live reads it to trade.
@@ -21,7 +21,7 @@ Rules (checked in this order):
     2x+ peak; protect what is left of the run).
 (d) mult <= 0.70 and age < 15 min -> CUT_COVER
     "shadow_stop_zone" (journal-only echo of the -30% shadow
-    model — NOT a live stop; the -30% early stop stays a
+    model, NOT a live stop; the -30% early stop stays a
     forward test until 100 closes, per the exit study).
 (e) else HOLD, with the reason naming the closest trigger and
     its distance in multiples.
@@ -30,8 +30,7 @@ Leg A target comes from the position's own legs (2.0x on the
 grad lanes, 1.5x on the tranche lanes); missing legs default
 to the grad 2.0x target. Unknown age fails closed: rules (b)
 and (d) cannot fire without a known entry time. A malformed
-position (empty dict, missing prices) returns HOLD "hold_no_data"
-— never an exception, never an action.
+position (empty dict, missing prices) returns HOLD "hold_no_data", never an exception, never an action.
 
 Pure + stdlib-only. No I/O.
 """
@@ -157,7 +156,7 @@ def cover_decision(pos, px, now=None):
                     "reason": "trailing_protect",
                     "evidence": evidence}
         # (d) Shadow-stop zone: down 30%+ inside 15 min (echo of
-        # the shadow model only — NOT a live stop).
+        # the shadow model only, NOT a live stop).
         if young and mult <= SHADOW_ZONE_MULT:
             evidence["trigger_mult"] = SHADOW_ZONE_MULT
             return {"action": "CUT_COVER",

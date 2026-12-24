@@ -4,7 +4,7 @@
 A single 70/30 train/test split can get lucky: one favorable regime in the
 test window (or an unfavorable one) decides everything. Walk-forward rolls
 the train/test window forward through history, so a candidate must be
-discovered on train AND confirm out-of-sample repeatedly — not once.
+discovered on train AND confirm out-of-sample repeatedly, not once.
 
 Folds (n=18000 candles): 5 rolling folds, each with a 9000-candle train
 (~1y) and the immediately following 1800-candle test (~75d), stepped by

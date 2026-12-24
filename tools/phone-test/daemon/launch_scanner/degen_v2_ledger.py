@@ -26,7 +26,7 @@ class DegenPosition:
     exit_ts: Optional[float] = None
     exit_reason: str = ""
     pnl: float = 0.0  # in USD, net of costs
-    source: str = "v2"  # "v2" | "v2_spark" (spark-boosted) | "spark" — for kill-criteria comparison
+    source: str = "v2"  # "v2" | "v2_spark" (spark-boosted) | "spark", for kill-criteria comparison
 
     def __post_init__(self):
         self.peak_price = self.entry_price

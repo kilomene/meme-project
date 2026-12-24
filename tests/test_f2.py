@@ -306,8 +306,7 @@ try:
           closes == [] and "F2TESTpump" in d["positions"]
           and jq and abs(jq[-1]["px"] - 1.7) < 1e-9)
     C._reserves = _ResStub(0.0)  # now BOTH sources dark
-    # The reserves-alive eval above journaled a FRESH real quote —
-    # the sustained-silence clock rightly restarted there. Age the
+    # The reserves-alive eval above journaled a FRESH real quote, # the sustained-silence clock rightly restarted there. Age the
     # journal to simulate 400s of subsequent total darkness.
     with C._ledger_lock():
         d = C._read()
@@ -449,7 +448,7 @@ check("momentum (h4) journal carries the skipped refusal",
       any("skipped" in str(e) for e in jq))
 
 # (h4-r) Rocco replay: three consecutive absurd polls, as on
-# 2026-11-07 05:38:23-05:38:42 WAT — nothing banks, peak stays
+# 2026-11-07 05:38:23-05:38:42 WAT, nothing banks, peak stays
 # clean, every poll journals its refusal.
 now = time.time()
 fresh(MO, "momentum_ledger.json")

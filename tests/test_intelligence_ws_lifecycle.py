@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 regression tests — WebSocket lifecycle (D-02).
+"""Phase 2 regression tests, WebSocket lifecycle (D-02).
 
 The defect: WebSocketManager.connect() and
 HeliusParsedStreamClient.connect() set ``connected = True`` right
@@ -21,7 +21,7 @@ AlchemySubscriptions wrapper, with a fake socket (no network):
   * a stop that lands before the open leaves the client
     disconnected (no late connect, no late send).
 
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import json
 import os

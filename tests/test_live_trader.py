@@ -7,7 +7,7 @@
    recorded-style candidates returns identical verdicts (and
    reasons, and measured values) through the paper engine and the
    live engine. The filter data sources are stubbed identically
-   for both, so the test isolates the engine parameter — and each
+   for both, so the test isolates the engine parameter, and each
    candidate also asserts its EXPECTED verdict, so parity cannot
    pass vacuously (both engines rejecting everything would fail).
 2. DEDUPE: with an armed fake executor, one scan_once opens
@@ -16,7 +16,7 @@
    live ledger); a candidate the wallet already holds on-chain
    produces zero buys (on-chain dedupe).
 3. REFUSAL: the trader script exits 1 without a deployment
-   marker (it cannot run on a machine without one — including
+   marker (it cannot run on a machine without one, including
    this build VM).
 """
 

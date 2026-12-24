@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dossier build tests (Lever 3, 2026-11-16). Plain script — run with
+"""Dossier build tests (Lever 3, 2026-11-16). Plain script, run with
 the venv python, not pytest.
 
 Covers daemon/launch_scanner/dossiers.py: the unused

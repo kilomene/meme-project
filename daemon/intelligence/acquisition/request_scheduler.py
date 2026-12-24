@@ -1,22 +1,22 @@
 """Provider-specific quota-aware scheduling (Phase 2).
 
-Replaces the ~20s-per-key Helius pacer as the live default — the old
+Replaces the ~20s-per-key Helius pacer as the live default, the old
 pacer is Helius-shaped, not provider-shaped: it knows nothing about
 per-method cost, per-provider quotas, or call priority beyond the
 single exempt lane.
 
-Rates (per the replacement task; deliberately conservative — the
+Rates (per the replacement task; deliberately conservative, the
 Phase 2 load-test question is "what refill rate holds 0 429s over a
 full day at real burst shapes", run against the ACTUAL keys):
   alchemy    5 calls/s, burst 10   (provider: 300 CU/s, ~15 req/s Free)
   chainstack 2 calls/s, burst 5    (provider: 5 RPS on Solana mainnet)
   public     1 call/2s fleet-wide  (existing budget, unchanged)
-  helius     1 token/20s/key       (NOT re-implemented here — the live
+  helius     1 token/20s/key       (NOT re-implemented here, the live
                                    helius_ratelimit.SharedPacer owns it;
                                    this scheduler never paces Helius)
 
 Priority classes, enforced by the scheduler (entry/exit-critical
-first; background callers shed first — the existing ``exempt=True``
+first; background callers shed first, the existing ``exempt=True``
 priority lane becomes one class among four, not a special case):
   CRITICAL   entry/exit-critical (curve reads, canonical pool, exit pricing)
   CARD       instant-safety card lane
@@ -30,11 +30,11 @@ FOREX_AGENT_HOME (``acquisition_quota_<provider>.json``) holding the
 token bucket + 429 backoff + CU/RU accounting.
 
 429 handling: a 429 engages progressive backoff (30s base, doubling
-to 300s max, single-probe recovery — same shape as the Helius pacer).
+to 300s max, single-probe recovery, same shape as the Helius pacer).
 Background callers auto-shed while a bucket is in backoff (they stop
 attempting entirely, never compete for tokens entry-critical calls
 need). A monthly-quota 429 marks the provider DOWN for the workload
-until the allowance renews — it is never retried into the same
+until the allowance renews, it is never retried into the same
 provider.
 """
 
@@ -70,7 +70,7 @@ BACKOFF_MAX_S = 300.0
 # Max time a CRITICAL caller will wait for a token before failing fast.
 CRITICAL_MAX_WAIT_S = 25.0
 # Non-critical callers wait at most this long (CARD/DEPLOYER queue
-# briefly; BACKGROUND never queues — see acquire()).
+# briefly; BACKGROUND never queues, see acquire()).
 NONCRITICAL_MAX_WAIT_S = 5.0
 
 

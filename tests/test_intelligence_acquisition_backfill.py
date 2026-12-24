@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 acquisition tests — event_backfill.py cursors +
+"""Phase 2 acquisition tests, event_backfill.py cursors +
 health_monitor.py.
 
 Plain script, no network. Covers (§11): smart-money tracking
@@ -54,7 +54,7 @@ check("per-wallet cursors independent",
       store.get("smartmoney", "wallet1") == "sigW1"
       and store.get("smartmoney", "wallet2") == "sigW2"
       and store.get("deployer", "mintA") == "sig_oldest_1")
-# cursor file holds signatures only — no provider state, no keys
+# cursor file holds signatures only, no provider state, no keys
 raw = open(os.path.join(HOME, EB.CURSOR_FILE)).read()
 check("cursor file contains only signatures",
       "sig_oldest_1" in raw and "api" not in raw.lower())

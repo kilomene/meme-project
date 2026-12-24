@@ -56,7 +56,7 @@ EXCLUDE_FILES = {"install-state.json", "secrets.env", ".DS_Store",
 # Deliberately NOT a bare 88-char base58 string: a Solana private key
 # and a transaction signature are both 88-char base58 and
 # indistinguishable by shape, and the tree legitimately holds
-# signatures (a snapshot fixture and a public-RPC cursor) — that
+# signatures (a snapshot fixture and a public-RPC cursor), that
 # pattern would delete real files on the next sync, so it stays out
 # (audit 2026-11-21). This file's own guard definition does not
 # match itself.

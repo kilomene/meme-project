@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 regression tests — curve-cache correctness (tx-cache audit).
+"""Phase 2 regression tests, curve-cache correctness (tx-cache audit).
 
 Rules pinned here:
 1. An EMPTY curve response (count 0) is never cached: a real
@@ -8,7 +8,7 @@ Rules pinned here:
    Caching it would block every later lane from retrieving the
    real count for the whole TTL.
 2. A legacy count-0 entry already on disk must not serve either.
-3. Cache keys are the curve address only — adequate because every
+3. Cache keys are the curve address only, adequate because every
    fetch of this data uses the same parameters (one bounded
    getSignaturesForAddress, limit CURVE_SIG_LIMIT = 251, transport
    default commitment). The fetch parameters are pinned here so a
@@ -117,7 +117,7 @@ def test_empty_curve_read_refetches_live():
                   first.get("trades") == 0
                   and first.get("exhausted") is True)
             second = gs._curve_stats("CURVEADDR")
-            check("stats: empty read not cached — live refetch finds "
+            check("stats: empty read not cached, live refetch finds "
                   "the real count",
                   second.get("trades") == 3
                   and second.get("cache") == "miss"

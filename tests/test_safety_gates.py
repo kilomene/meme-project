@@ -2,7 +2,7 @@
 EVM sell-simulation (Honeypot.is), plus the fail-closed bypass fixes.
 
 The user's standing rule: every coin dropped to the bot must have a
-KNOWN safety score >= 1/100 — no raw CA may leave the bot without a
+KNOWN safety score >= 1/100, no raw CA may leave the bot without a
 live screen having run, and unknown/unscored coins are always silent.
 """
 
@@ -61,7 +61,7 @@ class InsiderGatesTest(unittest.TestCase):
             return safety.check_token("solana", "MINT1", limits=limits)
 
     def test_cluster_share_midrange_flags_only(self):
-        # 15 + 12.5 = 27.5% — above the old 20% fail line, below the
+        # 15 + 12.5 = 27.5%, above the old 20% fail line, below the
         # 50% hard limit: flag, never fail (2026-10-20).
         rep = _rug(insiderNetworks=[{"pct": 15.0}, {"pct": 12.5}])
         r = self._sol(rep)
@@ -219,7 +219,7 @@ class SellSimulationTest(unittest.TestCase):
 
 
 class StrictBypassTest(unittest.TestCase):
-    """Fail-closed: no screen, no score, no CA — at either gate."""
+    """Fail-closed: no screen, no score, no CA, at either gate."""
 
     def setUp(self):
         self.sc = LaunchScanner.__new__(LaunchScanner)
@@ -293,7 +293,7 @@ class GraduatedSolanaScoreTest(unittest.TestCase):
     """2026-10-19: RugCheck's score_normalised is degenerate for newborn
     memes (verified live: clean payload, score exactly 1). The Solana
     path must therefore produce a graduated own-evidence score instead
-    of parroting RugCheck's 1 — while keeping every gating outcome
+    of parroting RugCheck's 1, while keeping every gating outcome
     identical (fails block via `passed`, never via the score)."""
 
     def _sol(self, payload, limits=None):

@@ -143,7 +143,7 @@ def mix_warning(tagged_list) -> str | None:
         return None
     pops = {t.population for t in tagged_list}
     if len(pops) > 1:
-        return f"MIXED POPULATIONS: {sorted(pops)} pooled — medians are not comparable"
+        return f"MIXED POPULATIONS: {sorted(pops)} pooled, medians are not comparable"
     return None
 
 

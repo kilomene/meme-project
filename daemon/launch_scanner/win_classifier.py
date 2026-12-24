@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Win-probability classifier for paper-trade setups.
 
-Replaces the fixed score bar with a calibrated P(win) per setup — trained
+Replaces the fixed score bar with a calibrated P(win) per setup, trained
 on the system's OWN fills history, not price prediction (which the
 literature says is worthless at short horizons).
 
@@ -9,18 +9,17 @@ Design (from 2026-10-15 AI-tools research):
 - L2 logistic regression ONLY. With ~414 samples, anything fancier
   (XGBoost, nets) memorizes noise. Logistic is the right bias-variance
   tradeoff at this sample size.
-- Entry-time features ONLY. Hold duration, exit type, peak multiple —
-  anything computed post-entry — is leakage and must NEVER be a feature.
+- Entry-time features ONLY. Hold duration, exit type, peak multiple, anything computed post-entry, is leakage and must NEVER be a feature.
 - Calibrated via cross-validated Platt scaling so P(win)=0.31 means
   ~31% of such setups actually win.
 - Advisory-only until walk-forward OOS AUC >= 0.55 on 200+ samples.
 
-Feature set (v1 — from fills journal fields):
+Feature set (v1, from fills journal fields):
   volume_sol, price_sol (log), tokens (log), strategy tag (one-hot),
   hour of day WAT (cyclic sin/cos), weekday (cyclic sin/cos),
   symbol length, symbol digit count.
 
-Feature set (v2 — journaled going forward, see OrderRequest.features):
+Feature set (v2, journaled going forward, see OrderRequest.features):
   score components at entry (drawdown, smart cluster, vol, liq, bounce),
   token age at entry, mcap bucket, liq/mcap ratio.
   v2 features are read from the fill's "features" dict when present;
@@ -241,7 +240,7 @@ class WinClassifier:
             return {"trained": False}
         # persist the underlying logistic coefs (calibrated wrapper
         # isn't trivially serializable; re-calibrate on load is overkill
-        # for advisory mode — store base estimator params)
+        # for advisory mode, store base estimator params)
         cal = self.model
         return {
             "trained": True,

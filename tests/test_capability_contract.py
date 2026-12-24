@@ -8,7 +8,7 @@ and broker/mode fields match live probes. The generator
 Test-repair note (2026-10-23): TestBrokerAndMode now isolates the broker
 provider explicitly (see its setUpClass). It previously probed
 backend.broker_adapter() with whatever provider the ambient environment
-/ config defaults resolved to — the defaults.yaml default is now
+/ config defaults resolved to, the defaults.yaml default is now
 "memecoin", whose self-contained paper engine honestly reports
 connected=True after connect(), so the "never fakes connected" check
 failed deterministically against live config instead of testing the
@@ -269,8 +269,8 @@ class TestBrokerAndMode(unittest.TestCase):
     def setUpClass(cls):
         # State isolation (2026-10-23): these checks describe the
         # DISCONNECTED provider ("With provider=disconnected the honest
-        # answer is disconnected"), so pin that provider — plus a temp
-        # agent home/storage — for the in-process backend probes, and
+        # answer is disconnected"), so pin that provider, plus a temp
+        # agent home/storage, for the in-process backend probes, and
         # drop any adapter cached under a different provider by an
         # earlier test class in this process. Env is restored and the
         # cache cleared again in tearDownClass so no state leaks into

@@ -3,10 +3,10 @@
 Hyperliquid has its own API shape: EVM-style 0x addresses for wallets,
 but spot markets are addressed by coin symbol (e.g. "HYPE", "PURR").
 Paper quotes come from the public Hyperliquid info endpoint
-(`POST /info {"type": "allMids"}` — mid prices in USD), stdlib urllib
+(`POST /info {"type": "allMids"}`, mid prices in USD), stdlib urllib
 only, graceful degradation. Tests inject `quotes` instead.
 
-Paper settlement is in USDC at the coin's USD mid — which matches
+Paper settlement is in USDC at the coin's USD mid, which matches
 Hyperliquid's own USDC-margined model. Live is fail-closed like every
 other chain (armed key required, then still BROKER_UNAVAILABLE).
 """

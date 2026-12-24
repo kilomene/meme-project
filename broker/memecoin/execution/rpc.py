@@ -4,7 +4,7 @@ The client refuses to talk to anything that is not a Solana devnet
 endpoint. This is a hard allowlist, not a suggestion: there is no
 code path in this package that can send a transaction to mainnet.
 
-HTTP via stdlib urllib only (repo convention — see
+HTTP via stdlib urllib only (repo convention, see
 test_no_broker_sdk_import_anywhere_in_repo).
 """
 
@@ -30,7 +30,7 @@ def _ensure_devnet_url(url: str) -> str:
     url = (url or "").strip()
     if not url:
         raise BrokerError(CONFIG_INVALID,
-                          "devnet RPC URL is empty — refusing to proceed")
+                          "devnet RPC URL is empty, refusing to proceed")
     try:
         host = (urlparse(url).hostname or "").lower()
     except Exception:
@@ -39,7 +39,7 @@ def _ensure_devnet_url(url: str) -> str:
                            for s in _DEVNET_HOST_SUFFIXES):
         raise BrokerError(
             CONFIG_INVALID,
-            f"refusing non-devnet RPC host {host!r} — this client is "
+            f"refusing non-devnet RPC host {host!r}, this client is "
             f"devnet-only by design")
     return url
 
@@ -63,7 +63,7 @@ def _post_json(url: str, payload: Dict[str, Any],
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise BrokerError(
             BROKER_UNAVAILABLE,
-            f"devnet RPC unreachable ({type(exc).__name__}) — "
+            f"devnet RPC unreachable ({type(exc).__name__}), "
             f"check network egress to {urlparse(url).hostname}",
             detail={"reason": "rpc_unreachable"}) from exc
     try:
@@ -143,7 +143,7 @@ class DevnetRPC:
 # other host are refused. MainnetRPC owns SENDS (sendTransaction,
 # simulateTransaction, confirm polling); read-only pricing reuses
 # daemon/launch_scanner/reserves.py's failover rpc() where it fits.
-# The Helius API key is never logged — only the hostname ever
+# The Helius API key is never logged, only the hostname ever
 # appears in messages (the Helius URL carries an api-key query
 # parameter).
 # ---------------------------------------------------------------------
@@ -158,7 +158,7 @@ def _ensure_mainnet_url(url: str) -> str:
     url = (url or "").strip()
     if not url:
         raise BrokerError(CONFIG_INVALID,
-                          "mainnet RPC URL is empty — refusing to proceed")
+                          "mainnet RPC URL is empty, refusing to proceed")
     try:
         host = (urlparse(url).hostname or "").lower()
     except Exception:
@@ -166,7 +166,7 @@ def _ensure_mainnet_url(url: str) -> str:
     if not host or host not in _MAINNET_HOSTS:
         raise BrokerError(
             CONFIG_INVALID,
-            f"refusing non-mainnet RPC host {host!r} — this client "
+            f"refusing non-mainnet RPC host {host!r}, this client "
             f"is mainnet-only by design (Helius or public "
             f"mainnet-beta)")
     return url
@@ -191,7 +191,7 @@ def _post_json_mainnet(url: str, payload: Dict[str, Any],
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise BrokerError(
             BROKER_UNAVAILABLE,
-            f"mainnet RPC unreachable ({type(exc).__name__}) — "
+            f"mainnet RPC unreachable ({type(exc).__name__}), "
             f"check network egress to {urlparse(url).hostname}",
             detail={"reason": "rpc_unreachable"}) from exc
     try:
@@ -219,7 +219,7 @@ class MainnetRPC:
     def call(self, method: str, params: Optional[list] = None) -> Any:
         """Raw JSON-RPC call. Raises BROKER_UNAVAILABLE on transport or
         RPC-level errors (never leaks request bodies into the message,
-        and never logs the URL — it may carry an api key)."""
+        and never logs the URL, it may carry an api key)."""
         self._id += 1
         payload = {"jsonrpc": "2.0", "id": self._id,
                    "method": method, "params": params or []}

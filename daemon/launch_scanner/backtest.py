@@ -1,4 +1,4 @@
-"""Backtesting engine — replay recorded launch histories through entry/exit rules.
+"""Backtesting engine, replay recorded launch histories through entry/exit rules.
 
 The live scanner records one JSON line per closed candidate via
 ``record_history()`` (see ``scripts/backtest``). ``BacktestEngine``
@@ -257,7 +257,7 @@ class BacktestEngine:
             "skipped_malformed": 0,
             "trades": [],
             # Realized paper outcomes (outcome_kind="paper"): what the bot
-            # actually did — never re-simulated, tallied as reported.
+            # actually did, never re-simulated, tallied as reported.
             "paper": {
                 "trades": 0,
                 "wins": 0,
@@ -287,7 +287,7 @@ class BacktestEngine:
                 report["skipped_malformed"] += 1
                 continue
             if hist.get("outcome_kind") == "paper":
-                # Real paper close — tally as reported, never re-simulate.
+                # Real paper close, tally as reported, never re-simulate.
                 self._tally_paper(report["paper"], hist)
                 continue
             snaps = hist.get("snapshots")
@@ -465,7 +465,7 @@ def _parse_tp(spec: str) -> List[Tuple[float, float]]:
 
 def _print_report(report: Dict[str, Any]) -> None:
     n, t = report["n_histories"], report["n_trades"]
-    print("Backtest — %d histories, %d trades" % (n, t))
+    print("Backtest, %d histories, %d trades" % (n, t))
     if not t:
         print("no trades taken (all histories blocked or malformed)")
     else:
@@ -482,11 +482,11 @@ def _print_report(report: Dict[str, Any]) -> None:
             bits = ["%s: %d trades %.0f%%" % (
                 k, v["trades"], v["win_rate"] * 100.0)
                 for k, v in sorted(bucket.items())]
-            print("per %s — %s" % (label, " | ".join(bits)))
+            print("per %s, %s" % (label, " | ".join(bits)))
     if report["per_gate_blocked"]:
         bits = ["%s=%d" % kv for kv in sorted(
             report["per_gate_blocked"].items())]
-        print("blocked — " + " ".join(bits))
+        print("blocked, " + " ".join(bits))
     if report["skipped_malformed"]:
         print("skipped malformed: %d" % report["skipped_malformed"])
     paper = report.get("paper") or {}
@@ -504,7 +504,7 @@ def _print_report(report: Dict[str, Any]) -> None:
                 bits = ["%s: %d trades %.0f%%" % (
                     k, v["trades"], v["win_rate"] * 100.0)
                     for k, v in sorted(bucket.items())]
-                print("paper per %s — %s" % (label, " | ".join(bits)))
+                print("paper per %s, %s" % (label, " | ".join(bits)))
     else:
         print("no real paper closes recorded yet (paper positions close "
               "into this section)")
@@ -541,7 +541,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         exit_rules["time_stop_h"] = args.time_stop_h
 
     if not os.path.exists(os.path.expanduser(args.dataset)):
-        print("no data yet — the recorder builds it from live paper flow")
+        print("no data yet, the recorder builds it from live paper flow")
         print("(expected at %s)" % os.path.expanduser(args.dataset))
         return 0
     histories = _load_dataset(args.dataset)

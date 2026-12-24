@@ -140,7 +140,7 @@ check("mirror: duplicate mint rejected", not ok2)
 _unpatch(ps)
 
 # runner gate at entry (2026-10-21): Solana mirrors must be runner-grade
-# on the live tape — thin liq / low mcap / falling / unknown all block.
+# on the live tape, thin liq / low mcap / falling / unknown all block.
 ps = _patch_all(price=0.01)
 with patch.object(M, "_fresh_tape",
                   return_value=dict(_RUNNER_TAPE, usd_liquidity=8_000.0)):
@@ -172,7 +172,7 @@ with patch.object(M, "_fresh_tape", return_value=None) as mt:
 check("mirror: runner gate does not apply to base",
       ok and mt.call_count == 0)
 # Consecutive confirmation (2026-10-21): the tape must pass on TWO
-# consecutive fresh reads — a degraded or dark second read blocks.
+# consecutive fresh reads, a degraded or dark second read blocks.
 with patch.object(M, "_fresh_tape",
                   side_effect=[dict(_RUNNER_TAPE),
                                dict(_RUNNER_TAPE, chg_m5=-2.0)]) as mt:
@@ -416,7 +416,7 @@ _unpatch(ps)
 
 # ---------------- peak_mult on closes (2026-10-20) ----------------
 # Peaked path: rises to 2.6x, then hard-stops. The close must record
-# the tracked peak — round-tripper leakage (peaked >=2x, closed <1x)
+# the tracked peak, round-tripper leakage (peaked >=2x, closed <1x)
 # is measured from this field; closes carried no peak before.
 ps = _open_at(0.01)
 entry = M.open_positions()["MINTL"]["entry_price"]
@@ -433,7 +433,7 @@ if closes:
 _unpatch(ps)
 
 # Straight-to-stop: never rose. The peak is seeded at the entry fill,
-# so peak_mult honestly reads 1.0 — the entry price was observed and
+# so peak_mult honestly reads 1.0, the entry price was observed and
 # nothing higher ever was.
 ps = _open_at(0.01)
 entry = M.open_positions()["MINTL"]["entry_price"]
@@ -447,7 +447,7 @@ _unpatch(ps)
 
 # Legacy position (opened before peak tracking): no peak_price key,
 # only leg C's recorded peak (1.8x). The close must report that
-# recorded value as a flagged lower bound — never an invented number.
+# recorded value as a flagged lower bound, never an invented number.
 ps = _open_at(0.01)
 entry = M.open_positions()["MINTL"]["entry_price"]
 with M._ledger_lock():
@@ -467,7 +467,7 @@ if closes:
 _unpatch(ps)
 
 # ---------------- entry-quote repair (2026-10-21) ----------------
-# Grok/Speed autopsy: gate confirmed x2, then "no live quote" — the
+# Grok/Speed autopsy: gate confirmed x2, then "no live quote", the
 # quote read pairs[0] blindly on a single no-retry fetch while the
 # gate selects the max-liquidity pair through a curl+retry fetcher.
 _PAIRS_MIXED = [
@@ -498,7 +498,7 @@ check("mirror quote: adverse fill still applied over the tape price",
       pos is not None and pos["entry_price"] >= 0.02)
 _unpatch(ps)
 
-# Every source dark: the skip stays — and the reason names each lookup.
+# Every source dark: the skip stays, and the reason names each lookup.
 ps = _patch_all(patch_quote=False)
 with patch.object(M, "_http_json", return_value=None), \
         patch.object(M, "QUOTE_RETRY_GAP_S", 0.0):

@@ -1,7 +1,7 @@
 """Shared daemon plumbing: PID files, lifecycle, config/store/adapter access.
 
 Every daemon is a separate OS process running ``python3 -m daemon.<name>``.
-PID files live in ``$FOREX_AGENT_HOME/run/<name>.pid`` — the same files
+PID files live in ``$FOREX_AGENT_HOME/run/<name>.pid``, the same files
 ``forex.get_health`` and ``scripts/forex-daemons`` read.
 
 A daemon never imports another daemon. All cross-area access goes through
@@ -48,7 +48,7 @@ def pid_file(name: str) -> str:
 def _cmdline_of(pid: int) -> Optional[str]:
     """Process cmdline (space-joined), or None when unreadable.
 
-    Unreadable means "cannot tell" — callers fail closed (treat the
+    Unreadable means "cannot tell", callers fail closed (treat the
     pid as alive) rather than stealing a possibly-live owner's file.
     """
     try:
@@ -70,7 +70,7 @@ def _pid_alive(pid: int, token: Optional[str] = None) -> bool:
     # PID-reuse guard (2026-11-16: a stale telegram pidfile held a pid
     # the kernel had recycled to an unrelated process, and every
     # respawn exited "already running"): the recorded pid must also
-    # be OUR daemon — its cmdline must contain the roster token.
+    # be OUR daemon, its cmdline must contain the roster token.
     # Unreadable cmdline fails closed (alive).
     cmdline = _cmdline_of(pid)
     if cmdline is None:
@@ -121,7 +121,7 @@ def acquire_pidfile(name: str, token: Optional[str] = None) -> bool:
     can never start even if two supervisors fire at once.
 
     With ``token`` given, the recorded pid must also match the
-    daemon's cmdline token — a recycled pid belonging to an unrelated
+    daemon's cmdline token, a recycled pid belonging to an unrelated
     process no longer blocks a restart.
     """
     path = pid_file(name)
@@ -158,7 +158,7 @@ def guard_singleton(name: str, token: Optional[str] = None) -> None:
     second instance exits immediately with a clear log line. A clean
     exit releases the pidfile (atexit); a killed process leaves a
     stale file, which acquire_pidfile() reclaims on liveness at the
-    next start. Raises SystemExit(1) on a duplicate — it propagates
+    next start. Raises SystemExit(1) on a duplicate, it propagates
     through both ``main()`` tail styles (``main()`` and
     ``raise SystemExit(main())``).
     """
@@ -202,7 +202,7 @@ def get_store():
     Daemons used to build a fresh Store on every cycle and never closed
     them, churning hundreds of abandoned connections per process per day.
     The Store is documented thread-safe (single connection + RLock), so
-    sharing one per process is the intended use — and it means a
+    sharing one per process is the intended use, and it means a
     transaction can never be orphaned on a forgotten connection.
     """
     global _process_store, _process_store_path
@@ -241,7 +241,7 @@ def get_adapter(config=None):
 class _StateReadFailed(dict):
     """Marker: the state READ itself failed (e.g. SQLite "database is
     locked"). Behaves as an empty dict, but the caller must NOT persist
-    it — saving would permanently wipe good stored state (2026-10-10:
+    it, saving would permanently wipe good stored state (2026-10-10:
     this is how the telegram bot lost its pairing). A fresh daemon with
     nothing stored yet gets a plain {}, which is safe to save."""
 
@@ -255,7 +255,7 @@ def get_daemon_state(store, name: str) -> dict:
     """Last persisted state blob for a daemon (survives restarts).
 
     Returns a plain {} for a fresh daemon, or _StateReadFailed (also
-    empty, but marked) when the read itself failed — check with
+    empty, but marked) when the read itself failed, check with
     state_load_ok() before saving.
     """
     try:
@@ -275,7 +275,7 @@ def save_daemon_state(store, name: str, state: dict, keep: int = 10) -> None:
         store.journal_add({"kind": "daemon_state", "symbol": name,
                            "detail": dict(state)})
         # Readers only ever fetch the newest row per daemon (limit=1), so
-        # prune history on every write — otherwise multi-hundred-KB state
+        # prune history on every write, otherwise multi-hundred-KB state
         # blobs appended each tick grow the journal without bound and
         # eventually stall the SQLite backup API (2026-09-23: 4.1GB DB).
         store.prune_journal(kind="daemon_state", symbol=name, keep=keep)

@@ -3,7 +3,7 @@
 Covers: GeckoTerminal trending-pool normalization, the qualification
 gates (incl. the anti-top-buying guard and stablecoin exclusions),
 cooldown semantics, config-name alignment, the momentum.alert event
-schema + Telegram card, and the two-stage alert/enter wiring — with the
+schema + Telegram card, and the two-stage alert/enter wiring, with the
 critical property that a safety-held coin NEVER publishes, NEVER burns
 cooldown, and NEVER paper-enters.
 """
@@ -88,7 +88,7 @@ class TrendingSourceTest(unittest.TestCase):
         self.assertIn("geckoterminal.com", p["url"])
 
     def test_eth_network_maps_to_ethereum_chain(self):
-        # The safety gate keys EVM checks off "ethereum" — a raw "eth"
+        # The safety gate keys EVM checks off "ethereum", a raw "eth"
         # chain would come back safety-unknown and be held silently.
         payload = {"data": [{
             "attributes": {"address": "poolE", "name": "PEPE / WETH",
@@ -140,7 +140,7 @@ class QualifyTest(unittest.TestCase):
 
     def test_no_gain_ceiling(self):
         # 2026-10-19: the 24h-gain ceiling was retired per the
-        # runner-only rule — a high h24 gain with serious liquidity
+        # runner-only rule, a high h24 gain with serious liquidity
         # runner, not a top. Anti-top-buying is the 1h dump guard
         # (see test_dumping_rejected).
         s = momentum.MomentumScanner()
@@ -462,7 +462,7 @@ class WiringTest(unittest.TestCase):
 
         Scan 1 fires the stage-1 alert card (no entry). Scan 2, ~7
         minutes later, must still evaluate the tracked runner for paper
-        entry even though the pool sits inside its 6h cooldown — the
+        entry even though the pool sits inside its 6h cooldown, the
         cooldown suppresses duplicate CARDS only. Before the fix,
         stage 2 could never happen through the real scan path, so
         momentum paper entries were effectively dead.
@@ -491,8 +491,7 @@ class WiringTest(unittest.TestCase):
             return pub, pe
 
         pub1, pe1 = run_scan(1000.0)
-        # Stage 1: exactly one alert card, tracked but not entered —
-        # never a one-snapshot entry.
+        # Stage 1: exactly one alert card, tracked but not entered, # never a one-snapshot entry.
         self.assertEqual(pub1.call_count, 1)
         self.assertFalse(state["momentum_seen"]["MINT1"]["entered"])
         pe1.assert_not_called()

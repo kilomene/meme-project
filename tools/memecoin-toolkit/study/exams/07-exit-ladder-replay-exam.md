@@ -1,8 +1,8 @@
-# Exam — Exit Ladder Replay
+# Exam, Exit Ladder Replay
 
 - **Total questions:** 22
 - **Points:** 1 per question (22 points total)
-- **PASS BAR: ≥85% — minimum 19 of 22 correct** (0.85 × 22 = 18.7, rounded up)
+- **PASS BAR: ≥85%, minimum 19 of 22 correct** (0.85 × 22 = 18.7, rounded up)
 - **Conditions:** Closed-book. Synthetic data only. Show working on compute-it questions.
 - **Source:** Answerable from the `07-exit-ladder-replay` README and `replay.py` alone. All fixture paths have p0 = 1.0.
 
@@ -28,7 +28,7 @@ D. The same tranches but a 0.5x stop
 
 **Q5 (MCQ).** The trailing remainder in `USER_LADDER` arms only at 2.0x because:
 A. Trailing below 2x is mathematically impossible
-B. Otherwise a coin that never ran would "trail" out at e.g. 0.77x on its first dip, and the hard-stop behaviour on a straight rug could never fire cleanly — below the arm, the hard stop alone protects the position
+B. Otherwise a coin that never ran would "trail" out at e.g. 0.77x on its first dip, and the hard-stop behaviour on a straight rug could never fire cleanly, below the arm, the hard stop alone protects the position
 C. The exchange requires it
 D. It makes the replay faster
 
@@ -38,14 +38,14 @@ D. It makes the replay faster
 
 **Q8 (MCQ).** Fill-price conventions: a take-profit tranche fills at:
 A. The overshooting bar's actual price
-B. Its target price (target × p0) — the conservative choice
+B. Its target price (target × p0), the conservative choice
 C. The running peak
 D. The bar after the trigger
 
 **Q9 (MCQ).** A bar gaps straight from 1.9x to 0.4x on `USER_LADDER`. Which fills fire?
 A. Both TPs at their targets, then the trail
-B. The hard stop fires at the stop price (0.5 × p0) and exits ALL remaining tranches at once; no TP fires (price never reached 2x on or before this bar in a fillable way above the stop — the stop is evaluated on this bar)
-C. Nothing — gaps are ignored
+B. The hard stop fires at the stop price (0.5 × p0) and exits ALL remaining tranches at once; no TP fires (price never reached 2x on or before this bar in a fillable way above the stop, the stop is evaluated on this bar)
+C. Nothing, gaps are ignored
 D. The position exits at 0.4x, the bar's price
 
 **Q10 (Short answer).** Why is filling a take-profit at its target (not the bar's price) the conservative choice for a replay?
@@ -70,23 +70,23 @@ D. They never exit; the result is invalid
 A. Empty path
 B. Path not starting at t = 0
 C. Non-increasing timestamps
-D. A path whose entry price is 2.0 instead of 1.0 (entry-price scaling is legitimate — results are scale-invariant)
+D. A path whose entry price is 2.0 instead of 1.0 (entry-price scaling is legitimate, results are scale-invariant)
 
 **Q16 (Compute).** Fast-harvest on the round-tripper: legs 50% @ 1.50x, 25% @ 2.00x, 25% @ 2.08x (trail). Compute the realized multiple.
 
 **Q17 (Short answer).** On the straight rug under `user_ladder`, why are there THREE legs all at 0.50x with reason `hard_stop`, while `hold_to_stop` shows ONE leg at 0.50x?
 
 **Q18 (MCQ).** `validate_ladder` rejects a custom ladder when:
-A. Tranche fractions sum to 0.8 (or anything ≠ 1.0 within 1e-6), a TP target ≤ 1.0, a trail % outside (0, 1), a hard stop outside (0, 1), or a non-positive time cap — any one suffices
+A. Tranche fractions sum to 0.8 (or anything ≠ 1.0 within 1e-6), a TP target ≤ 1.0, a trail % outside (0, 1), a hard stop outside (0, 1), or a non-positive time cap, any one suffices
 B. Only when fractions sum to more than 1.0
-C. Never — custom ladders are trusted
+C. Never, custom ladders are trusted
 D. The ladder has more than 3 tranches
 
 **Q19 (True/False + justification).** "`is_round_tripper(result)` is true for the demo batch's round-tripper under `user_ladder` (batch reports `round_trippers: 0`)." True or false? Justify from the batch output / definition implied by it.
 
 **Q20 (MCQ).** `max_drawdown(path)` is measured from:
 A. The path's eventual (future) peak
-B. The RUNNING peak — the highest price seen up to each bar, never a future one
+B. The RUNNING peak, the highest price seen up to each bar, never a future one
 C. The entry price only
 D. The final price
 
@@ -94,7 +94,7 @@ D. The final price
 
 **Q22 (MCQ).** `replay_batch([], ladder)` returns:
 A. It raises
-B. Zeros — `mean_mult` 0, `win_rate` 0, `round_trippers` 0, `median_time_to_peak_min` 0 — no crash
+B. Zeros, `mean_mult` 0, `win_rate` 0, `round_trippers` 0, `median_time_to_peak_min` 0, no crash
 C. The demo batch stats
 D. `None`
 
@@ -102,28 +102,28 @@ D. `None`
 
 ## ANSWER KEY
 
-- **Q1: B** — Exact `USER_LADDER` constants in `replay.py`.
-- **Q2: A** — Exact `FAST_HARVEST` constants (earlier/smaller harvest, tighter 0.6 stop, 240-min cap).
+- **Q1: B**, Exact `USER_LADDER` constants in `replay.py`.
+- **Q2: A**, Exact `FAST_HARVEST` constants (earlier/smaller harvest, tighter 0.6 stop, 240-min cap).
 - **Q3: 2.625x.** Working: 0.50×2.00 + 0.25×3.00 + 0.25×3.50 = 1.000 + 0.750 + 0.875 = 2.625.
-- **Q4: (a) 1.58x** (0.50×2.00 + 0.25×1.82 + 0.25×0.50 = 1.000 + 0.455 + 0.125 = 1.580). **(b) 0.5x** under hold-to-stop; the leak: a coin that doubles still closes a loser if nothing is harvested on the way up — the ladder turns the identical path into a winner.
-- **Q5: B** — The arm exists so pre-run dips are governed by the hard stop alone.
+- **Q4: (a) 1.58x** (0.50×2.00 + 0.25×1.82 + 0.25×0.50 = 1.000 + 0.455 + 0.125 = 1.580). **(b) 0.5x** under hold-to-stop; the leak: a coin that doubles still closes a loser if nothing is harvested on the way up, the ladder turns the identical path into a winner.
+- **Q5: B**, The arm exists so pre-run dips are governed by the hard stop alone.
 - **Q6: 3.50 (× p0).** Working: trail price = peak × (1 − trail_pct) = 5.0 × (1 − 0.30) = 5.0 × 0.70 = 3.50.
-- **Q7: False** — Below the 2.0x arm the trailing tranche is unarmed, so the dip does not trail out (pinned by tests three ways). At exactly 2.0x the tranche arms, and a fall to peak × (1 − 0.30) fills at that trail price.
-- **Q8: B** — TPs fill at target, trail at trail price, stops at stop price, cap/path-end at the bar's price.
-- **Q9: B** — The hard stop is evaluated on the bar and exits everything at the stop price 0.5×p0; fills never use the gapped-through bar price for the stop, and no TP target above the bar was reached on an earlier bar.
+- **Q7: False**, Below the 2.0x arm the trailing tranche is unarmed, so the dip does not trail out (pinned by tests three ways). At exactly 2.0x the tranche arms, and a fall to peak × (1 − 0.30) fills at that trail price.
+- **Q8: B**, TPs fill at target, trail at trail price, stops at stop price, cap/path-end at the bar's price.
+- **Q9: B**, The hard stop is evaluated on the bar and exits everything at the stop price 0.5×p0; fills never use the gapped-through bar price for the stop, and no TP target above the bar was reached on an earlier bar.
 - **Q10:** Crediting the overshoot would flatter the policy with fills a real thin book rarely gives at size; target-price fills understate rather than overstate the ladder's value, so a positive replay result is trustworthy.
-- **Q11: B** — Strict time order, current bar only.
+- **Q11: B**, Strict time order, current bar only.
 - **Q12: (a) 1.65125** ((1.58 + 2.625 + 0.5 + 1.9)/4 = 6.605/4). **(b) 0.75** (3 of 4 paths realized > 1.0; only the rug lost). **(c) 55.0 min** (sorted 10, 50, 60, 1200 → median = (50+60)/2 = 55).
-- **Q13: False** — The position is closed at the 1440-minute cap at that bar's price (slow grinder legs exit `time_cap` at 1.80x); bars after the cap/exit are never seen.
-- **Q14: B** — Path-end exits fill at the final bar's price with reason `path_end`.
-- **Q15: D** — Entry-price scaling is explicitly supported (invariance tested; stop price scales with p0). All the others raise.
+- **Q13: False**, The position is closed at the 1440-minute cap at that bar's price (slow grinder legs exit `time_cap` at 1.80x); bars after the cap/exit are never seen.
+- **Q14: B**, Path-end exits fill at the final bar's price with reason `path_end`.
+- **Q15: D**, Entry-price scaling is explicitly supported (invariance tested; stop price scales with p0). All the others raise.
 - **Q16: 1.77x.** Working: 0.50×1.50 + 0.25×2.00 + 0.25×2.08 = 0.750 + 0.500 + 0.520 = 1.770.
 - **Q17:** The hard stop exits ALL remaining tranches at once, but `USER_LADDER` records them as one leg per tranche (three tranches → three 0.50x hard-stop legs summing to 100%); `HOLD_TO_STOP` has a single 100% tranche → a single leg.
-- **Q18: A** — All listed malformations raise before a bar is replayed.
-- **Q19: False** — The batch over the 4 demo paths reports `round_trippers: 0` for `user_ladder`: a round-tripper result is one that peaked ≥2x yet realized < 1.0x (still closed a loser); under the ladder the round-tripper path realized 1.58x, so it no longer classifies as a round-tripper. (Under hold-to-stop at 0.5x it would.)
-- **Q20: B** — Running peak only; using the future peak would be look-ahead.
+- **Q18: A**, All listed malformations raise before a bar is replayed.
+- **Q19: False**, The batch over the 4 demo paths reports `round_trippers: 0` for `user_ladder`: a round-tripper result is one that peaked ≥2x yet realized < 1.0x (still closed a loser); under the ladder the round-tripper path realized 1.58x, so it no longer classifies as a round-tripper. (Under hold-to-stop at 0.5x it would.)
+- **Q20: B**, Running peak only; using the future peak would be look-ahead.
 - **Q21: 20 minutes.** Bars at t=10 (2.5x) and t=20 (2.2x) are ≥2.0; each holds for a 10-minute interval (10→20, 20→30); the t=0 and t=30 bars are below. 10 + 10 = 20.
-- **Q22: B** — Empty batch returns zeros, no crash.
+- **Q22: B**, Empty batch returns zeros, no crash.
 
 ---
 

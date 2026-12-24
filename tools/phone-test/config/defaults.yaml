@@ -1,8 +1,8 @@
-# forex-agent — default configuration.
+# forex-agent, default configuration.
 #
 # This file holds every NON-SECRET setting. Secrets (WORKER_API_KEY)
 # come from environment variables or a 0600 secrets file (see
-# FOREX_SECRETS_FILE) — never here, never in code, never in logs.
+# FOREX_SECRETS_FILE), never here, never in code, never in logs.
 # (The memecoin provider needs no secrets: the wallet public key is
 # public, and the wallet secret must never leave your custody.)
 #
@@ -21,14 +21,14 @@ broker:
 # Memecoin provider settings (broker/memecoin/RUNTIME.md). The paper
 # engine needs nothing here to run; live mode additionally requires
 # MEMECOIN_LIVE_ARMED=true and MEMECOIN_WALLET_PUBKEY (public key only)
-# in the environment — and still fails closed until a real execution
+# in the environment, and still fails closed until a real execution
 # path exists.
 memecoin:
   data_dir: ""          # default: $FOREX_AGENT_HOME/data/memecoin
   paper_start_sol: 10.0 # virtual starting balance for fresh paper state
   live_armed: false
   wallet_pubkey: ""     # env MEMECOIN_WALLET_PUBKEY preferred
-  symbols:             # SYMBOL: mint pairs — broker registry. NOTE: a coin is only
+  symbols:             # SYMBOL: mint pairs, broker registry. NOTE: a coin is only
                        # *monitored* if it is ALSO listed under top-level `symbols:` below.
     BONK: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"   # verified via DexScreener 2026-09-22
     POPCAT: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr"  # verified via DexScreener 2026-10-16 (Popcat, $0.046, liq ~3.6M)
@@ -477,7 +477,7 @@ memecoin:
   # state under <data_dir>/chains/<chain>/. Default: ["solana"].
   chains: ["solana"]
   # Runtime wallet-key pattern (broker/memecoin/WALLET_SECURITY.md).
-  # The SECRET is read at runtime only — never put one in this file.
+  # The SECRET is read at runtime only, never put one in this file.
   wallet:
     key_source: none    # none | env | file
     key_file: ""        # path when key_source=file (must be 0600 or stricter)
@@ -945,7 +945,7 @@ risk:
   fixed_lot_size: 0.01
   use_percent_risk_sizing: false
   # Fractions of EQUITY (0.01 = 1%). Daily-loss accounting is done on
-  # equity, not balance — floating losses count.
+  # equity, not balance, floating losses count.
   max_risk_per_trade: 0.01
   max_daily_loss: 0.03
   max_open_positions: 3          # bot's OWN positions (magic-number filtered)
@@ -977,7 +977,7 @@ exits:
   trailing_atr_multiplier: 1.5
   check_interval_seconds: 60
 
-# Degen launch radar — real-time new-coin detection (pump.fun launches,
+# Degen launch radar, real-time new-coin detection (pump.fun launches,
 # DexScreener boosts on solana/base/ethereum/robinhood, Hyperliquid spot
 # listings). Qualified launches get a paper BUY + ALWAYS a Telegram card
 # with the CA. Paper-only; kill-switch respected; entries are idempotent
@@ -1009,14 +1009,14 @@ degen:
   # leg A keeps the exits above; leg B (runner half) skips the fixed TP
   # and holds up to tier_b_max_hold_hours with the same trail. Disable
   # with two_tier_enabled: false to restore single-position behavior.
-  # 2026-10-15 forensics: 6h+ holds went 1W/49L (-1.43 SOL) — bags never
+  # 2026-10-15 forensics: 6h+ holds went 1W/49L (-1.43 SOL), bags never
   # come back. Hard cap at 6h (was 24h).
   two_tier_enabled: true
   tier_b_max_hold_hours: 6.0
   # Proof-of-demand checks (2026-10-02, measurement only): for every
   # scored confirmed runner, record LP-lock, holder-concentration and
   # distribution verdicts into state["proof_checks"]. Nothing gates on
-  # them yet — after ~1 week the ledger decides whether any check
+  # them yet, after ~1 week the ledger decides whether any check
   # becomes a real entry/pick gate. Disable with proof_enabled: false.
   proof_enabled: true
   proof_holder_top10_max_pct: 40.0  # fail when top-10 wallets own more
@@ -1028,7 +1028,7 @@ degen:
   # confirmed runner, record holder-velocity (crowd arriving?) and
   # accumulation (volume spiking while price flat?) into
   # state["footprint_signals"], read from the fingerprint time series.
-  # Nothing gates on them yet — after ~1 week the ledger decides
+  # Nothing gates on them yet, after ~1 week the ledger decides
   # whether any signal becomes a real entry/pick gate. Disable with
   # footprints_enabled: false.
   footprints_enabled: true
@@ -1056,7 +1056,7 @@ degen:
   confirm_min_liquidity_usd: 12000.0
   confirm_min_buys_m5: 5
   confirm_min_buy_sell_ratio: 1.5   # demand, not distribution
-  confirm_window_minutes: 120       # drop silently if never confirms (miss-catch rebuild 2026-10-09: 30min rejected slow starters like QUBIT on the clock, not on quality — same bar, more time)
+  confirm_window_minutes: 120       # drop silently if never confirms (miss-catch rebuild 2026-10-09: 30min rejected slow starters like QUBIT on the clock, not on quality, same bar, more time)
   # --- pre-entry safety gate (rug / honeypot screening) ---
   safety_gate: true              # RugCheck (sol) / GoPlus (base, eth)
   safety_fail_closed: false      # retained for compatibility; the confirm gate
@@ -1066,7 +1066,7 @@ degen:
   trail_trigger_pct: 50.0        # arm trailing stop once up this much
   trail_drawdown_pct: 30.0       # exit on this pullback from the peak
   # Leg A profit lock (v2 exits, 2026-10-02): the classic half banks
-  # profit early — once its peak hits leg_a_trail_trigger_pct, a
+  # profit early, once its peak hits leg_a_trail_trigger_pct, a
   # leg_a_trail_drawdown_pct pullback exits ("profit_lock") instead of
   # round-tripping to the stop. Leg B (runner) keeps the single
   # trail_trigger_pct/trail_drawdown_pct stage only.
@@ -1151,7 +1151,7 @@ degen:
   # joins the digest; below is honestly dropped (logged + measured).
   sniper_rescore_enabled: true
   # +30/+60min offsets added 2026-10-21: DACITY peaked ~+40min, outside
-  # the old +15min window — late runners were structurally invisible.
+  # the old +15min window, late runners were structurally invisible.
   sniper_rescore_at_s: [300, 900, 1800, 3600]
   sniper_digest_min_score: 25.0
   # Mid-zone feed (2026-10-21): a digest coin scoring >= feed_min with
@@ -1164,7 +1164,7 @@ degen:
   # The sniper's 35pt smart-wallet signal used to count every tracked
   # wallet equally. Now each buying wallet is weighted by its reconciled
   # grade (median peak multiple, shrunk toward 1.0, clamped [0.5, 1.5]):
-  # proven pickers count for more, unproven for less. Score-only — the
+  # proven pickers count for more, unproven for less. Score-only, the
   # 50.0 bar, safety gate and caps are untouched.
   sniper_smart_grade_enabled: true
   smart_grade_min_graded: 5      # min graded buys before a wallet earns a non-neutral weight
@@ -1186,7 +1186,7 @@ degen:
   feedback_min_outcomes: 20
   # --- smart-wallet auto-discovery, idea #2 (user decision 2026-10-01) ---
   # Once a day, mine early buyers of past 5x+ runners and store wallet
-  # proposals for review. Proposals ONLY — /smartadd is the only path
+  # proposals for review. Proposals ONLY, /smartadd is the only path
   # to the tracked registry; nothing auto-adds.
   discovery_enabled: true
   discovery_runner_mult: 5.0
@@ -1201,7 +1201,7 @@ degen:
   # --- winner-likeness ranker, idea #5 (user decision 2026-10-01) ---
   # Every confirmed/lowcap runner is scored 0-100 against the bot's own
   # 10x+ history (the score rides on the card). winner_min_score is OFF
-  # (0) until the user approves a threshold via /tune — then runners
+  # (0) until the user approves a threshold via /tune, then runners
   # scoring below it are held out of the top tier. Hard safety gates
   # are never affected by this ranker.
   winner_min_score: 0.0
@@ -1209,7 +1209,7 @@ degen:
   # Re-check each confirmed runner sustained_delay_min after its first
   # alert: SUSTAINED earns a louder top-tier card, FADING/DEAD stay
   # silent (logged only, never spam). Uses the milestone peak as the
-  # reference — the first alert is never delayed or changed.
+  # reference, the first alert is never delayed or changed.
   sustained_enabled: true
   sustained_delay_min: 30.0
   sustained_peak_hold_pct: 70.0
@@ -1224,7 +1224,7 @@ degen:
   # --- Top Picks shortlist (user decision 2026-10-01) ---
   # Once a day at toppicks_time (WAT), the last 24h of confirmed runners
   # are ranked by composite score and ONE card drops the top
-  # toppicks_count — the shortlist to gamble from. Ranking only.
+  # toppicks_count, the shortlist to gamble from. Ranking only.
   toppicks_enabled: true
   toppicks_count: 5
   toppicks_time: "08:00"         # WAT slot for the daily picks card
@@ -1236,7 +1236,7 @@ degen:
   intraday_top3_cooldown_hours: 6.0  # per-coin pick cooldown
   # Lifecycle cards (2026-10-09, user-approved): path-to-pick line on
   # WATCH cards + thesis-break / plan-level alerts for PICKs.
-  # Display-layer only — no entry/exit/gate changes.
+  # Display-layer only, no entry/exit/gate changes.
   thesis_break_enabled: true
   thesis_break_confirm_polls: 3  # consecutive 60s polls a level must hold broken (no hair-triggers)
   thesis_break_plan_levels_enabled: true  # also surface leg-A TP / stop touches as plan info
@@ -1244,18 +1244,18 @@ degen:
   # Weekly learner review (user decision 2026-09-28): one card every
   # Monday 08:00 WAT summarizing new proposals, applied changes and
   # their grades, and the week's win rate. Informational only.
-  # NOT a learning knob — the learner can never reschedule its review.
+  # NOT a learning knob, the learner can never reschedule its review.
   review_enabled: true
   review_weekday: 0            # 0=Monday … 6=Sunday (WAT)
   review_time: "08:00"         # WAT slot for the weekly card
   # --- confirmed-runner alert lane (user decision 2026-09-28) ---
   # Chart-confirmed runners (multi-poll proof) drop the CA even when no
-  # safety report exists — the chart proof IS the analysis. They carry a
+  # safety report exists, the chart proof IS the analysis. They carry a
   # prominent UNVETTED label instead of a score. Hard fails (honeypot /
   # can't-sell / high sell tax / insider clusters) still block where a
   # report exists. Unconfirmed coins stay silent as before.
   confirm_unvetted_alerts: true
-  # Safety-unknown coins (screen ran, no report — NOT known-bad) join the
+  # Safety-unknown coins (screen ran, no report, NOT known-bad) join the
   # hourly digest with a prominent UNVETTED label. Never instant alerts,
   # never paper entries. Hard fails, safety errors, below-bar scores stay
   # held silently. User decision 2026-09-28; not a learning knob.
@@ -1263,7 +1263,7 @@ degen:
   # Early digest (miss-catch rebuild, user decision 2026-10-09): the
   # 2026-10-02 pause turned the queue into a silent graveyard (see QUBIT).
   # Rebuilt: the digest now only receives re-scored >= 25 coins,
-  # cap-tripped tier-1 cards, and the existing strict lanes — a compact
+  # cap-tripped tier-1 cards, and the existing strict lanes, a compact
   # WATCH card ("not a pick"), never a firehose. Unvetted labeling intact.
   early_digest_enabled: true
   # --- runners recap (user decision 2026-09-28) ---
@@ -1277,7 +1277,7 @@ degen:
   recap_max_items: 20
   milestone_max_tracked: 1000  # milestone watch holds this many recent carded coins (~a full day); the runners recap needs the whole day, not just the last 120
   # --- low-cap runner hunter: catch runners at low mcap, pre-viral ---
-  lowcap_enabled: false          # 2026-10-12 user: ALL focus on degen lane — non-degen card lanes off
+  lowcap_enabled: false          # 2026-10-12 user: ALL focus on degen lane, non-degen card lanes off
   lowcap_mcap_ceiling_usd: 500000.0  # only coins at/below this mcap
   lowcap_min_run_pct: 50.0       # CA drops only inside this running band...
   lowcap_max_run_pct: 150.0      # ...above it the coin already went viral
@@ -1303,7 +1303,7 @@ degen:
   # --- PumpPortal WebSocket discovery (free streams only: new tokens + migrations) ---
   pumpportal_enabled: true       # PumpPortal WS discovery thread on/off (fail-soft: a dead feed never affects the rest of the cycle)
   pumpportal_ws_url: "wss://pumpportal.fun/api/data"
-  pumpportal_backoff_base_s: 10.0   # reconnect backoff base (doubles to the max; strict one-connection rule — never reconnect-spam)
+  pumpportal_backoff_base_s: 10.0   # reconnect backoff base (doubles to the max; strict one-connection rule, never reconnect-spam)
   pumpportal_backoff_max_s: 600.0   # reconnect backoff cap
   # --- quiet-coin breakout trigger: attention signal, data only ---
   breakout_enabled: true          # quiet -> breakout attention signal on/off (never a paper entry)
@@ -1317,7 +1317,7 @@ degen:
   breakout_cooldown_hours: 6.0    # per-coin breakout cooldown (on top of the warn lane's own cooldown/cap)
   breakout_log_max: 200           # bounded measurement log of breakout triggers
   # --- established-coin momentum scanner (trending pools) ---
-  momentum_enabled: false        # 2026-10-12 user: ALL focus on degen lane — non-degen card lanes off
+  momentum_enabled: false        # 2026-10-12 user: ALL focus on degen lane, non-degen card lanes off
   momentum_scan_seconds: 300     # poll interval (~5 min)
   momentum_networks:             # gecko networks scanned for trending runners
     - solana
@@ -1338,7 +1338,7 @@ degen:
   shadow_max_hold_hours: 24.0       # shadow timeout: close whatever remains after 24h
   shadow_pending_timeout_minutes: 60.0  # shadow pending: drop first-sight holds that never get a price after 60m (no-data, not a loss)
   warn_enabled: false             # early-warning lane: UNCONFIRMED alerts for held-but-moving coins (main 1/100 stream untouched)
-  degen_lane_enabled: false       # PERMANENT KILL 2026-10-30 (user order: lane not useful, remove forever) — degen lane cards off; revival only on his explicit word
+  degen_lane_enabled: false       # PERMANENT KILL 2026-10-30 (user order: lane not useful, remove forever), degen lane cards off; revival only on his explicit word
   warn_min_score: 1.0             # warning floor: known score >= 1 (unknown/unscored stay silent)
   warn_max_per_hour: 4            # global rate limit for the warning lane
   warn_cooldown_hours: 0.5       # per-coin warning cooldown (0.5h = 30 minutes)
@@ -1395,7 +1395,7 @@ notifications:
   # HTTP timeout (seconds) for worker / fcm / webhook delivery.
   timeout_seconds: 5.0
   # Bounded retries for NOTIFICATION delivery only (2 attempts = 1 retry).
-  # The dispatcher never touches trade execution — there is no execution
+  # The dispatcher never touches trade execution, there is no execution
   # path here to retry.
   max_attempts: 2
   backoff_seconds: 1.0
@@ -1411,7 +1411,7 @@ notifications:
   # TELEGRAM_BOT_TOKEN env var ONLY and must never be written in yaml.
   # Target chat: TELEGRAM_CHAT_ID env var (preferred) or telegram_chat_id.
   telegram_chat_id: ""
-  # Webhook POST target. Prefer the NOTIFY_WEBHOOK_URL env var — the URL
+  # Webhook POST target. Prefer the NOTIFY_WEBHOOK_URL env var, the URL
   # may embed a token, and secrets never belong in yaml.
   webhook_url: ""
   # FCM (mobile push, worker-mediated, optional/legacy). Project id comes

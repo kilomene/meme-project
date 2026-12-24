@@ -1,4 +1,4 @@
-# Statistical Validity for Memecoin Claims — study notes
+# Statistical Validity for Memecoin Claims, study notes
 
 ## Core ideas (teach-back: explain it as if teaching a smart beginner; the actual concepts from THIS toolkit, with its real numbers/thresholds)
 
@@ -18,19 +18,19 @@ lose money, or win rarely and print. Win rate alone never
 settles anything; win rate *times payoff* does [S].
 
 The p-hacking demonstration is the heart of the lab. Generate
-500 "strategies" that are pure noise — true win rate 30%, 40
+500 "strategies" that are pure noise, true win rate 30%, 40
 in-sample trades each. Crown the best in-sample performer. It
 "wins" at 50.0%. Re-test that same strategy on 200 fresh
 out-of-sample trades: it scores 0.360, regressing toward the
 true 30%. Nothing was discovered; selection manufactured the
-discovery. The mean in-sample win rate sits at 0.297 — the
+discovery. The mean in-sample win rate sits at 0.297, the
 *average* strategy was honest all along; only the *best* lied
 [S].
 
 Power analysis then prices honesty. Telling a real 35% win
 rate from a 30% base rate (one-sided α = 0.05, power 0.8)
 takes 534 closes. At 100 closes the achieved power is only
-~0.297 — a verdict rendered there is barely better than a
+~0.297, a verdict rendered there is barely better than a
 coin flip at detecting the very edge it claims to test. Small
 samples do not give weak evidence; they give almost none [S].
 
@@ -47,7 +47,7 @@ Expectancy and validation [S]:
 
     expectancy(outcomes) = mean(outcomes) − 1     (per $1)
     Empty list, a negative multiple, or a non-finite value
-    raises ValueError — shared by all outcome functions.
+    raises ValueError, shared by all outcome functions.
 
 Breakeven win rate for the binary model (win returns W× total,
 loss returns 0) [S]:
@@ -77,13 +77,12 @@ effect you hunt *quadruples* the closes required [R].
 
 Uncertainty tools [S]:
 
-    wilson_interval(wins, n) — score interval clamped to
+    wilson_interval(wins, n), score interval clamped to
     [0, 1]; 0/10 → (0, ~0.278); 10/10 → (~0.722, 1);
     narrows with n, nests by confidence level.
-    binomial_pvalue_at_least(k, n, p0) — exact one-sided
+    binomial_pvalue_at_least(k, n, p0), exact one-sided
     p-value via math.comb; 10/10 at p = 0.5 is 1/1024.
-    bootstrap_expectancy_ci(outcomes, seed=42, n_boot=2000)
-    — seeded percentile bootstrap; constant outcomes collapse
+    bootstrap_expectancy_ci(outcomes, seed=42, n_boot=2000), seeded percentile bootstrap; constant outcomes collapse
     it to a point; n_boot < 100 raises.
 
 Outcome summaries: `win_rate` counts only multiples strictly
@@ -94,8 +93,7 @@ nothing moved); a 1.0 breaks a loss streak in
 cumulative-profit curve against its *running* peak [S].
 
 Deflation preview: `deflated_expectancy` lives in the rigor
-lab, but the same selection logic — best-of-many regressing —
-is what `simulate_phacking` demonstrates empirically here [R].
+lab, but the same selection logic, best-of-many regressing, is what `simulate_phacking` demonstrates empirically here [R].
 
 ## Worked example (concrete numbers taken from the toolkit's demo/fixtures)
 
@@ -123,10 +121,10 @@ Hand-checks pinned by tests [S]: median vs mean under a single
 error exactly 1.0 on [1, 3]; Wilson and the exact binomial
 test telling the same story at 60/100 (evidence) and 32/100
 (no evidence); Kelly zero at breakeven across five payoffs;
-and the consistency law — win rate above breakeven ⇔ positive
-expectancy — verified at 35% and 30%.
+and the consistency law, win rate above breakeven ⇔ positive
+expectancy, verified at 35% and 30%.
 
-## Trap log (numbered T1, T2, … — the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
+## Trap log (numbered T1, T2, …, the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
 
 - T1. Reporting win rate without payoff. 60% winners at 1.5x
   average loses to 30% winners at 4x; expectancy is the unit.
@@ -134,30 +132,29 @@ expectancy — verified at 35% and 30%.
   "wins" at 50% in-sample and 36% out-of-sample. Selection is
   a claim multiplier, not a discovery.
 - T3. Verdicts on 50 closes. Detecting 35% vs 30% needs 534;
-  at 100 closes power is ~0.30 — the test mostly cannot see
+  at 100 closes power is ~0.30, the test mostly cannot see
   the edge it is judging.
 - T4. Counting breakeven as a win. `win_rate` is strictly
   > 1.0; a 1.0 also breaks loss streaks but earns nothing.
 - T5. Trusting the mean under outliers. One 20x in a small
   batch drags expectancy; check the median and profit factor.
-- T6. Returning 0.0 for no data. `expectancy([])` raises —
-  "no evidence" must never render as "zero edge".
+- T6. Returning 0.0 for no data. `expectancy([])` raises, "no evidence" must never render as "zero edge".
 - T7. Ignoring base rates. With 6.25% of wallets profitable
   over 90 days, the null hypothesis is harsh; extraordinary
   hit rates need extraordinary sample sizes.
 - T8. Betting Kelly on a sub-breakeven rate. The fraction is
-  exactly 0 at breakeven and negative below — the formula's
+  exactly 0 at breakeven and negative below, the formula's
   answer to "how much?" is often "nothing".
 
 ## Source flags (mark key claims [S] = proven in the toolkit's own tests/source, [R] = reasoned/derived here, [M] = mirrors live-bot practice per the README)
 
 - Expectancy/breakeven/Kelly formulas, 534-close requirement,
   power inversions, Wilson/binomial values, BASE_RATES
-  contents: [S] — 40 tests, seeded and deterministic.
+  contents: [S], 40 tests, seeded and deterministic.
 - Demo figures (+0.129 expectancy; best 0.500 → OOS 0.360;
-  +0.140 inflation): [S] — verbatim captured output.
+  +0.140 inflation): [S], verbatim captured output.
 - Live pre-registered gates (verdict at 20 closes, go/no-go
-  at 200) and nightly-learner tuning: [M] — the lab is the
+  at 200) and nightly-learner tuning: [M], the lab is the
   arithmetic underneath them, per README.
 
 ## One-paragraph verdict (what this toolkit proves and what it does NOT prove)
@@ -166,9 +163,9 @@ This toolkit proves the arithmetic of scepticism: expectancy
 and breakeven rates by hand-checkable formulas, the exact
 sample sizes real edges require (534 closes for a 5-point win
 rate edge), and an empirical demonstration that best-of-500
-noise fabricates a 50% "winner" — across 40 seeded tests [S].
+noise fabricates a 50% "winner", across 40 seeded tests [S].
 It does not prove any live lane has or lacks an edge: the
 binary payoff model is a simplification, the normal
 approximation is just that, and applying these tools to real
-closes still needs the closes themselves — honestly recorded,
+closes still needs the closes themselves, honestly recorded,
 which is the neighbouring labs' problem [R].

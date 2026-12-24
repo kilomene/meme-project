@@ -3,7 +3,7 @@
 
 HIGH-2: is_halted() used to convert only _StateError (corrupt /
 unreadable JSON) to "halted". A malformed-but-parseable state file
-(valid JSON, wrong shape — missing "lanes" key, non-dict state)
+(valid JSON, wrong shape, missing "lanes" key, non-dict state)
 escaped as a KeyError/TypeError that the entry gates'
 except: pass swallowed, so entry proceeded with no halt
 enforcement. Now is_halted() catches ALL exceptions -> True
@@ -18,9 +18,9 @@ state_error result (or [] / no-op) and never raises.
 Temp state dir only; the live killswitch state is untouched.
 The module reads FOREX_AGENT_HOME at import, so the env is set
 and the module reloaded before anything touches state (same
-pattern as tests/test_killswitch.py) — that re-points STATE_FILE,
+pattern as tests/test_killswitch.py), that re-points STATE_FILE,
 SHADOW_FILE and LOCK_FILE at the temp dir together.
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import importlib
 import json
@@ -133,7 +133,7 @@ check("LOW-5: corrupt JSON -> reenable state_error",
 
 # ---------------- missing file: first boot, by design -------------
 # A MISSING file is a genuine first boot (no halt history to
-# lose) — _load returns a blank state, so the lane is NOT halted.
+# lose), _load returns a blank state, so the lane is NOT halted.
 # That is deliberately different from a CORRUPT file, which
 # refuses every load so a torn write can never silently become
 # a blank state. Do not "fix" this into fail-closed: the

@@ -3,13 +3,13 @@
 Phase 13 (AGT packaging skeleton). The AGT bootstrap prefix ships
 Python 3.12 with the stdlib and no apt / Debian packages: pure-Python
 + vendored wheels only. This script reports, per module, whether it
-imports here — it never installs anything and never fails the deploy
+imports here, it never installs anything and never fails the deploy
 on its own; the report tells the finalize pass what to vendor.
 
 Classification per module:
-  * stdlib        — must import; a failure is a hard environment bug.
-  * pure-python   — vendored wheel expected; missing = vendor it.
-  * compiled      — needs a native extension (solders, numpy, pandas,
+  * stdlib, must import; a failure is a hard environment bug.
+  * pure-python, vendored wheel expected; missing = vendor it.
+  * compiled, needs a native extension (solders, numpy, pandas,
                     scikit-learn, xgboost). The AGT prefix cannot
                     build these; they work only as prebuilt
                     arm64 wheels vendored into the deployment, which

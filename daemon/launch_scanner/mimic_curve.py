@@ -12,8 +12,7 @@ Public mechanics only: the pump.fun bonding-curve PDA seeds
 BondingCurve layout (8-byte discriminator, then u64 virtual token
 reserves, u64 virtual SOL reserves, u64 real token reserves, u64
 real SOL reserves, u64 total supply, bool complete). The curve
-account's OWNER must be the pump program, or the read is rejected
-— a wrong PDA (or a non-curve account) can never price an entry.
+account's OWNER must be the pump program, or the read is rejected, a wrong PDA (or a non-curve account) can never price an entry.
 
 Free-only: Helius RPC (the bot's own key files, never logged) with
 public mainnet-beta fallback. Never raises. Never logs URLs or keys.
@@ -33,7 +32,7 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.mimic_curve")
 HOME = os.environ.get("FOREX_AGENT_HOME", "/home/hatch/.forex-agent")
 
 # Canonical Solana program IDs / mints (Phase 2): the single source
-# of truth is daemon/solana_ids.py — never redefine these literals.
+# of truth is daemon/solana_ids.py, never redefine these literals.
 try:
     from daemon import solana_ids as _solana_ids
 except ImportError:  # bare-file import without the repo root on path
@@ -50,7 +49,7 @@ WSOL = _solana_ids.WSOL_MINT
 # Helius rate-limit guard (the bot's own shared convention): only an
 # HTTP 429 engages the brake (60s, doubling to a 600s cap, reset on
 # success). While cooled, Helius calls are skipped silently and the
-# public fallback carries the read — the lane must never hammer a
+# public fallback carries the read, the lane must never hammer a
 # rate-limited endpoint to keep its own quotes flowing. Fail-soft:
 # a missing guard module leaves behavior unchanged.
 try:
@@ -179,7 +178,7 @@ def rpc(method, params, timeout=12):
         is_helius = "helius" in host
         if is_helius and _rl is not None and bucket:
             if not _rl.pacer_acquire(bucket):
-                continue  # pacer: no token — public leg carries it
+                continue  # pacer: no token, public leg carries it
         try:
             req = urllib.request.Request(
                 url, data=body,
@@ -328,8 +327,7 @@ def sol_usd_price(now=None):
 
 def curve_price_usd(mint):
     """(price_usd, detail) from the mint's bonding curve virtual
-    reserves. (0.0, why) when unreadable, graduated, or unpriced —
-    callers fall back to the live quote. Never raises."""
+    reserves. (0.0, why) when unreadable, graduated, or unpriced, callers fall back to the live quote. Never raises."""
     try:
         pda = derive_curve_pda(mint)
         if not pda:

@@ -4,7 +4,7 @@
 Only pure helpers belong here. Importing this module pulls in
 NOTHING from the bot (stdlib only at module level): the helpers
 that build bot types import them lazily, inside the function,
-after the caller has put the repo on sys.path — so the harness
+after the caller has put the repo on sys.path, so the harness
 stays importable even when the bot is broken (the
 pumpfun-bonkfun-bot _fakes.py rule).
 

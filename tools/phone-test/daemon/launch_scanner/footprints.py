@@ -5,10 +5,10 @@ handful, because at entry time winners and rugs look identical. Two
 "footprint" signals try to read intent *before* the run, from the
 fingerprint time series the scanner already keeps per mint:
 
-  1. holder_velocity — new holders per minute. A real crowd arriving
+  1. holder_velocity, new holders per minute. A real crowd arriving
      (50 new holders in 10 minutes) is the footprint of a run; a
      manufactured chart has buys but no crowd.
-  2. accumulation — volume spiking while the price sits flat. Quiet
+  2. accumulation, volume spiking while the price sits flat. Quiet
      loading by big buyers before the move.
 
 MEASUREMENT ONLY. measure() reads the per-mint fingerprint series
@@ -19,7 +19,7 @@ the results: entries, alerts, caps, and picks are untouched.
 
 Coverage honesty: holder counts refresh only for lowcap-tracked Solana
 mints (rate-limited RugCheck calls), so holder_velocity is often
-"unknown" for confirmed runners — recorded distinctly, because the
+"unknown" for confirmed runners, recorded distinctly, because the
 week verdict must answer how often the signal even has data, not just
 whether it worked when present.
 
@@ -27,7 +27,7 @@ After ~1 week the ledger answers, per signal: how often was data
 present, and did flagged coins win more than unflagged ones? The user
 decides whether any signal becomes a gate; nothing self-activates.
 
-Never raises. No I/O — pure reads of the in-memory series.
+Never raises. No I/O, pure reads of the in-memory series.
 """
 
 import logging
@@ -48,7 +48,7 @@ _CROWD = "crowd"      # holders arriving fast (provisional threshold)
 _QUIET = "quiet"      # holder data present, no crowd
 _LOADING = "loading"  # volume spiking while price flat (provisional)
 _NO = "no"            # series present, no accumulation shape
-_UNKNOWN = "unknown"  # insufficient data — recorded, never faked
+_UNKNOWN = "unknown"  # insufficient data, recorded, never faked
 
 
 def _f(x: Any, default: float = 0.0) -> float:
@@ -80,10 +80,10 @@ def holder_velocity(obs: List[Tuple[float, ...]],
                     min_window_min: float = 5.0) -> Dict[str, Any]:
     """New holders per minute over the observed window.
 
-    crowd   — holders/min >= crowd_per_min (provisional threshold; the
+    crowd, holders/min >= crowd_per_min (provisional threshold; the
               week verdict sets the real one).
-    quiet   — holder data present but below the crowd threshold.
-    unknown — fewer than 2 holder observations, or the observations
+    quiet, holder data present but below the crowd threshold.
+    unknown, fewer than 2 holder observations, or the observations
               span less than min_window_min (too short to mean
               anything). Never faked from thin data.
     Raw values (holders_first/last, elapsed_min, per_min, growth_pct)
@@ -134,13 +134,13 @@ def accumulation(obs: List[Tuple[float, ...]],
                  vol_accel_min: float = 2.0,
                  price_flat_pct: float = 10.0,
                  vol_floor: float = 1000.0) -> Dict[str, Any]:
-    """Volume spiking while price sits flat — quiet loading?
+    """Volume spiking while price sits flat, quiet loading?
 
-    loading — latest 5m volume >= vol_accel_min x the earlier-poll mean
+    loading, latest 5m volume >= vol_accel_min x the earlier-poll mean
               (floored so tiny bases don't fake it) AND the price moved
               no more than price_flat_pct from first to last.
-    no      — series long enough but the shape isn't there.
-    unknown — fewer than 3 polls.
+    no, series long enough but the shape isn't there.
+    unknown, fewer than 3 polls.
     """
     try:
         pts = [(o[_TS], o[_PRICE], o[_VOL_M5]) for o in obs

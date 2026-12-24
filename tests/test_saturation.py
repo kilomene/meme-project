@@ -37,7 +37,7 @@ check("sat line: count 4 plain",
       S.format_line(4, "pepe") == "🎭 4 coins named $PEPE today")
 check("sat line: count 5 farmed",
       S.format_line(5, "PEPE")
-      == "🎭 5th $PEPE today — narrative getting farmed")
+      == "🎭 5th $PEPE today, narrative getting farmed")
 for n, want in ((11, "11th"), (12, "12th"), (13, "13th"), (21, "21st"),
                 (22, "22nd"), (23, "23rd"), (101, "101st"),
                 (111, "111th")):
@@ -118,7 +118,7 @@ check("sat counter: boundary coin not double-counted",
       S.today_count("SOLX") == 1)
 check("sat counter: 5 flips the line to the farmed form",
       S.saturation_line("PEPE")
-      == "🎭 5th $PEPE today — narrative getting farmed")
+      == "🎭 5th $PEPE today, narrative getting farmed")
 
 # Phase 3 (fail-soft): API dark -> stale counts still served, no raise.
 S._fetch_page = lambda offset, limit: None
@@ -144,7 +144,7 @@ check("sat counter: cold and dark -> ''",
       S.saturation_line("PEPE") == "")
 
 # Phase 4 (recorder fallback): API dark, but the local P4 recorder
-# birth log has the census — the tally counts from it instead of
+# birth log has the census, the tally counts from it instead of
 # freezing. Fixture recorder dir with today's births.
 _rec_dir = tempfile.mkdtemp(prefix="sat-test-rec-")
 _today = time.strftime("%Y%m%d", time.gmtime(time.time()))
@@ -189,7 +189,7 @@ check("sat counter: recorder delta adds exactly the 2 new PEPE",
 check("sat counter: recorder boundary coin not double-counted",
       S.today_count("SOLX") == 1)
 
-# Phase 4c (recorder no-op): no new births — the pre-filter skips
+# Phase 4c (recorder no-op): no new births, the pre-filter skips
 # every line, but the scan still succeeded, so the tally is marked
 # fresh and the counts stand.
 _before = S._load_state()
@@ -202,7 +202,7 @@ check("sat counter: recorder no-op still marks the tally fresh",
       _after["updated"] >= _before["updated"]
       and _after["wm_ts"] == _before["wm_ts"])
 
-# Phase 5 (rolling 24h window + 48h prune — 2026-11-08 window
+# Phase 5 (rolling 24h window + 48h prune, 2026-11-08 window
 # bug): stale mates must not count, the 24h boundary is exclusive,
 # and a legacy days-format state migrates with a cold history.
 _now_s = time.time()

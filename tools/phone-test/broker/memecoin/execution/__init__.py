@@ -7,14 +7,14 @@ This package implements a REAL Solana devnet transaction pipeline:
   tx.py              Transaction builders (SOL transfer, generic)
   devnet_executor.py DevnetExecutor: balance, transfer, confirm
   jupiter.py         Jupiter quote/swap client (mainnet API; devnet swaps
-                     are not supported by Jupiter — kept for the future
+                     are not supported by Jupiter, kept for the future
                      live path, never used by the devnet executor)
 
 Design rules (see broker/memecoin/RUNTIME.md):
 
   * DEVNET ONLY. DevnetRPC refuses any URL that is not a devnet
     endpoint, and DevnetExecutor refuses to construct anything else.
-    There is no mainnet code path here — the future live switch is a
+    There is no mainnet code path here, the future live switch is a
     separate, deliberate build, never a flag flip on this module.
   * The wallet SECRET is never logged, never stored on a long-lived
     object, and only ever read transiently from the configured
@@ -23,7 +23,7 @@ Design rules (see broker/memecoin/RUNTIME.md):
 
 On devnet there is no memecoin DEX liquidity, so the devnet executor
 moves the SOL leg of a trade as a real on-chain SOL transfer (to self
-by default — proving sign -> send -> confirm). Token quantities stay
+by default, proving sign -> send -> confirm). Token quantities stay
 virtual. This is a pipeline test, not a trading strategy.
 """
 

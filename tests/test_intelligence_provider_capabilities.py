@@ -27,7 +27,7 @@ checks = []
 
 def check(name, cond, detail=""):
     checks.append((name, bool(cond), detail))
-    print(("PASS " if cond else "FAIL ") + name + ((" — " + detail) if detail and not cond else ""))
+    print(("PASS " if cond else "FAIL ") + name + ((", " + detail) if detail and not cond else ""))
 
 
 spec = importlib.util.spec_from_file_location("provider_capabilities", MOD_PATH)

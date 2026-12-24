@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Graduation RAW lane — select-filter port tests (2026-11-10).
+"""Graduation RAW lane, select-filter port tests (2026-11-10).
 
 Covers the filter port in grad_raw.py: entries are gated on
 grad_select's four evidence filters via the SHARED module (no
@@ -7,7 +7,7 @@ copied logic), rejects are journaled per reason, passed entries
 are stamped gate=select with the measured values, exits / stakes /
 dedupe / killswitch are untouched, and a missing select module
 fails closed. No network: every feed and filter input is stubbed.
-Plain script — run directly, not via pytest.
+Plain script, run directly, not via pytest.
 """
 import json
 import os
@@ -261,12 +261,12 @@ check("filter: rejected mint is not re-evaluated on re-arrival",
 
 # ---------------- GT backfill: canonical match passes, mismatch rejects ----
 # Rule A (2026-11-21, exit-study Rule 1): the backfill exemption is
-# gone — a backfill row older than 30s is rejected slow_entry, and
+# gone, a backfill row older than 30s is rejected slow_entry, and
 # only a fresh backfill row (graduated within 30s) opens. The old
 # row uses MINT_FB (now dead: slow_entry) and the fresh row uses
 # MINT_FB2, so the exits section below still has two open positions.
 # NOTE: the fresh scan runs at wall-clock time, not the suite's
-# simulated NOW+60 — recheck_entry_age recomputes the age at entry
+# simulated NOW+60, recheck_entry_age recomputes the age at entry
 # time with time.time(), so a created_ts set relative to the
 # simulated clock would look future-dated to the recheck.
 gt_old = {"mint": MINT_FB, "symbol": "FBONE", "created_ts": NOW - 500,

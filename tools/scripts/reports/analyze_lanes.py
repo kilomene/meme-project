@@ -38,7 +38,7 @@ for line in open(f'{H}/verdict_ledger/events.jsonl'):
                                  float(p.get('realized_mult') or 0), p.get('closed_reason')))
 
 print('=' * 100)
-print('A. VERDICT CHAIN — authoritative close counts (chain genesis Oct 23)')
+print('A. VERDICT CHAIN, authoritative close counts (chain genesis Oct 23)')
 print('=' * 100)
 for lane in LANES:
     evs = sorted(chain.get(lane, []))
@@ -67,7 +67,7 @@ for lane in LANES:
 # ---------- ledger detail ----------
 print()
 print('=' * 100)
-print('B. LEDGER DETAIL — most recent 500 closes per lane (date range stated)')
+print('B. LEDGER DETAIL, most recent 500 closes per lane (date range stated)')
 print('=' * 100)
 ledgers = {}
 for lane in LANES:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""foot_check2.py — continuation of foot_check.py with coin order swapped
+"""foot_check2.py, continuation of foot_check.py with coin order swapped
 (SHADOW first, then ODIE resumed from its saved chunk progress + sig list).
 Identical method: asc walk mint -> window [grad-600, grad+7200], narrowed to
 [grad, grad+3600] if >15000 ok sigs; parse_gentle paced fetches; per-owner

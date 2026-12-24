@@ -4,19 +4,19 @@
 
 DECISION + JOURNALING ONLY. This module never scans, never calls
 any endpoint, and never touches a lane. It answers one question
-per trader-loop tick — given the regime, the 429 pressure, the
+per trader-loop tick, given the regime, the 429 pressure, the
 fresh-graduation flow, and the open positions, should this tick
-scan, at what cadence, and in what mode? — so the loop can skip
+scan, at what cadence, and in what mode?, so the loop can skip
 the scan portion of a tick while exits, the GT backfill cadence,
 and the armed watcher keep running. Scanning rests; trading does
 not die.
 
 Modes:
-  * FULL (cadence 5s) — the trader loop's normal POLL_SECS tick.
-  * REDUCED (cadence 30s) — 429 pressure or a COLD regime: scan
+  * FULL (cadence 5s), the trader loop's normal POLL_SECS tick.
+  * REDUCED (cadence 30s), 429 pressure or a COLD regime: scan
     at most once per 30s, so the scan path stops hammering a
     throttled or dead market.
-  * REST (no scan) — ONLY when the regime is COLD and there are
+  * REST (no scan), ONLY when the regime is COLD and there are
     no fresh graduations in the last 10 minutes and no positions
     open. A REST window ends the moment a fresh graduation
     arrives or a position opens: should_scan() is stateless and
@@ -33,7 +33,7 @@ scan False) from "resting" (mode REST, scan False).
 The regime string is ACCEPTED, never computed here: it comes
 from the parent's regime module. Recognised values are COLD,
 NORMAL, HOT (case-insensitive). Any other regime value is bad
-input and fails open to FULL — a typo in the regime feed must
+input and fails open to FULL, a typo in the regime feed must
 never rest the scanner.
 
 Contract:
@@ -41,7 +41,7 @@ Contract:
   * Every public function never raises.
   * Fail-open: any bad input -> {"scan": True, "cadence_s": 5,
     "mode": "FULL", "reason": "fail_open"}. Scanning is the
-    safe default — a broken scheduler must never silence the
+    safe default, a broken scheduler must never silence the
     entry path; the killswitch (not this module) is what halts
     a lane.
   * Home resolution: explicit ``home`` wins, else
@@ -68,8 +68,7 @@ FULL_CADENCE_S = 5
 REDUCED_CADENCE_S = 30
 # REST re-check interval: the loop still calls should_scan() on
 # its normal tick, but a caller that sleeps on cadence_s between
-# schedule checks re-evaluates at most 30s after a REST begins —
-# so a fresh graduation ends a REST window within 30s at most
+# schedule checks re-evaluates at most 30s after a REST begins, # so a fresh graduation ends a REST window within 30s at most
 # even if the caller paces on cadence. The scan itself stays off
 # (scan False) for the whole REST window.
 REST_CADENCE_S = 30
@@ -122,7 +121,7 @@ class _file_lock:
 
 
 def _num(v):
-    """float(v) or None — never raises, never coerces junk."""
+    """float(v) or None, never raises, never coerces junk."""
     if v is None or isinstance(v, bool):
         return None
     try:
@@ -175,14 +174,13 @@ def should_scan(now, state):
         if last is not None and last_ts is None:
             return dict(_FAIL_OPEN)
 
-        # REST: only the fully-quiet case. Exits still run —
-        # only the scan portion of the tick is skipped.
+        # REST: only the fully-quiet case. Exits still run, # only the scan portion of the tick is skipped.
         if regime == "COLD" and fresh == 0 and positions == 0:
             return {"scan": False, "cadence_s": REST_CADENCE_S,
                     "mode": "REST",
                     "reason": ("rest: cold regime, no fresh "
                                "graduations in 10m, no open "
-                               "positions — exits still run")}
+                               "positions, exits still run")}
         if rate429:
             mode, cadence = "REDUCED", REDUCED_CADENCE_S
             why = "429 active"

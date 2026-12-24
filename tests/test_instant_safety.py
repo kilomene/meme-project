@@ -199,8 +199,7 @@ check("classic mint passes clean (score 95)",
       rep["passed"] and rep["score"] == 95
       and rep["instant"]["token2022_extensions"] == [])
 
-# Malformed extension data: flagged for REVIEW (Phase 2, §7.2) —
-# never silently passed — while the parseable hook still fails.
+# Malformed extension data: flagged for REVIEW (Phase 2, §7.2), # never silently passed, while the parseable hook still fails.
 # Score 65 = 1 fail + LP flag + malformed-entry flag.
 rep = run("t22 malformed extensions", make_rpc(
     holders=ONE_HOLDER,
@@ -225,8 +224,7 @@ check("non-list extensions flagged for review (score 90)",
 # the pacer (progressive backoff + single probe), and clears the
 # cooldown on a success. The pacer mirrors outcomes into the
 # shared guard file, so the hot-bucket skip keeps working off
-# pacer state. Guard + pacer both live on a temp home per test —
-# never the live state files (an earlier version of these tests
+# pacer state. Guard + pacer both live on a temp home per test, # never the live state files (an earlier version of these tests
 # polluted the live pacer/guard files with fake buckets).
 import json as _json
 import tempfile as _tempfile
@@ -347,9 +345,9 @@ check("rpc: HTTP 429 engages that key's pacer backoff",
       and _g.cooldown_remaining("gk2") == 0.0
       and _pacer_backoff("gk1") == 30.0)
 
-# Success on a Helius leg clears that key's fleet cooldown — once
+# Success on a Helius leg clears that key's fleet cooldown, once
 # the cooldown has expired (a hot leg is skipped, so the success can
-# only land after expiry) — and resets the pacer backoff ladder.
+# only land after expiry), and resets the pacer backoff ladder.
 _g = _mk_home()
 _rl.pacer_report("gk1", False)  # pacer backoff 30s
 _expire_pacer_cooldown("gk1")

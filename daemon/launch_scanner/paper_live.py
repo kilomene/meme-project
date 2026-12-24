@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Paper-Live lane (2026-11-02, user-ordered): a $10 PAPER account
-that trades exactly as live trading would — on live market prices,
-with honest (adverse) fills and real fee modeling — but with NO
+that trades exactly as live trading would, on live market prices,
+with honest (adverse) fills and real fee modeling, but with NO
 real money, NO real SOL, and NO real profit. This is a simulation
 of live trading, labeled PAPER everywhere, so the user can see
 what $10 would do before any real capital is ever considered.
@@ -73,7 +73,7 @@ LANE = "paper_live"
 CHAIN = "solana"
 
 BANKROLL_START = 10.00   # full MAX_OPEN capacity from night one
-NOTIONAL_USD = 1.00      # $1/shot, paper — $10 bankroll / 10 slots
+NOTIONAL_USD = 1.00      # $1/shot, paper, $10 bankroll / 10 slots
 MAX_OPEN = 10
 DAILY_ENTRY_CAP = None    # NO daily cap by design; bankroll is the limit
 MAX_GRAD_AGE_S = 1800.0   # 30-min window, same as grad_select
@@ -84,7 +84,7 @@ VERDICT_WINDOW_S = 7 * 86400  # 1 week from lane creation
 LEG_A_FRAC, LEG_A_TARGET = 0.25, 1.5   # first paper_live into strength
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # second paper_live
 LEG_C_FRAC, LEG_C_TRAIL = 0.50, 0.30   # the core, on 30% trail
-# Hard stop: PROTECT variant — breakeven once leg A banks (see
+# Hard stop: PROTECT variant, breakeven once leg A banks (see
 # make_engine); 24h time stop stays at grad.py's value.
 
 # ---- buyback (dip) rule ----
@@ -125,7 +125,7 @@ def _preregistration():
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "bankroll_start": BANKROLL_START,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — this lane tests exits, "
+            "safety_gate": "NONE (by design, this lane tests exits, "
                            "not safety-gating)",
             "veto": "NONE",
             "filters": "grad_select's four evidence filters, "
@@ -140,7 +140,7 @@ def _preregistration():
                        "original tokens at honest fill, funded from "
                        "banked proceeds, riding remaining legs",
             "paper_note": "PAPER ONLY simulation of live trading with "
-                          "a $10 account — NOT real money, NOT real "
+                          "a $10 account, NOT real money, NOT real "
                           "SOL, NOT real profit. Ledger is USD-native "
                           "(engine); SOL start amount stamped in "
                           "ledger header + launch note at launch SOL "
@@ -174,7 +174,7 @@ def make_engine():
     eng.LEG_C_FRAC, eng.LEG_C_TRAIL = LEG_C_FRAC, LEG_C_TRAIL
     eng.PROTECT_AFTER_A = True  # TEST VARIANT: after leg A banks,
     # the remaining legs' hard stop moves to breakeven (entry) instead
-    # of -50% — the 2026-10-31 diagnosis found 31/31 leaked tranche
+    # of -50%, the 2026-10-31 diagnosis found 31/31 leaked tranche
     # closes banked A then stopped at -50% (-$295.72).
     if _raw is not None:
         eng._safety_ok = _raw._no_safety_gate
@@ -331,13 +331,13 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("paper_live scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+                           "killswitch, no entries (exits still run)")
             return out
     except Exception:
         pass
     if _sel is None:
         logger.warning("paper_live scan: grad_select evaluator missing "
-                       "— no entries (fail-closed)")
+                       ", no entries (fail-closed)")
         return out
 
     if not fresh_only and _raw is not None:
@@ -509,7 +509,7 @@ def verdict_report(engine, end=None):
     """The pre-registered verdict readout for this lane: raw
     expectancy, ex-top-1 expectancy, and the same-window
     head-to-head vs grad_select (grad_select closes whose
-    close_ts falls inside this lane's lifetime — the meaningful
+    close_ts falls inside this lane's lifetime, the meaningful
     comparison, since both lanes share entries and differ only
     in exits). Read-only. Never raises."""
     try:
@@ -579,9 +579,9 @@ def maybe_verdict_report(engine):
                     "n_closes": len(closes),
                     "expectancy": round(exp, 6),
                     "net_usd": round(sum(pnls), 4),
-                    "action": ("HALT — deadline expectancy <= 0"
+                    "action": ("HALT, deadline expectancy <= 0"
                                if halt else
-                               "SURVIVED — deadline expectancy > 0"),
+                               "SURVIVED, deadline expectancy > 0"),
                     "trigger": ("deadline-no-closes" if not closes
                                 else "deadline"),
                     "sample_closes": VERDICT_SAMPLE_CLOSES,

@@ -2,14 +2,14 @@
 """Stream venue-name regression (2026-10-23 repair).
 
 Live PumpPortal migration payloads name the PumpSwap venue
-"pump-amm" — 82 of 84 real migration items recorded on 2026-10-23,
+"pump-amm", 82 of 84 real migration items recorded on 2026-10-23,
 vs 2 "pumpswap" (one synthetic). pumpportal.parse_migration passed
 the raw value through and grad_raw.migration_to_candidate whitelisted
 only ("pumpswap", "raydium"), so stream detection folded ZERO
 candidates all day while every grad/grad_raw entry arrived via the
 GT backfill. The pre-existing suites were green because their
-fixtures used the assumed "pumpswap" value — this suite uses the
-REAL recorded payload shape. Plain script — run directly.
+fixtures used the assumed "pumpswap" value, this suite uses the
+REAL recorded payload shape. Plain script, run directly.
 """
 import os
 import sys

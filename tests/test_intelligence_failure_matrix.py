@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 12 tests — failure matrix for the three-provider Solana
+"""Phase 12 tests, failure matrix for the three-provider Solana
 data infrastructure (spec section 15).
 
 Plain script, run directly with the venv python (never pytest):
@@ -11,14 +11,14 @@ router, workloads, event pipeline, backfill driver, cost manager
 and usage tracker run underneath the mocks.
 
 Covers:
-  (a) provider-outage combinations — each provider down alone,
+  (a) provider-outage combinations, each provider down alone,
       each pair down, all three down (public-only degrade, fail
       closed, never invents data); Alchemy 401 / Chainstack 401;
       Helius 429 storm -> auto-quiet engagement and recovery.
-  (b) WSS failures — parsed-stream disconnect + resume (last_slot
+  (b) WSS failures, parsed-stream disconnect + resume (last_slot
       + RPC backfill, no replay, no duplicate events applied),
       handshake-429 handling, subscription drop mid-stream.
-  (c) event-pipeline correctness under failure — missing-event
+  (c) event-pipeline correctness under failure, missing-event
       range never silently discarded (unrecovered gap recorded,
       checkpoint never advanced past it); duplicate delivery from
       two providers -> one logical record; conflicting
@@ -28,10 +28,10 @@ Covers:
       transaction_failed, no trade events; preliminary
       (processed-stage) observation held, never updates market
       state.
-  (d) cache/correctness — stale-cache TTL/bypass behaviour,
+  (d) cache/correctness, stale-cache TTL/bypass behaviour,
       failover records fallback_difference, usage journal records
       the workload actually served.
-  (e) cost-management under failure — budget exhaustion suppresses
+  (e) cost-management under failure, budget exhaustion suppresses
       background work but never essential critical/card reads;
       pre-call-check refusals are recorded.
 
@@ -39,7 +39,7 @@ Fixtures are the real on-chain transactions under
 tests/data/intelligence/ (atx_create / atx_buy / atx_sell_failed /
 notai_create). Helius parsed-stream notifications used here are
 locally constructed from the documented sample shape (labelled
-SYNTHETIC where built) — no live Helius frame has ever been
+SYNTHETIC where built), no live Helius frame has ever been
 received from this VM.
 """
 import copy
@@ -418,8 +418,7 @@ def test_outage_matrix():
 
 
 def test_helius_429_storm():
-    # Throughput 429 storm on the live leg's analogue (Alchemy here —
-    # the Helius adapter itself is the live reserves transport and
+    # Throughput 429 storm on the live leg's analogue (Alchemy here, # the Helius adapter itself is the live reserves transport and
     # is never called from this VM): 429s fail over, do NOT trip
     # the circuit breaker, and engage scheduler backoff.
     t = HostTransport({"alchemy": [err429()] * 3,
@@ -553,7 +552,7 @@ def test_helius_429_storm():
 
 
 # ===========================================================================
-# (b) WSS failures — parsed stream disconnect + resume
+# (b) WSS failures, parsed stream disconnect + resume
 # ===========================================================================
 class FakeWS:
     """In-memory WebSocket stand-in: records sends, never opens a socket."""
@@ -1062,7 +1061,7 @@ def test_event_pipeline_failures():
 # ===========================================================================
 def test_cache_correctness():
     # Router response cache: a cached answer is served inside its
-    # TTL, and a fresh read is taken once the TTL expires — a stale
+    # TTL, and a fresh read is taken once the TTL expires, a stale
     # cache must never mask a newer on-chain state past its TTL.
     clock = [1000.0]
     now = lambda: clock[0]
@@ -1175,7 +1174,7 @@ def test_cache_correctness():
     # Chainstack workload verification: a disagreeing second read
     # is a conflict, never silently resolved. The canonical digest
     # covers transaction CONTENT (fee, balances, accounts,
-    # programs, blockTime) — so the disagreement must be in a
+    # programs, blockTime), so the disagreement must be in a
     # digested field; a slot-only difference is outside the digest's
     # documented scope (slot conflicts are caught by the event
     # normalizer's merge check instead).
@@ -1324,7 +1323,7 @@ def test_cost_under_failure():
            cache.get("alchemy", {}).get("cached_requests", 0) == 1
            and savings.get("alchemy", {}).get("saved_cost", 0) > 0)
     check("savings: WS bytes are unmeasured when the transport "
-          "reports none — never invented",
+          "reports none, never invented",
           cm4.record_ws("alchemy", "alchemy", bytes_received=None,
                         events=3)["bytes_unmeasured_events"] == 3
           and cm4.record_ws("alchemy", "alchemy",

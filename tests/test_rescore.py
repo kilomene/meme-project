@@ -1,4 +1,4 @@
-"""Sniper re-score (rescore.py) — miss-catch rebuild 2026-10-09.
+"""Sniper re-score (rescore.py), miss-catch rebuild 2026-10-09.
 
 A quality-passed launch scoring ~0 at birth (no signals exist yet) gets a
 fair trial at +5/+15 min on live signals. Tests cover registration,
@@ -343,7 +343,7 @@ class RescorePayloadTest(unittest.TestCase):
 
 class RescoreLiveHistoryTest(unittest.TestCase):
     """Regression test (2026-10-10): the re-score ranked on a
-    birth-frozen entry — _rebuild never merged the live mcap series,
+    birth-frozen entry, _rebuild never merged the live mcap series,
     so velocity was structurally zero and every re-score died at 0.0.
     The fix merges state["seen"][mint]["mcap"] at fire time."""
 

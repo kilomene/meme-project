@@ -24,8 +24,7 @@ closes: 51.6% win, mean +$14.88/close):
     last 10 closes net < -$100). A cold regime alone halves size;
     a cold regime PLUS a bleeding tape stops entries. The sit-out
     is BOUNDED: it lasts at most SIT_OUT_MAX_SECONDS (12h) from
-    its start, then lifts even if the evidence has not recovered —
-    with no entries possible while sitting out, no new closes can
+    its start, then lifts even if the evidence has not recovered, with no entries possible while sitting out, no new closes can
     land, so an unbounded sit-out could never lift on its own (a
     latched gate, fixed 2026-11-22). A re-trigger needs FRESH
     evidence: only closes that landed after the sit-out started
@@ -34,15 +33,14 @@ closes: 51.6% win, mean +$14.88/close):
     are untouched).
 
 PAPER ONLY: the stakes scaled here are paper stakes. Live10 is
-never touched — the demo mirror normalizes scaled paper P&L back
+never touched, the demo mirror normalizes scaled paper P&L back
 to the $25 baseline so the demo stays exactly $10/trade (see
 scripts/live10-demo-mirror). Killswitch terms are untouched.
 
 Pure Python, stdlib only. Every public function never raises.
 """
 
-# Regime windows (closes, most recent first in the input order —
-# the function sorts by close_ts, so callers may pass any order).
+# Regime windows (closes, most recent first in the input order, # the function sorts by close_ts, so callers may pass any order).
 PRIMARY_N = 50
 RECENT_N = 20
 MIN_N = 20
@@ -58,7 +56,7 @@ SIT_OUT_STREAK = 5
 SIT_OUT_LAST10_NET_MAX = -100.0
 # Maximum sit-out duration: a sit-out that runs this long lifts
 # even if the evidence has not recovered (see sit_out()). The
-# bound is what keeps the gate from latching forever — while
+# bound is what keeps the gate from latching forever, while
 # sitting out the lane cannot enter, so no new closes can land
 # and the evidence that triggered the sit-out can never change.
 SIT_OUT_MAX_SECONDS = 12 * 3600
@@ -174,7 +172,7 @@ def effective_stake(base_usd, regime):
 def effective_max_open(base_max_open, regime):
     """Open-position capacity for a regime: COLD halves it
     (floored at MIN_MAX_OPEN), NORMAL/HOT keep it. A hot regime
-    never adds capacity — it sizes up, it does not spray wider."""
+    never adds capacity, it sizes up, it does not spray wider."""
     try:
         base = int(base_max_open or 0)
         if str(regime or "").upper() == "COLD":
@@ -198,7 +196,7 @@ def sit_out(closes, now=None, sit_out_started_ts=None,
     BOUNDED (fix 2026-11-22): when sit_out_started_ts is given
     and now is at least SIT_OUT_MAX_SECONDS past it, the gate
     lifts ("sit_out_expired") even though the evidence is
-    unchanged — no new closes can land while sitting out, so
+    unchanged, no new closes can land while sitting out, so
     waiting for the evidence to "recover" would latch the gate
     forever. fresh_after_ts restricts the evidence to closes
     that landed after that timestamp, so a re-trigger needs

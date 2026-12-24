@@ -1,7 +1,7 @@
 """Helius provider adapter (Phases 3-4).
 
 Live leg TODAY. READ-ONLY use of the existing transport in
-``daemon/launch_scanner/reserves.py`` — this adapter adds the
+``daemon/launch_scanner/reserves.py``, this adapter adds the
 (result, kind, elapsed) contract around it and NOTHING else: no
 re-implementation of Helius pacing, no second pacer, no key handling
 here. If the reserves module cannot be imported, the adapter reports
@@ -9,7 +9,7 @@ unconfigured rather than failing.
 
 KNOWN LIMIT (Phase 2, unchanged): ``reserves.rpc`` returns None on
 every failure class without distinguishing them, so this adapter
-cannot tell a Helius 429 from a timeout — kind "error" is honest
+cannot tell a Helius 429 from a timeout, kind "error" is honest
 here; the live path's own logs carry the per-endpoint detail.
 Fixing that means editing the live transport, which this program
 does not touch.
@@ -19,7 +19,7 @@ operator's Helius key sources internally (main disk key, discovery
 disk key, vault surrogate when available); this layer cannot see
 which key served a given call. Usage is therefore recorded against
 the ``helius_main`` account with a rotation caveat in the usage
-journal — per-key attribution is NOT visible from here, and no
+journal, per-key attribution is NOT visible from here, and no
 second allowance is assumed (the two disk keys may belong to one
 account; see the capability audit §1).
 """
@@ -71,7 +71,7 @@ class HeliusAdapter(BaseProviderAdapter):
         elapsed = time.monotonic() - start
         if out is None:
             # reserves.rpc returns None on every failure class without
-            # distinguishing them; kind "error" is honest here — the
+            # distinguishing them; kind "error" is honest here, the
             # live path's own logs carry the per-endpoint detail.
             return _result(None, "error", elapsed, self.name,
                            note="reserves.rpc returned None")

@@ -1,6 +1,6 @@
 """Read-only /deployers command: top deployers by 2x-hit rate.
 
-The command-map in daemon/telegram/commands.py stays untouched — the
+The command-map in daemon/telegram/commands.py stays untouched, the
 integrator registers ``cmd_deployers_handler`` (the adapter matching the
 daemon's (ctx, chat_id, user_id, update_id, args) convention); it calls
 ``cmd_deployers(ctx, args) -> str`` and sends the text.
@@ -29,7 +29,7 @@ def _table(rows: List[Dict[str, Any]], limit: int) -> str:
     lines = ["🏭 Top deployers by 2x-hit rate (%d shown):" % len(rows[:limit])]
     for r in rows[:limit]:
         dep = r.get("deployer") or "?"
-        lines.append("• %s… — %d/%d hit 2x (%.0f%%) · %d rugs · %d dead · %s ago" % (
+        lines.append("• %s…, %d/%d hit 2x (%.0f%%) · %d rugs · %d dead · %s ago" % (
             dep[:8],
             int(r.get("hits_2x") or 0),
             int(r.get("launches_seen") or 0),
@@ -45,7 +45,7 @@ def cmd_deployers(ctx: Any, args: List[str]) -> str:
 
     Returns the reply text (the adapter sends it). ``args`` may carry an
     optional min-launches override, e.g. ``/deployers 5``. Unknown,
-    first-time, and cold deployers are never listed as hot — the
+    first-time, and cold deployers are never listed as hot, the
     min-launches filter applies before ranking.
     """
     try:
@@ -61,7 +61,7 @@ def cmd_deployers(ctx: Any, args: List[str]) -> str:
         except (TypeError, ValueError):
             pass
 
-    class _Degen:  # noqa: D106 — tiny shim for the getattr knobs
+    class _Degen:  # noqa: D106, tiny shim for the getattr knobs
         def __init__(self, ml):
             self.deployer_min_launches = ml
             self.deployer_hot_hit_rate = 0.30
@@ -71,7 +71,7 @@ def cmd_deployers(ctx: Any, args: List[str]) -> str:
         text = ("🏭 No hot deployers yet.\n"
                 "Deployer history builds as launches are graded: a deployer "
                 "becomes hot after ≥%d launches with ≥30%% hitting 2x. "
-                "Unknown and first-time deployers stay neutral — never a "
+                "Unknown and first-time deployers stay neutral, never a "
                 "boost, never a penalty." % min_launches)
     else:
         total = len(deployers.load_registry())
@@ -83,21 +83,21 @@ def cmd_deployers(ctx: Any, args: List[str]) -> str:
         bl_open = [p for p in deployers.load_bl_proposals()
                    if p.get("status") == "open"]
         if bl_open:
-            text += "\n\n🚫 Blacklist proposals (%d open — review only):" % len(
+            text += "\n\n🚫 Blacklist proposals (%d open, review only):" % len(
                 bl_open)
             for p in bl_open[:5]:
-                text += "\n• %s… — %d launches, %d rugs (%.0f%%)" % (
+                text += "\n• %s…, %d launches, %d rugs (%.0f%%)" % (
                     str(p.get("deployer") or "?")[:8],
                     int(p.get("launches_seen") or 0),
                     int(p.get("rugs") or 0),
                     100.0 * float(p.get("rug_rate") or 0))
-            text += ("\nNothing is auto-blocked — the blacklist is "
+            text += ("\nNothing is auto-blocked, the blacklist is "
                      "human-managed.")
         clusters = deployers.funder_clusters()
         if clusters:
             n_dep = sum(len(v) for v in clusters.values())
             text += ("\n\n🔗 Funder clusters: %d (%d deployers share a "
-                     "first-funder — possible bundle farms)" % (
+                     "first-funder, possible bundle farms)" % (
                          len(clusters), n_dep))
     except Exception:
         pass

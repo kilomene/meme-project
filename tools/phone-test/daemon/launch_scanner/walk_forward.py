@@ -2,7 +2,7 @@
 """Walk-forward validation harness for the win classifier.
 
 The discipline that prevents self-deception (2026-10-15 AI-tools research):
-- Chronological splits ONLY (no shuffling — time series).
+- Chronological splits ONLY (no shuffling, time series).
 - Train on past, validate on future the model never saw.
 - Expanding window with the most recent 25% as the validation fold.
 - Verdict: KEEP (OOS AUC >= 0.55) or DISABLE (fall back to fixed bar).
@@ -89,7 +89,7 @@ def verdict(result):
     if result["oos_auc"] >= MIN_OOS_AUC:
         return "KEEP (OOS AUC %.3f >= %.2f on n=%d)" % (
             result["oos_auc"], MIN_OOS_AUC, result["n_val"])
-    return "DISABLE (OOS AUC %.3f < %.2f — fixed bar stays)" % (
+    return "DISABLE (OOS AUC %.3f < %.2f, fixed bar stays)" % (
         result["oos_auc"], MIN_OOS_AUC)
 
 

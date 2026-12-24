@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RETIRED 2026-10-23 — Stacker lane test suite (do not re-enable).
+"""RETIRED 2026-10-23, Stacker lane test suite (do not re-enable).
 
 Rationale for retiring the whole suite instead of repairing it:
 - The Stacker lane was KILLED by the 2026-10-22 lane verdict
@@ -14,7 +14,7 @@ Rationale for retiring the whole suite instead of repairing it:
   to keep.
 - The suite's last 6 checks (stats / serialization round-trip) failed
   precisely because they run after killswitch.gate is restored to the
-  live state file, where "stacker" is halted — i.e. the suite asserted
+  live state file, where "stacker" is halted, i.e. the suite asserted
   a deliberately halted lane could still enter. "Fixing" that would
   mean permanently bypassing a deliberate halt to keep a killed lane's
   tests green, which is the opposite of isolation.
@@ -24,7 +24,7 @@ scoring, tiered exits, stops, risk limits."
 """
 import sys
 print("RETIRED 2026-10-23: Stacker lane killed by the 2026-10-22 "
-      "verdict and removed from the roster 2026-10-23 — suite retired, "
+      "verdict and removed from the roster 2026-10-23, suite retired, "
       "see header rationale.")
 sys.exit(0)
 

@@ -299,7 +299,7 @@ check("live10: empty live + no shadow raises", _raised4)
 
 # ---- single-writer lock (2026-11-14: five 0-byte incidents) -------------
 # _atomic_write must use a per-process tmp name (never a shared
-# ".tmp"), fsync, and os.replace — and _lock() must serialize
+# ".tmp"), fsync, and os.replace, and _lock() must serialize
 # read-modify-write cycles so concurrent mirror processes cannot
 # drop each other's closes or interleave a zeroed file.
 import glob as _glob
@@ -322,7 +322,7 @@ check("live10: _atomic_write result parses and is non-empty",
 
 
 # 2. concurrent _atomic_write stress: 4 writers x 25 rounds on the
-# same path — the file must always parse and never be 0 bytes.
+# same path, the file must always parse and never be 0 bytes.
 def _stress_writer(args):
     path, rounds, wid = args
     for i in range(rounds):
@@ -345,7 +345,7 @@ check("live10: 4-way concurrent _atomic_write never corrupts",
 
 
 # 3. lock serializes read-modify-write: 4 workers x 25 increments
-# must land exactly 100 — any lost update fails this.
+# must land exactly 100, any lost update fails this.
 def _counter_worker(rounds):
     for _ in range(rounds):
         with M._lock():

@@ -1,17 +1,17 @@
-"""Last-buyer alarm — buying-pressure dry-up, DISPLAY ONLY (safe batch).
+"""Last-buyer alarm, buying-pressure dry-up, DISPLAY ONLY (safe batch).
 
 Reads the existing fingerprint time series (in-memory, no HTTP calls):
 observations are (ts, mcap, price, vol_m5, buys, sells, liq, holders).
 
 Verdict "drying" when recent-window buys/min collapsed versus the
 earlier baseline (<= dry_ratio, default 0.25) AND the price is flat or
-fading (recent max <= baseline max * (1 + flat_pct) — no new highs
+fading (recent max <= baseline max * (1 + flat_pct), no new highs
 being made while buyers vanish). "ok" when buying is healthy or the
 price is still making highs. "unknown" when the series is too short
-(< 6 observations) — recorded distinctly, never guessed.
+(< 6 observations), recorded distinctly, never guessed.
 
 DISPLAY ONLY: a "🥀 buyers drying up" warning line on cards. This
-module NEVER changes exit logic — the exits cannot see it. It is a
+module NEVER changes exit logic, the exits cannot see it. It is a
 heads-up for the human, not a trigger for the machine.
 """
 
@@ -49,7 +49,7 @@ def verdict(obs: Optional[Sequence[Tuple[float, ...]]],
     """Buying-pressure verdict from a fingerprint observation series.
 
     Returns {"verdict": drying|ok|unknown, "detail": ...}.
-    Pure function of the series — no I/O, never raises.
+    Pure function of the series, no I/O, never raises.
     """
     try:
         if not getattr(degen, "last_buyer_enabled", True):
@@ -85,8 +85,7 @@ def verdict(obs: Optional[Sequence[Tuple[float, ...]]],
 
 
 def card_line(v: Optional[Dict[str, str]]) -> Optional[str]:
-    """Warning fragment for the card. Only renders on 'drying' —
-    a quiet series is not news. None otherwise (fail-soft)."""
+    """Warning fragment for the card. Only renders on 'drying', a quiet series is not news. None otherwise (fail-soft)."""
     try:
         if not isinstance(v, dict) or v.get("verdict") != "drying":
             return None

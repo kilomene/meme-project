@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AGT packaging tests — Phase 13 skeleton (2026-11-22).
+"""AGT packaging tests, Phase 13 skeleton (2026-11-22).
 
 Covers deploy/agt/: manifest validity, env-only credential startup
 (missing credential fails closed), scheduler-loop enumeration
@@ -8,11 +8,11 @@ state (no invented fields), no-secrets grep over deploy/, Python
 environment validation, DB init + migrations, and the start.sh smoke
 test.
 
-No network. No live files are edited. Plain script — run directly
+No network. No live files are edited. Plain script, run directly
 with the venv python, not via pytest. Fake credential values used
 here are well-known public placeholders (RFC 4122 example UUID, nil
 UUID, short fake token), never real values and never the "TEST-"
-placeholder prefix — credentials.py refuses TEST- values outright
+placeholder prefix, credentials.py refuses TEST- values outright
 (2026-11-22), and the GitHub secret guard allowlists exactly these
 UUIDs. Every test that needs a home uses a scratch temp dir, and
 the dashboard/supervisor tests never run against the real
@@ -65,7 +65,7 @@ FAKE_ENV = {
     # never the "TEST-" placeholder prefix: credentials.py refuses
     # TEST- values outright (2026-11-22), and the GitHub secret
     # guard allowlists exactly these two UUIDs (RFC 4122 example,
-    # nil UUID) — any other UUID-shaped fake would block the push.
+    # nil UUID), any other UUID-shaped fake would block the push.
     # The Telegram fake keeps the digits: prefix but is far too
     # short to match the bot-token shape the guard scans for.
     "HELIUS_API_KEY": "123e4567-e89b-12d3-a456-426614174000",
@@ -235,7 +235,7 @@ check("credentials: --preflight exits 1 with credentials missing",
       proc.returncode == 1
       and "HELIUS_API_KEY" in proc.stdout + proc.stderr)
 # Home guard (2026-11-22): preflight never defaults to the live
-# ~/.forex-agent home — FOREX_AGENT_HOME must be set explicitly.
+# ~/.forex-agent home, FOREX_AGENT_HOME must be set explicitly.
 env_no_home = {k: v for k, v in os.environ.items()
                if k != "FOREX_AGENT_HOME"}
 env_no_home.update(FAKE_ENV)
@@ -685,7 +685,7 @@ check("start.sh: --preflight-only fails closed without credentials",
 # ---------------- supervisor start (isolated proof) ----------------
 # A second supervisor ADOPTS live daemons by cmdline token, so the
 # spawn path is proven WITHOUT touching the live fleet: a scratch
-# home, a scratch /proc dir (FOREX_SUPERVISOR_PROC_DIR — the
+# home, a scratch /proc dir (FOREX_SUPERVISOR_PROC_DIR, the
 # supervisor can adopt nothing live because it sees an empty
 # process table), and a one-daemon roster
 # (FOREX_SUPERVISOR_ONLY=health_monitor). Fake env creds only.
@@ -880,7 +880,7 @@ def _void_fixture_home(tmp):
             "mirrored": []}, fh)
     with open(os.path.join(home, "killswitch", "state.json"), "w") as fh:
         json.dump({"lanes": {
-            # Window trades carry no mint — the phantom is matched
+            # Window trades carry no mint, the phantom is matched
             # by (lane, pnl to the cent, ts ~1s after close_ts).
             "grad_raw": {"halted": False, "halt_reason": "",
                          "halt_ts": 0,

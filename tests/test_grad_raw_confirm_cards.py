@@ -25,7 +25,7 @@ daemon/launch_scanner/grad_raw.py:
     resets on the next WAT day.
 No network: DexScreener lookup and the Telegram send are stubbed.
 The trading engine is a fake ledger dict; no lane code runs.
-Plain script — run directly, not via pytest.
+Plain script, run directly, not via pytest.
 """
 import json
 import os

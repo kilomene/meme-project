@@ -1,21 +1,21 @@
-"""Buy-wall spoofing detection — MEASUREMENT/DISPLAY ONLY (safe batch 2).
+"""Buy-wall spoofing detection, MEASUREMENT/DISPLAY ONLY (safe batch 2).
 
 The trick: a large buy wall appears (support looks strong, buyers
-pile in) and disappears before it ever fills — the "support" was
+pile in) and disappears before it ever fills, the "support" was
 theater to manufacture confidence.
 
 Honesty note: Solana AMM pools have NO order book, so true
 spoof-walls are an order-book phenomenon (Serum/OpenBook-style
 markets). What IS observable on AMMs is the cousin: a large
 LIQUIDITY add (>= wall_mult x trailing median) that vanishes within
-wall_minutes while buys keep coming — depth advertised, then pulled.
+wall_minutes while buys keep coming, depth advertised, then pulled.
 
 Detection reads the in-memory fingerprint series (ts, liquidity,
-buys) — no extra HTTP. Verdicts:
+buys), no extra HTTP. Verdicts:
 
-  watch   — a wall appeared and vanished quickly
-  none    — snapshots present, no wall pattern
-  unknown — too few snapshots; never guessed
+  watch, a wall appeared and vanished quickly
+  none, snapshots present, no wall pattern
+  unknown, too few snapshots; never guessed
 
 DISPLAY ONLY: a "🧱 spoof wall?" warning line, rendered ONLY on
 "watch". Never gates, never touches exits. Never raises.

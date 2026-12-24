@@ -1,8 +1,8 @@
-"""Exit-copying — MEASUREMENT ONLY (safe batch 2026-10-09).
+"""Exit-copying, MEASUREMENT ONLY (safe batch 2026-10-09).
 
 For coins the bot tracks, record when a curated smart wallet EXITS vs
 when our paper position exited. The weekly review answers: "would
-copying their exits have helped?" — with exit ORDERING and our own
+copying their exits have helped?", with exit ORDERING and our own
 realized pnl. Counterfactual profits are never fabricated: we report
 who left first and what we actually made, nothing more.
 
@@ -17,7 +17,7 @@ How it works:
     are budget-capped (default 40 tx parses/day), and fail soft.
 
 NO BEHAVIOR CHANGE: nothing reads these records except the weekly
-review. There is no auto-copying, no signal, no gate — the module
+review. There is no auto-copying, no signal, no gate, the module
 cannot influence entries, exits, or alerts.
 
 Dataset: runtime state ``<home>/launch_scanner/exit_copy.json``
@@ -34,8 +34,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 # Transaction-outcome guards (2026-11-17, Batch 3): meta.err
-# gating (tx_guards.py). A reverted tx's balances never moved —
-# its token delta is fiction, never a sale.
+# gating (tx_guards.py). A reverted tx's balances never moved, # its token delta is fiction, never a sale.
 try:
     import tx_guards as _txg
 except Exception:  # pragma: no cover
@@ -226,7 +225,7 @@ def _wallet_sold_after(wallet: str, mint: str, after_ts: float,
                       [sig, {"encoding": "jsonParsed",
                              "maxSupportedTransactionVersion": 0}]) or {}
             # meta.err gate (2026-11-17, Batch 3): a reverted
-            # tx's balances never moved — skip it, don't count
+            # tx's balances never moved, skip it, don't count
             # its delta as a sale.
             if not _txg.tx_succeeded(tx):
                 continue
@@ -285,7 +284,7 @@ def daily_pass(state: Dict[str, Any], degen: Any,
     recent closes. Returns closes enriched. Never raises.
 
     Only wallets that BOUGHT the mint (state["smart_activity"][mint])
-    are checked — bounded, throttled, fail-soft.
+    are checked, bounded, throttled, fail-soft.
     """
     try:
         if not getattr(degen, "exit_copy_enabled", True):
@@ -341,7 +340,7 @@ def daily_pass(state: Dict[str, Any], degen: Any,
 
 
 def weekly_section(path: Optional[str] = None) -> List[str]:
-    """Weekly review: who exited first — us or the smart wallets?
+    """Weekly review: who exited first, us or the smart wallets?
 
     Honest measurement: ordering + our realized pnl. No fabricated
     counterfactual profits.

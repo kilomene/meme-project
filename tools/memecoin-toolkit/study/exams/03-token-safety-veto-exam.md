@@ -1,8 +1,8 @@
-# Exam — Token Safety Veto
+# Exam, Token Safety Veto
 
 - **Total questions:** 22
 - **Points:** 1 per question (22 points total)
-- **PASS BAR: ≥85% — minimum 19 of 22 correct** (0.85 × 22 = 18.7, rounded up)
+- **PASS BAR: ≥85%, minimum 19 of 22 correct** (0.85 × 22 = 18.7, rounded up)
 - **Conditions:** Closed-book. Synthetic data only. Show working on compute-it questions.
 - **Source:** Answerable from the `03-token-safety-veto` README and `veto.py` alone.
 
@@ -11,8 +11,8 @@
 ## QUESTIONS
 
 **Q1 (MCQ).** The standing design rule of this toolkit is:
-A. Highest score wins — always trade the best-scoring token
-B. The score is a floor, never a ranker — a token clears a minimum bar or it does not pass, and no score outranks a hard FAIL
+A. Highest score wins, always trade the best-scoring token
+B. The score is a floor, never a ranker, a token clears a minimum bar or it does not pass, and no score outranks a hard FAIL
 C. Score ≥ 50 passes regardless of fails
 D. Flags and fails are interchangeable
 
@@ -50,30 +50,29 @@ D. It raises and crashes `evaluate`
 
 **Q10 (MCQ).** Authority spellings that count as CLEAN (authority gone) include:
 A. Only the exact string `"revoked"`
-B. `None`, `""`, `"none"`, `"burned"`, `"revoked"` — including case/whitespace variants
+B. `None`, `""`, `"none"`, `"burned"`, `"revoked"`, including case/whitespace variants
 C. `"unknown"`
 D. Any wallet address
 
 **Q11 (MCQ).** The authority value `"unknown"` (either authority) produces:
-A. PASS — unknown means probably fine
+A. PASS, unknown means probably fine
 B. Fail-closed UNKNOWN with the appropriately named fail
 C. A flag only
 D. Score 100
 
-**Q12 (True/False + justification).** "The `creator` field can gate a token — a blacklisted creator fails it in this module." True or false? Justify.
+**Q12 (True/False + justification).** "The `creator` field can gate a token, a blacklisted creator fails it in this module." True or false? Justify.
 
 **Q13 (Compute).** A report has both Token-2022 trap extensions `transferHook` and `permanentDelegate` and nothing else wrong. State fails list, status, passed, score.
 
 **Q14 (MCQ).** Duplicate extension entries in mixed shapes (string + dict forms of the same extension) are:
 A. Counted once per occurrence, stacking fails
-B. Counted once — deduplicated (score 75 for the single fail)
+B. Counted once, deduplicated (score 75 for the single fail)
 C. Ignored entirely
 D. Treated as UNKNOWN
 
 **Q15 (Short answer).** Why are extension entries accepted in three shapes (plain name, `"name:value"`, dict) instead of one strict format?
 
-**Q16 (MCQ).** `default_account_state` precedence: when the report's own field and a dict-form extension entry disagree —
-A. The extension entry always wins
+**Q16 (MCQ).** `default_account_state` precedence: when the report's own field and a dict-form extension entry disagree, A. The extension entry always wins
 B. The report's own `default_account_state` takes precedence in both directions
 C. The result is UNKNOWN
 D. Both are counted as separate fails
@@ -91,7 +90,7 @@ D. Equal to the verdict's score
 **Q20 (Short answer).** Held mint authority vs held freeze authority: what different attack does each enable? (Answer from the module's semantics: mint = new supply can be created; freeze = existing holders' accounts can be frozen.)
 
 **Q21 (MCQ).** `from_dict({})` (empty dict) yields a report whose evaluation names how many never-fetched pieces?
-A. 0 — empty means clean
+A. 0, empty means clean
 B. 1
 C. All four never-fetched pieces, with the default source
 D. It raises
@@ -106,28 +105,28 @@ D. A list of scores
 
 ## ANSWER KEY
 
-- **Q1: B** — Score is a floor, never a ranker; `passed` is decided by absence of fails, never by score.
-- **Q2: D** — `permanentDelegate` is a Token-2022 hard fail; the others are flags.
-- **Q3: B** — Those three are the complete flag-only set.
+- **Q1: B**, Score is a floor, never a ranker; `passed` is decided by absence of fails, never by score.
+- **Q2: D**, `permanentDelegate` is a Token-2022 hard fail; the others are flags.
+- **Q3: B**, Those three are the complete flag-only set.
 - **Q4: (a) 100; (b) 95; (c) 75; (d) 45** (100 − 50 − 5); **(e) 0** (100 − 175 − 10 = −85, floored at 0).
-- **Q5: (a) PASS, passed, 100** (no fee, no finding); **(b) PASS, passed, 95** (flag `transfer_fee_present`); **(c) PASS, passed, 95** (1000 bps = 10% is still only a flag — rule is `0 < bps ≤ 1000`); **(d) FAIL, not passed, 75** (fail `transfer_fee_excessive`, rule is `> 1000`).
-- **Q6: False** — `meets_score_floor` is True iff the verdict PASSED and score ≥ min_score; a failed/unknown verdict meets no floor, not even 0. The floor can only tighten a PASS, never loosen a FAIL.
-- **Q7: C** — Fail-closed UNKNOWN, passed=False, score=0.
-- **Q8: B** — Malformed fee → UNKNOWN with `transfer_fee_invalid` (note: `True` is an `int` subclass but is not a fee).
-- **Q9:** "Never fetched" is absence of evidence, not evidence of safety or of danger: it needs its own status so callers can distinguish it, but for the pass/fail decision it must block (passed=False) — treating unknown as clean would let unfetched tokens through the single choke point, which is exactly the failure the gate exists to prevent.
-- **Q10: B** — All revoked synonyms, case/whitespace-insensitive, count as gone.
-- **Q11: B** — `"unknown"` authority fails closed as UNKNOWN with the named fail.
-- **Q12: False** — The `creator` field never gates in this module (pinned by tests).
+- **Q5: (a) PASS, passed, 100** (no fee, no finding); **(b) PASS, passed, 95** (flag `transfer_fee_present`); **(c) PASS, passed, 95** (1000 bps = 10% is still only a flag, rule is `0 < bps ≤ 1000`); **(d) FAIL, not passed, 75** (fail `transfer_fee_excessive`, rule is `> 1000`).
+- **Q6: False**, `meets_score_floor` is True iff the verdict PASSED and score ≥ min_score; a failed/unknown verdict meets no floor, not even 0. The floor can only tighten a PASS, never loosen a FAIL.
+- **Q7: C**, Fail-closed UNKNOWN, passed=False, score=0.
+- **Q8: B**, Malformed fee → UNKNOWN with `transfer_fee_invalid` (note: `True` is an `int` subclass but is not a fee).
+- **Q9:** "Never fetched" is absence of evidence, not evidence of safety or of danger: it needs its own status so callers can distinguish it, but for the pass/fail decision it must block (passed=False), treating unknown as clean would let unfetched tokens through the single choke point, which is exactly the failure the gate exists to prevent.
+- **Q10: B**, All revoked synonyms, case/whitespace-insensitive, count as gone.
+- **Q11: B**, `"unknown"` authority fails closed as UNKNOWN with the named fail.
+- **Q12: False**, The `creator` field never gates in this module (pinned by tests).
 - **Q13:** Fails = `['permanent_delegate', 'transfer_hook']` (order per module), status FAIL, passed=False, **score 50** (100 − 2×25).
-- **Q14: B** — Duplicates are deduplicated; one fail → score 75.
+- **Q14: B**, Duplicates are deduplicated; one fail → score 75.
 - **Q15:** Because upstream sources report extensions in inconsistent shapes; accepting all three (normalised) prevents a dangerous extension from slipping past the gate merely because it arrived in a different encoding. Strictness about format would create false negatives on the safety-critical path.
-- **Q16: B** — The report's explicit field wins over the extension-embedded copy in both directions.
-- **Q17: (a) Only the 95-token passes.** **(b) True at 95** (meets its exact score), **False at 96**. **(c) False** — a FAIL meets no floor, even 0.
-- **Q18: True** — Missing data IS the verdict (UNKNOWN); `evaluate` returns it rather than raising. (It still raises nowhere on missing safety data; by contrast `meets_score_floor`/`from_dict` validate their own arguments.)
-- **Q19: C** — `min_score` must be an int in `[0, 100]`.
-- **Q20:** Held mint authority lets the holder inflate supply at will (mint-and-dump / dilution). Held freeze authority lets the holder freeze holders' token accounts, trapping them — they can be prevented from selling/transferring even though supply is unchanged.
-- **Q21: C** — All four never-fetched pieces are named as fails on the UNKNOWN verdict.
-- **Q22: B** — Exactly that dict shape.
+- **Q16: B**, The report's explicit field wins over the extension-embedded copy in both directions.
+- **Q17: (a) Only the 95-token passes.** **(b) True at 95** (meets its exact score), **False at 96**. **(c) False**, a FAIL meets no floor, even 0.
+- **Q18: True**, Missing data IS the verdict (UNKNOWN); `evaluate` returns it rather than raising. (It still raises nowhere on missing safety data; by contrast `meets_score_floor`/`from_dict` validate their own arguments.)
+- **Q19: C**, `min_score` must be an int in `[0, 100]`.
+- **Q20:** Held mint authority lets the holder inflate supply at will (mint-and-dump / dilution). Held freeze authority lets the holder freeze holders' token accounts, trapping them, they can be prevented from selling/transferring even though supply is unchanged.
+- **Q21: C**, All four never-fetched pieces are named as fails on the UNKNOWN verdict.
+- **Q22: B**, Exactly that dict shape.
 
 ---
 

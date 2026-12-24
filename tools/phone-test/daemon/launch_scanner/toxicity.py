@@ -5,18 +5,17 @@ Copier-farming fingerprints (field research 2025-2026): ~25% of coins
 show bot farming; unfiltered copy systems had negative expectancy, and
 filtering was the difference between positive and negative follower
 returns. These checks run at card-fire time on free DexScreener data and
-VETO the card when the mint looks farmed. Every check fail-opens —
-missing data never vetoes.
+VETO the card when the mint looks farmed. Every check fail-opens, missing data never vetoes.
 
 Fingerprints implemented:
-1. BUMP_FARM — dozens of tiny buys in 5 min with dust-size average trade
+1. BUMP_FARM, dozens of tiny buys in 5 min with dust-size average trade
    (pump.fun bump bots spamming micro-buys to hold front-page visibility).
-2. WASH_SKEW — heavy buy count with zero sells in 5 min (one-sided flow;
+2. WASH_SKEW, heavy buy count with zero sells in 5 min (one-sided flow;
    organic interest always has some sellers).
-3. BOT_SWARM — newborn pair (<5 min old) already hit by 100+ buys in the
+3. BOT_SWARM, newborn pair (<5 min old) already hit by 100+ buys in the
    hour window: sniper bots swarmed the launch, not humans.
 
-NOT implemented (needs slot-level holder snapshots — no free source;
+NOT implemented (needs slot-level holder snapshots, no free source;
 documented, not faked): creation-block and first-5-blocks buyer analysis.
 
 Never raises.
@@ -30,7 +29,7 @@ from typing import Any, Dict, Tuple
 
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.toxicity")
 
-# Knobs (conservative by design — vetoes only clear farming)
+# Knobs (conservative by design, vetoes only clear farming)
 BUMP_MIN_BUYS_5M = 40        # buys in 5 min to suspect bump-farming
 BUMP_MAX_AVG_USD = 2.0        # avg $/trade below this = dust spam
 WASH_MIN_BUYS_5M = 50         # buys with zero sells = one-sided

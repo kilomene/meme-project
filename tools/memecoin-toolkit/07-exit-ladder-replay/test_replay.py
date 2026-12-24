@@ -1,4 +1,4 @@
-"""Tests for replay.py — all expectations computed by hand from the fixtures."""
+"""Tests for replay.py, all expectations computed by hand from the fixtures."""
 import math
 
 import pytest

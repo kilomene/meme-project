@@ -2,13 +2,13 @@
 """Live-gated Helius integration check (Phases 3-4).
 
 Helius is the ONLY provider verifiable live from this VM
-(Alchemy/Chainstack live verification is DEFERRED to AGT — the
+(Alchemy/Chainstack live verification is DEFERRED to AGT, the
 url_path_segment surrogate swap is UNPROVEN, corrected 2026-11-22
 ~02:02 PST). This script makes AT MOST ONE live call, and only
 when Helius auto-quiet is INACTIVE:
 
 1. Read ~/.forex-agent/helius_quiet.json. If quiet is ACTIVE, the
-   live check is SKIPPED (reported, not failed) — a probe inside
+   live check is SKIPPED (reported, not failed), a probe inside
    the quiet window measures the quiet mechanism, not Helius.
 2. Otherwise ONE getSlot via the Helius adapter
    (providers/helius.py -> reserves.rpc, pacer-governed), routed
@@ -52,7 +52,7 @@ def check(name, cond):
 
 def skipped(name, reason):
     total[0] += 1
-    print("SKIP " + name + " — " + reason)
+    print("SKIP " + name + ", " + reason)
 
 
 QUIET_FILE = os.path.expanduser("~/.forex-agent/helius_quiet.json")
@@ -63,14 +63,14 @@ try:
 except (OSError, ValueError):
     quiet = {}
 
-# D-08: opt-in gate — without RUN_LIVE_HELIUS_TEST=1 this suite
+# D-08: opt-in gate, without RUN_LIVE_HELIUS_TEST=1 this suite
 # makes ZERO provider calls and exits 0 (LIVE-SKIP). The default
 # test runner also excludes this file; the env var is the second,
 # independent gate so a direct invocation can never spend live
 # quota by accident.
 if os.environ.get("RUN_LIVE_HELIUS_TEST") != "1":
     print("LIVE-SKIP live Helius getSlot not attempted "
-          "(RUN_LIVE_HELIUS_TEST unset — opt-in only; "
+          "(RUN_LIVE_HELIUS_TEST unset, opt-in only; "
           "zero provider calls made)")
     print("\n%d checks, %d failed, 1 skipped (opt-in not set)"
           % (total[0], len(fails)))

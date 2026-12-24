@@ -131,7 +131,7 @@ def validate_ladder(ladder: Ladder) -> Ladder:
 
     A ladder is tradeable only if its tranches are well-formed and
     their fractions sum to exactly the whole position (1.0, within
-    1e-6): a ladder that silently trades 80% — or 120% — of a position
+    1e-6): a ladder that silently trades 80%, or 120%, of a position
     would fabricate or lose money in exactly the way a replay exists
     to catch. Returns the ladder unchanged on success.
     """
@@ -279,8 +279,7 @@ def peak_multiple(path: PricePath) -> float:
 def first_crossing_time(path: PricePath, mult: float) -> float | None:
     """First timestamp at which price reaches ``mult`` x entry, or None.
 
-    Only bars at or before the crossing are consulted to decide it —
-    the answer is the first such bar, never an interpolated or
+    Only bars at or before the crossing are consulted to decide it, the answer is the first such bar, never an interpolated or
     future-informed one.
     """
     p0 = _validate(path)

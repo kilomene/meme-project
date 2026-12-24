@@ -1,8 +1,7 @@
 """Tests for the weekly learner review (2026-09-28, user decision).
 
 One card every Monday 08:00 WAT: new proposals, applied changes +
-grades, the week's win rate vs the prior week. Informational only —
-/tune apply stays the only write path. /review shows it on demand.
+grades, the week's win rate vs the prior week. Informational only, /tune apply stays the only write path. /review shows it on demand.
 """
 
 import calendar

@@ -7,7 +7,7 @@ for every Helius call: 1 token / 20s / key, shared cross-process.
 This test fails if any file under daemon/ or scripts/ gains a Helius
 URL outside the allowlist below, or if a paced caller loses its
 pacer_acquire. The allowlist is the human-verified verdict of
-2026-11-18 — a new Helius usage must be added deliberately, never
+2026-11-18, a new Helius usage must be added deliberately, never
 by accident.
 
 Dormant files stay allowlisted ONLY as dormant: reviving one
@@ -46,7 +46,7 @@ def check(name, cond):
 # or is dormant.
 ALLOWLIST = {
     "daemon/intelligence/acquisition/helius_parsed_events.py": (
-        False, "NOT LIVE — Parsed Events REST client calls Helius "
+        False, "NOT LIVE, Parsed Events REST client calls Helius "
         "HTTPS directly via its injected opener with NO pacer token "
         "and NO pacer_report on 429; gated by selective_use_check "
         "and imported by no running daemon (three-provider program, "
@@ -65,7 +65,7 @@ ALLOWLIST = {
     "daemon/intelligence/acquisition/providers/base.py": (
         False, "generic JSON-RPC transport for all providers "
         "(Helius/Alchemy/Chainstack/public); pacing is the caller's "
-        "job — the Helius adapter goes through paced reserves.rpc"),
+        "job, the Helius adapter goes through paced reserves.rpc"),
     "daemon/launch_scanner/reserves.py": (
         True, "paced choke point: rpc() acquires a token before "
         "_rpc_attempt"),
@@ -86,7 +86,7 @@ ALLOWLIST = {
     "daemon/launch_scanner/helius_vault.py": (
         False, "builds a surrogate Helius URL only; makes no HTTP "
         "calls itself. WIRED into the live path 2026-11-20 "
-        "(re-probe returned HTTP 200 — the 2026-11-18 401 is "
+        "(re-probe returned HTTP 200, the 2026-11-18 401 is "
         "gone); reserves.rpc_url_pairs appends it as a third "
         "Helius key source, fail-soft to disk keys"),
     "daemon/launch_scanner/__init__.py": (
@@ -105,18 +105,18 @@ ALLOWLIST = {
         False, "hands Helius URLs to the paced LogStream; makes no "
         "HTTP calls itself"),
     "scripts/smart-watcher": (
-        False, "DORMANT — killed 2026-10-29, not scheduled; must be "
+        False, "DORMANT, killed 2026-10-29, not scheduled; must be "
         "paced before any revival"),
     "scripts/smart-discover": (
-        False, "DORMANT — research script, not scheduled; must be "
+        False, "DORMANT, research script, not scheduled; must be "
         "paced before any revival"),
     "scripts/launch-radar": (
-        False, "DORMANT — last run 2026-10-18, no pidfile/process/"
+        False, "DORMANT, last run 2026-10-18, no pidfile/process/"
         "cron; carries its OWN local 429 guard, not the shared "
-        "pacer — revival requires routing it through the shared "
+        "pacer, revival requires routing it through the shared "
         "pacer first"),
     "scripts/degen-ws-listener": (
-        False, "DORMANT — degen killed 2026-10-30, not scheduled; "
+        False, "DORMANT, degen killed 2026-10-30, not scheduled; "
         "must be paced before any revival"),
 }
 
@@ -179,7 +179,7 @@ def test_allowlist_complete():
 
 
 def _load_grader():
-    # No .py extension, so importlib cannot infer a loader — pass one.
+    # No .py extension, so importlib cannot infer a loader, pass one.
     from importlib.machinery import SourceFileLoader
     path = os.path.join(REPO_ROOT, "scripts", "nightly-grader")
     loader = SourceFileLoader("nightly_grader", path)

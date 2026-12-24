@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Intel registries tests (2026-10-23). Plain script — run with the
+"""Intel registries tests (2026-10-23). Plain script, run with the
 venv python, not pytest.
 
 Covers daemon/launch_scanner/funding_clusters.py (union-find

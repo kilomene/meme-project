@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 3 tests — unified provider infrastructure.
+"""Phase 3 tests, unified provider infrastructure.
 
 Plain script, no network (one suite uses a fake transport; the
 slot probe uses a patched rpc call). Covers:

@@ -2,7 +2,7 @@
 """Funding-angle candidate builder: wallets that took REAL size early
 (>=1M tokens gross within [migration, migration+300s]) on KIMCHI/KWH/EU1M,
 plus per-coin top-10 buyers in that window regardless of the cut.
-Consumes saved event files only — no refetching."""
+Consumes saved event files only, no refetching."""
 import json, os
 from collections import defaultdict
 

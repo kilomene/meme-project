@@ -218,7 +218,7 @@ res._rpc_attempt = _real_attempt
 
 # 10. reserves._rpc_attempt: HTTP 200 + error -32005 counts as 429.
 # (2026-11-22: the transport moved to a curl subprocess on 2026-11-20,
-# so the old urllib.urlopen mock never ran — mock subprocess.run the
+# so the old urllib.urlopen mock never ran, mock subprocess.run the
 # way test_reserves_curl.py does. The URL travels in a -K config file,
 # never on the argv, so the fake only needs to return the scripted
 # stdout; _rpc_attempt still writes + deletes a real temp config.)

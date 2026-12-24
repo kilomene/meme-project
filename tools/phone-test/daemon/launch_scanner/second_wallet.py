@@ -1,8 +1,8 @@
-"""Second-wallet trick detection — MEASUREMENT/DISPLAY ONLY (safe batch 2).
+"""Second-wallet trick detection, MEASUREMENT/DISPLAY ONLY (safe batch 2).
 
 The trick: one operator funds several fresh wallets from the same
 source; the fresh wallets then buy the same mint. On-chain it looks
-like organic distribution — several "independent" early buyers — but
+like organic distribution, several "independent" early buyers, but
 the shared first-funder betrays the single operator.
 
 Detection: for a mint's early wallets (deployer + top holders from the
@@ -17,7 +17,7 @@ Never gates, never scores, never trades.
 Rate discipline: uncached funder resolutions are throttled by a daily
 budget (knob ``second_wallet_max_funders_per_day``, default 5) tracked
 in the runtime file. Cached hits are free and never count. Everything
-fail-soft — a dead module never affects the scan cycle.
+fail-soft, a dead module never affects the scan cycle.
 
 Runtime state: ``<home>/launch_scanner/second_wallet.json`` (0600,
 atomic writes), bounded (500 mints) with a 7-day TTL for verdicts;
@@ -171,7 +171,7 @@ def _resolve_funders(wallets: List[str], budget_left: int
     """{wallet: funder|None}; second value = uncached RPC resolutions spent.
 
     Cached funders are free. Never raises; never touches the network
-    directly — all RPC goes through deployers._rpc (shared guard).
+    directly, all RPC goes through deployers._rpc (shared guard).
     """
     out: Dict[str, Optional[str]] = {}
     spent = 0
@@ -297,7 +297,7 @@ def weekly_section(degen: Any = None,
             out.append("  %s…: %d wallets → 1 funder" % (
                 str(m)[:8], int(r.get("cluster_size") or 0)))
         if not verdicts:
-            out.append("no analyses yet — data accumulates from here.")
+            out.append("no analyses yet, data accumulates from here.")
     except Exception:
         out.append("second-wallet data unavailable (read failed).")
     return out
@@ -308,7 +308,7 @@ def card_line(degen: Any, mint: str, wallets: Optional[List[str]] = None,
     """One-line card fragment, e.g. '🔗 2nd-wallet: cluster (3→1)'.
 
     Analyzes on demand (budget-throttled). Returns None when disabled,
-    on error, or when the verdict is unknown — no line rather than a
+    on error, or when the verdict is unknown, no line rather than a
     wrong line. Never gates.
     """
     try:

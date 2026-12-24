@@ -4,15 +4,15 @@ After a coin's first card (tracked by ``milestones.py``), watch the
 multiple of card-time mcap. When the coin pulls back >=
 ``second_wave_pullback_pct`` from its peak multiple AND then
 re-accelerates >= ``second_wave_releg_gain_pct`` from the pullback
-trough within ``second_wave_reentry_window_min`` minutes — with
+trough within ``second_wave_reentry_window_min`` minutes, with
 rising-poll confirmation (a HOT fingerprint counts as one rising
-poll) — the scanner emits a distinct ``launch.second_wave`` card and
+poll), the scanner emits a distinct ``launch.second_wave`` card and
 opens a NEW paper position labeled ``second_wave`` (wave number
 journaled) with the standard exit plan.
 
 The per-coin peak multiple is owned by the milestone tracker
 (``milestones.py`` records ``peak_mult`` on each watch record); this
-module never duplicates that tracking — it only reads it.
+module never duplicates that tracking, it only reads it.
 
 Discipline, matching the main lanes:
 - ONE second-wave card per coin per ``second_wave_cooldown_hours``
@@ -22,7 +22,7 @@ Discipline, matching the main lanes:
 - The full safety gate re-runs at re-entry (fail-closed, trial bar
   applies). A failing re-check holds SILENTLY: no card, no position,
   no cooldown burned.
-- A trough is consumed on confirmation — one trough never fires
+- A trough is consumed on confirmation, one trough never fires
   two waves.
 - Never raises; never touches live/mainnet (entries go through the
   same paper ``_paper_enter`` path as first-wave runners).
@@ -106,7 +106,7 @@ def _fp_hot(state: Dict[str, Any], mint: str) -> bool:
     """HOT fingerprint counts as one rising poll (lowcap.py pattern).
 
     The fingerprint tracker runs in the judge pipeline; the verdict is
-    read opportunistically from existing state — never computed here.
+    read opportunistically from existing state, never computed here.
     """
     try:
         return (state.get("fingerprints") or {}).get(mint, {}).get(
@@ -137,7 +137,7 @@ def _update(rec: Dict[str, Any], mult: float, peak: float, now: float,
             rec["trough_ts"] = now
             logger.warning(
                 "SECOND WAVE pullback %s: -%.0f%% from %.1fx peak "
-                "(now %.1fx) — watching for re-entry",
+                "(now %.1fx), watching for re-entry",
                 rec.get("symbol"), 100.0 * (1 - mult / peak), peak, mult)
         return False
     # phase == "pullback"
@@ -149,7 +149,7 @@ def _update(rec: Dict[str, Any], mult: float, peak: float, now: float,
         rec["last_mult"] = mult
         return False
     if mult < trough:
-        # Trough deepens — restart the re-entry window from the new low.
+        # Trough deepens, restart the re-entry window from the new low.
         rec["trough_mult"] = mult
         rec["trough_ts"] = now
         rec["rise_streak"] = 0
@@ -157,7 +157,7 @@ def _update(rec: Dict[str, Any], mult: float, peak: float, now: float,
         return False
     if now - _f(rec.get("trough_ts")) > kb["window_min"] * 60.0:
         # Stale trough: the re-acceleration window closed without a
-        # confirmation — back to waiting for a fresh pullback.
+        # confirmation, back to waiting for a fresh pullback.
         rec["phase"] = "up"
         rec["rise_streak"] = 0
         rec["last_mult"] = mult
@@ -172,7 +172,7 @@ def _update(rec: Dict[str, Any], mult: float, peak: float, now: float,
     needed = _RISE_NEEDED - (1 if fp_hot else 0)
     gain = mult / trough - 1.0
     if gain >= kb["releg_gain_pct"] / 100.0 and rec["rise_streak"] >= needed:
-        # CONFIRMED — consume the trough so one trough never fires
+        # CONFIRMED, consume the trough so one trough never fires
         # two waves. The confirming streak is journaled on the payload.
         rec["confirm_streak"] = rec["rise_streak"]
         rec["phase"] = "up"
@@ -320,13 +320,13 @@ def handle_wave(scanner: Any, config: Any, adapter: Any,
                             - (now - _f(rec.get("last_card_ts")))) / 3600.0,
                            kb["cooldown_h"])
             return False
-        # Full safety re-check at re-entry — fail-closed. The trial
+        # Full safety re-check at re-entry, fail-closed. The trial
         # score bar (early_min_score) applies here exactly as it does
         # to first-wave confirmations.
         ok, reason, report = scanner._confirm_safety_ok(
             degen, {"mint": mint, "chain": chain})
         if not ok:
-            logger.warning("SECOND WAVE HELD (safety) %s %s: %s — "
+            logger.warning("SECOND WAVE HELD (safety) %s %s: %s, "
                            "holding silently, no card, no position",
                            symbol, mint, reason)
             return False
@@ -360,23 +360,23 @@ def handle_wave(scanner: Any, config: Any, adapter: Any,
             from daemon.launch_scanner import count_base_positions  # noqa: PLC0415
             if count_base_positions(state.get("degen_positions")) >= int(
                     getattr(degen, "max_positions", 5) or 5):
-                card["note"] = "max degen positions reached — alert only"
+                card["note"] = "max degen positions reached, alert only"
             else:
                 entered = scanner._paper_enter(
                     config, adapter, state, card, degen, mint, symbol,
                     wave=wave_no, intel={"safety": saf})
                 # A second wave is time-sensitive: if the quote isn't
-                # indexed, it is alert-only — it does NOT join the
+                # indexed, it is alert-only, it does NOT join the
                 # first-wave pending-entry retry queue.
         if not entered and not card.get("note"):
             if chain != "solana":
-                card["note"] = "alert only — paper engine prices Solana"
+                card["note"] = "alert only, paper engine prices Solana"
             elif not getattr(degen, "auto_enter", True):
-                card["note"] = "auto_enter off — alert only"
+                card["note"] = "auto_enter off, alert only"
         event_bus.publish(card)
         # Second-wave measurement (idea #3, user decision 2026-10-01):
         # snapshot every published wave card so the 24h forward multiple
-        # can settle into the measurement ledger. Records only — the
+        # can settle into the measurement ledger. Records only, the
         # entry behavior above is unchanged.
         try:
             if getattr(degen, "wavefront_enabled", True):

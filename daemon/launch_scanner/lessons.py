@@ -4,7 +4,7 @@
 The systematic version of the Rule A discovery: every paper entry
 logs the features that mattered, every close settles that record
 with its outcome, and a nightly reflector turns the settled
-decisions into TEMPLATED lessons from the lane's own stats — no
+decisions into TEMPLATED lessons from the lane's own stats, no
 LLM, no model prose, no RPC.
 
 Lanes: grad_select, grad_raw, tranche, tranche_protect. Each lane
@@ -24,7 +24,7 @@ Contract:
     pending record is recorded exactly once from the close record
     itself (``settle_from_close``), deduped by (mint, entry_ts).
   * Point-in-time seed: every generated lesson carries
-    ``resolved_at`` — the close_ts of the newest settled decision
+    ``resolved_at``, the close_ts of the newest settled decision
     it is based on. The stretch item (point-in-time lesson
     application) is NOT built here.
   * Home resolution: ``home`` passed explicitly wins; otherwise
@@ -166,7 +166,7 @@ def _write_all(lane, records, home=None):
 
 
 def _num(v):
-    """float(v) or None — never raises, never coerces junk."""
+    """float(v) or None, never raises, never coerces junk."""
     if v is None or isinstance(v, bool):
         return None
     try:
@@ -182,8 +182,7 @@ def extract_features(entry_features, pos_or_close=None):
     entry_features: the select measurements live under
     ``select`` (grad_select / grad_raw), ``tranche`` or
     ``tranche_protect``; the pool-age / mcap / liquidity live at
-    the top level. Missing measurements stay None (unknown) —
-    never a placeholder, never a 0 that would farm a band.
+    the top level. Missing measurements stay None (unknown), never a placeholder, never a 0 that would farm a band.
     """
     ef = entry_features if isinstance(entry_features, dict) else {}
     sel = None
@@ -224,8 +223,7 @@ def log_decision(lane, mint, entry_ts, features, symbol=None,
     """Append a PENDING decision record at entry.
 
     Idempotent per (mint, entry_ts): a second call for the same
-    entry MERGES features (fills measurements that were None —
-    the entry path logs pool age/mcap/liq first, the detection
+    entry MERGES features (fills measurements that were None, the entry path logs pool age/mcap/liq first, the detection
     stamp follows with the select measurements) instead of
     appending a duplicate. A settled record for the same key is
     never touched. Returns True when a record was written or
@@ -309,7 +307,7 @@ def settle_from_close(lane, close_rec, home=None):
     Settles the pending record when one exists; when the entry
     predates decision logging (or the stamp path missed it),
     appends a settled record built from the close record's own
-    entry_features instead — so every close lands in the log
+    entry_features instead, so every close lands in the log
     exactly once, deduped by (mint, entry_ts). Returns True when
     a record was settled or created, False when it was already
     settled. Never raises."""
@@ -365,7 +363,7 @@ def decisions_from_ledger(lane, ledger_file=None, home=None):
     """Settled decisions rebuilt from a lane ledger's closes.
 
     The ledgers keep only the last 500 closes, so this is a
-    bounded backfill, not a full history — and it is how the
+    bounded backfill, not a full history, and it is how the
     reflector produces lessons on real data from day one, before
     the pending log has accumulated settled records of its own.
     Never raises."""
@@ -508,7 +506,7 @@ def generate_lessons(lane, decisions, generated_at=None):
 
     One lesson per non-empty band of each dimension (entry_speed,
     deployer, curve_speed, curve_trades, copycat) plus one overall
-    lesson. Text is templated from the numbers only — no LLM, no
+    lesson. Text is templated from the numbers only, no LLM, no
     model prose. Every lesson carries ``resolved_at``: the
     close_ts of the newest settled decision it is based on.
     Returns a payload dict ready for :func:`write_lessons`.
@@ -607,7 +605,7 @@ def _rank(lessons):
 def get_lessons(lane, n=5, home=None):
     """Top ``n`` lessons for a lane, most material first.
 
-    Advisory context only — callers must never gate on this.
+    Advisory context only, callers must never gate on this.
     [] when no generated file exists yet. Never raises."""
     try:
         payload = read_lessons(lane, home)
@@ -636,7 +634,7 @@ def context_block(lane, n=5, home=None):
         if not top:
             return ("Decision-memory lessons for %s: none yet "
                     "(no settled decisions reflected)." % lane)
-        lines = ["Decision-memory lessons for %s (advisory only — "
+        lines = ["Decision-memory lessons for %s (advisory only, "
                  "never gate entries):" % lane]
         for l in top:
             lines.append("- %s" % l.get("text", ""))

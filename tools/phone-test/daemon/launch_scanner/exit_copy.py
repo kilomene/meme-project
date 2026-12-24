@@ -1,8 +1,8 @@
-"""Exit-copying — MEASUREMENT ONLY (safe batch 2026-10-09).
+"""Exit-copying, MEASUREMENT ONLY (safe batch 2026-10-09).
 
 For coins the bot tracks, record when a curated smart wallet EXITS vs
 when our paper position exited. The weekly review answers: "would
-copying their exits have helped?" — with exit ORDERING and our own
+copying their exits have helped?", with exit ORDERING and our own
 realized pnl. Counterfactual profits are never fabricated: we report
 who left first and what we actually made, nothing more.
 
@@ -17,7 +17,7 @@ How it works:
     are budget-capped (default 40 tx parses/day), and fail soft.
 
 NO BEHAVIOR CHANGE: nothing reads these records except the weekly
-review. There is no auto-copying, no signal, no gate — the module
+review. There is no auto-copying, no signal, no gate, the module
 cannot influence entries, exits, or alerts.
 
 Dataset: runtime state ``<home>/launch_scanner/exit_copy.json``
@@ -269,7 +269,7 @@ def daily_pass(state: Dict[str, Any], degen: Any,
     recent closes. Returns closes enriched. Never raises.
 
     Only wallets that BOUGHT the mint (state["smart_activity"][mint])
-    are checked — bounded, throttled, fail-soft.
+    are checked, bounded, throttled, fail-soft.
     """
     try:
         if not getattr(degen, "exit_copy_enabled", True):
@@ -325,7 +325,7 @@ def daily_pass(state: Dict[str, Any], degen: Any,
 
 
 def weekly_section(path: Optional[str] = None) -> List[str]:
-    """Weekly review: who exited first — us or the smart wallets?
+    """Weekly review: who exited first, us or the smart wallets?
 
     Honest measurement: ordering + our realized pnl. No fabricated
     counterfactual profits.

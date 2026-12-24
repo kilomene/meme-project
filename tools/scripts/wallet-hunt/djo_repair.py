@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded repair pass for djo_trace.py transport failures.
 Retries ONLY sigs recorded as failed (egress-proxy IncompleteRead /
-connection drops — NOT rate limits). Max 2 attempts per sig, same 2s
+connection drops, NOT rate limits). Max 2 attempts per sig, same 2s
 pace. HARD STOP on first 429: save and exit 3. Dedups by sig.
 Usage: djo_repair.py <wallet> [wallet ...]
 """

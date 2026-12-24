@@ -211,7 +211,7 @@ mir = by_lane.get("degen_mirror") or {}
 check("backfill: degen_mirror halted, expectancy mean pnl_usd",
       mir.get("status") == "halted" and mir.get("closes") == 2
       and abs((mir.get("expectancy") or 0) - (-0.5)) < 1e-9)
-# Backfill again: fully idempotent — active grad trial is returned by
+# Backfill again: fully idempotent, active grad trial is returned by
 # register(), terminal ceo/mirror trials are refreshed in place.
 rows2 = T.backfill_from_ledgers(base_dir=LED)
 check("backfill: re-run does not duplicate any trial",
@@ -227,14 +227,14 @@ LED2 = tempfile.mkdtemp(prefix="trials-backfill-v-")
 REG3 = tempfile.mkdtemp(prefix="trials-backfill-reg3-")
 T.REGISTRY_PATH = os.path.join(REG3, "trial_registry.json")
 vledger = dict(grad_ledger)
-vledger["verdict"] = {"action": "HALT — sample expectancy <= 0",
+vledger["verdict"] = {"action": "HALT, sample expectancy <= 0",
                       "expectancy": -0.1, "n_closes": 3}
 with open(os.path.join(LED2, "grad_ledger.json"), "w") as f:
     json.dump(vledger, f)
 rows3 = T.backfill_from_ledgers(base_dir=LED2)
 check("backfill: ledger verdict HALT -> verdict_halt",
       len(rows3) == 1 and rows3[0]["status"] == "verdict_halt")
-vledger["verdict"] = {"action": "SURVIVED — sample expectancy > 0"}
+vledger["verdict"] = {"action": "SURVIVED, sample expectancy > 0"}
 with open(os.path.join(LED2, "grad_ledger.json"), "w") as f:
     json.dump(vledger, f)
 T.REGISTRY_PATH = os.path.join(REG3, "trial_registry2.json")
@@ -243,8 +243,7 @@ check("backfill: ledger verdict SURVIVED -> survived",
       len(rows4) == 1 and rows4[0]["status"] == "survived")
 
 # momentum ledger backfill (registered in BACKFILL_LEDGERS 2026-10-23;
-# the lane ALSO registers explicitly from its daemon boot path —
-# momentum_lane.register_trial — so backfill must stay idempotent
+# the lane ALSO registers explicitly from its daemon boot path, # momentum_lane.register_trial, so backfill must stay idempotent
 # against those same pre-registered terms).
 LED3 = tempfile.mkdtemp(prefix="trials-backfill-mom-")
 REG4 = tempfile.mkdtemp(prefix="trials-backfill-reg4-")

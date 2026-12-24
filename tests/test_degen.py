@@ -77,7 +77,7 @@ class EvaluateTests(unittest.TestCase):
         self.assertTrue(any("hard-block" in r for r in reasons))
 
     def test_dead_mcap_zone_rejected(self):
-        # $600k mcap: dead zone (2% precision) — no footprint, no card.
+        # $600k mcap: dead zone (2% precision), no footprint, no card.
         report = {"passed": True, "score": 50, "fails": []}
         ok, score, *_ = degen.evaluate(
             "mint", "solana",
@@ -118,7 +118,7 @@ class EvaluateTests(unittest.TestCase):
 
 class EvaluateLaunchTests(unittest.TestCase):
     def test_fresh_launch_qualifies(self):
-        # Brand new coin, no data yet — gambleable.
+        # Brand new coin, no data yet, gambleable.
         ok, score, reasons, labels = degen.evaluate_launch(
             "mint", "solana",
             {"mcap_usd": 0.0, "launched_ts": 1_000_000.0},
@@ -150,7 +150,7 @@ class EvaluateLaunchTests(unittest.TestCase):
 
     def test_unvetted_never_instant(self):
         # 2026-10-29 SR fix: an unknown safety report never sends an
-        # instant card — unvetted coins belong to the digest only.
+        # instant card, unvetted coins belong to the digest only.
         for report in (None, {"unknown": True}):
             ok, *_ = degen.evaluate_launch(
                 "mint", "solana",
@@ -214,7 +214,7 @@ class DegenCardTests(unittest.TestCase):
             "usd_market_cap": 300_000.0,
             "degen_score": 72.0,
             "degen_reasons": ["smart money 30/40 (2 buyers)"],
-            "degen_risks": ["⚠️ UNVETTED — no safety report"],
+            "degen_risks": ["⚠️ UNVETTED, no safety report"],
             "degen_buyers": ["abc123×1.5"],
             "degen_size_note": "💸 If this rugs, you lose 0.010 SOL.",
         }

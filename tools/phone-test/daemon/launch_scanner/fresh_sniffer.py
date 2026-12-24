@@ -106,7 +106,7 @@ def score_fresh_wallet(
     # 1. Age: wallet created near launch = suspicious
     age_before_launch = launch_ts - first_tx_ts
     if age_before_launch < 0:
-        # First tx AFTER launch — not a pre-positioned insider
+        # First tx AFTER launch, not a pre-positioned insider
         pass
     elif age_before_launch < 3600:  # created <1h before launch
         score += W_AGE

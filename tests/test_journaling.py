@@ -16,12 +16,12 @@ missing entry data, which caps every winner/loser analysis:
    one), so the card's smart-money evidence lived only inside
    entry_snapshot. mirror.py now builds entry_features at entry
    (evidence + gate tape) and _finalize copies it into every close
-   on BOTH exit paths — scripts/mirror-exits' poll (poll_exits with
+   on BOTH exit paths, scripts/mirror-exits' poll (poll_exits with
    live quotes) and rt_sync's tape-driven poll (poll_exits with a
    price_fn) both land in the same _finalize, and both are proven
    here.
 3. Grad: entries consult birth dossiers (dossiers.py) but stamped
-   nothing — zero closes carried dossier fields. grad.py now
+   nothing, zero closes carried dossier fields. grad.py now
    stamps the consulted dossier summary (dossier_used, safety
    source/verdict/score, curve_velocity_sol_s, deployer census)
    into entry_features, which _finalize already copied. grad_raw
@@ -30,7 +30,7 @@ missing entry data, which caps every winner/loser analysis:
    ONLY, even when a dossier fixture exists for the mint.
 
 Journaling only: no gate, threshold, size, or exit behavior is
-exercised differently — entries open and closes finalize through
+exercised differently, entries open and closes finalize through
 the lanes' own public functions with stubbed feeds. No network.
 """
 import json
@@ -140,7 +140,7 @@ if closes:
           (cef.get("gate_tape") or {}).get("buys_m5") == 137)
 
 # Placeholder card (smart-watcher shape: constant 85, no buys/age):
-# the close must STILL carry real entry-time values — from the tape.
+# the close must STILL carry real entry-time values, from the tape.
 sig2 = BUS.make_signal("solana", "smart-watcher", "CEOMINT2",
                        symbol="SW", score=85, tier="converged",
                        mcap=640_000.0, liquidity=120_000.0,
@@ -202,7 +202,7 @@ M._safety.check_token.return_value = {"passed": True, "unknown": False}
 EVID = {"smart_wallets": 3, "wallet_names": "Aa1111, Bb2222",
         "safety": "ok"}
 
-# Path A — scripts/mirror-exits style: poll_exits() on live quotes.
+# Path A, scripts/mirror-exits style: poll_exits() on live quotes.
 ok, why = M.mirror_card("solana", "smart-watcher", "MIRMINT1",
                         symbol="MIR", score=85, tier="converged",
                         mcap=500_000.0, liquidity=100_000.0,
@@ -227,7 +227,7 @@ if closes:
     check("mirror journal: own-poll close carries gate tape",
           (ef.get("gate_tape") or {}).get("buys_m5") == 88)
 
-# Path B — rt_sync style: poll_exits(price_fn=tape prices).
+# Path B, rt_sync style: poll_exits(price_fn=tape prices).
 QUOTE["px"] = 0.01
 ok, why = M.mirror_card("solana", "smart-watcher", "MIRMINT2",
                         symbol="MIR2", score=85, tier="converged",
@@ -245,7 +245,7 @@ if closes:
           == "Aa1111, Bb2222")
 
 # degen-feed style evidence (smart_hit bool, no wallet count): the
-# close carries exactly what the card carried — nothing invented.
+# close carries exactly what the card carried, nothing invented.
 ok, why = M.mirror_card(
     "solana", "degen-feed", "MIRMINT3", symbol="DEG", score=71.0,
     tier="pick", mcap=500_000.0, liquidity=100_000.0,
@@ -302,7 +302,7 @@ for p in (patch.object(G, "_veto"), patch.object(G, "_safety"),
     p.start()
     ps.append(p)
 G._veto.veto_check.return_value = {"passed": True, "vetoes": []}
-# The LIVE check would say score 7 — the dossier's 42 must win,
+# The LIVE check would say score 7, the dossier's 42 must win,
 # proving the stamped verdict is the one actually consulted.
 G._safety.check_token.return_value = {
     "passed": True, "unknown": False, "score": 7, "flags": [],
@@ -372,7 +372,7 @@ for p in ps:
 # The raw engine shares grad's _consider_candidate (and therefore
 # the entry_features update), but its _safety_ok is the no-gate
 # stub: a dossier fixture for the mint must NOT be read into the
-# entry — dossier_used=False and nothing else.
+# entry, dossier_used=False and nothing else.
 TMPR = tempfile.mkdtemp(prefix="journal-gradraw-")
 eng = GR.make_engine()
 eng.LEDGER_PATH = os.path.join(TMPR, "grad_raw_ledger.json")

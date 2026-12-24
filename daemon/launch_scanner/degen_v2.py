@@ -24,7 +24,7 @@ Penalties:
 - Age <2 min: -10 (still in sniper zone)
 - Age >10 min: -10 (missed the window)
 
-Bar: 60/100 (higher than v1's 50 — selectivity is the edge)
+Bar: 60/100 (higher than v1's 50, selectivity is the edge)
 """
 from typing import Dict, List, Optional
 import time
@@ -131,7 +131,7 @@ def score_token(t: Dict) -> Dict:
         score += 10
         reasons.append(f"+10 fdv=${fdv:,.0f}")
 
-    # Deployer (+5 / -30): 2026-10-15 research #1 — strongest pre-launch
+    # Deployer (+5 / -30): 2026-10-15 research #1, strongest pre-launch
     # signal. Repeat-rug deployers get near-veto; proven get bonus.
     if t.get("deployer_rugger"):
         score -= 30

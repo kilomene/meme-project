@@ -4,8 +4,8 @@ piece 2, 2026-11-21).
 
 Covers regime.py: assess (HOT/COLD/NORMAL/insufficient_data),
 stake multipliers, effective stakes, effective MAX_OPEN, and the
-sit-out rule. Pure unit tests on fixture closes — no network, no
-live ledgers. Plain script — run directly with the venv python,
+sit-out rule. Pure unit tests on fixture closes, no network, no
+live ledgers. Plain script, run directly with the venv python,
 not pytest.
 """
 import os
@@ -33,7 +33,7 @@ def _closes(pnls, start_ts=1700000000.0):
 
 # ---------------- assess -------------------------------------------
 # HOT: 40 wins of +25 and 10 losses of -5 = net +950, mean +$19,
-# win 80%, recent net positive — above the HOT bar (+$15, 55%).
+# win 80%, recent net positive, above the HOT bar (+$15, 55%).
 hot2 = [25.0] * 40 + [-5.0] * 10
 r = R.assess(_closes(hot2))
 check("assess: hot regime detected (mean +$19, win 80%)",
@@ -61,7 +61,7 @@ check("assess: cold via win rate 30%",
       r["regime"] == "COLD" and abs(r["win_rate"] - 0.30) < 0.01)
 
 # NORMAL: alternating wins/losses, mean +$2.50, win 50%,
-# recent 20 net +$50 — positive expectancy below the hot bar,
+# recent 20 net +$50, positive expectancy below the hot bar,
 # no cold trigger.
 normal = [10.0, -5.0] * 25
 r = R.assess(_closes(normal))
@@ -195,7 +195,7 @@ check("sit_out: fresh losing closes after baseline DO re-trigger",
 
 print("")
 if fails:
-    print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))
+    print("FAILURES: %d, %s" % (len(fails), "; ".join(fails)))
     sys.exit(1)
 print("ALL REGIME TESTS PASSED")
 
@@ -418,6 +418,6 @@ check("mirror: demo balance moves by the normalized amount",
 
 print("")
 if fails:
-    print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))
+    print("FAILURES: %d, %s" % (len(fails), "; ".join(fails)))
     sys.exit(1)
 print("ALL REGIME + INTEGRATION TESTS PASSED")

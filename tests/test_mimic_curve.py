@@ -1,4 +1,4 @@
-"""Mimic curve-direct pricing — reserve parsing, price math, PDA
+"""Mimic curve-direct pricing, reserve parsing, price math, PDA
 derivation, and the engine quote override. Plain script: run with
 the repo venv python (never pytest). Pure tests are offline; the
 override tests stub the curve module and the base quote so no

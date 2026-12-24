@@ -6,7 +6,7 @@ Solana  -> RugCheck report API (free, no key):
           graphs, LP lock state, scored risk list.
           Insider fields (``insiderNetworks`` funding-graph clusters,
           ``graphInsidersDetected`` wallet count): cluster EXISTENCE is
-          a flag, not a gate — bundled launches were ~2x MORE likely
+          a flag, not a gate, bundled launches were ~2x MORE likely
           to become large tokens in the largest launch dataset
           (user-approved change 2026-10-20). Only an EXTREME combined
           cluster share (> ``insider_cluster_hard_pct``, default 50%)
@@ -19,7 +19,7 @@ Base/ETH -> GoPlus token_security (free, no key):
           honeypot flag, buy/sell tax, mintable, blacklist, PLUS a real
           buy->sell simulation via Honeypot.is (free, no key):
             https://api.honeypot.is/v2/IsHoneypot
-          "can a buyer actually sell?" — the hole GoPlus's declared-tax
+          "can a buyer actually sell?", the hole GoPlus's declared-tax
           flags don't cover.
 
 check_token(chain, mint, timeout=..., limits=...) ->
@@ -58,7 +58,7 @@ _UA = {"User-Agent": "forex-agent/1.0 (+paper-trading-bot)",
 
 
 def _curl_json(url: str, timeout: float) -> Any:
-    """Fetch JSON via curl (no shell — arg list only). None on any failure.
+    """Fetch JSON via curl (no shell, arg list only). None on any failure.
 
     VM egress quirk: Python's urllib through the MITM proxy intermittently
     fails (IncompleteRead / connection reset) while curl succeeds
@@ -88,7 +88,7 @@ def _get_json(url: str, timeout: float = _TIMEOUT) -> Any:
     data = _curl_json(url, timeout)
     if data is not None:
         return data
-    # Connection: close — the egress path can truncate urllib keep-alive
+    # Connection: close, the egress path can truncate urllib keep-alive
     # reuse (-> IncompleteRead); close-per-request is more reliable.
     req = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0",
@@ -121,7 +121,7 @@ def _insider_cluster_pct(networks: Any) -> float:
 
     Defensive: the per-network field names may vary between report
     versions, so scan every entry for any pct-like numeric field.
-    Returns 0.0 when nothing parseable is found — the caller then keeps
+    Returns 0.0 when nothing parseable is found, the caller then keeps
     a flag (never a fail) for the unparseable shape.
     """
     total = 0.0
@@ -170,7 +170,7 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
     data = _get_json(_RUGCHECK_URL.format(mint=mint), timeout)
     if not data:
         # Instant on-chain fallback (2026-10-20): RugCheck has not
-        # indexed this token yet (or is unreachable) — the window in
+        # indexed this token yet (or is unreachable), the window in
         # which runners live and die used to be a forced "unknown".
         # Compute the rug vectors from chain instead (mint/freeze
         # authority, user-holder concentration). A definitive instant
@@ -208,7 +208,7 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
         elif name not in [f.split(": ", 1)[-1] for f in flags]:
             flags.append("risk: %s" % name[:60])
 
-    # Holder concentration — raw top-holder percentages.
+    # Holder concentration, raw top-holder percentages.
     holders = data.get("topHolders") or []
     if holders:
         top1 = _f(holders[0].get("pct"))
@@ -224,7 +224,7 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
 
     # Insider / bundle clustering (2026-10-20 doctrine change):
     # existence is NOT a fail. In the largest launch dataset, bundled
-    # tokens were ~2x MORE likely to become large tokens — the signal
+    # tokens were ~2x MORE likely to become large tokens, the signal
     # is whether the cluster is buying/holding or dumping, and that
     # distribution behavior is veto.py's bundle check, not this
     # screen. Here: any detected cluster flags; only an EXTREME
@@ -240,7 +240,7 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
         if cluster_pct > 0.0:
             flags.append("insider network holds %.0f%%" % cluster_pct)
         else:
-            # Non-empty cluster list but no parseable share — flag, never
+            # Non-empty cluster list but no parseable share, flag, never
             # fail: we cannot quantify what we cannot parse.
             flags.append("insider network detected")
 
@@ -251,7 +251,7 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
     if graph_insiders > 0 and not networks:
         flags.append("insider network detected")
 
-    # Serial deployer check — creators behind many tokens are often
+    # Serial deployer check, creators behind many tokens are often
     # rug factories.
     creator_tokens = data.get("creatorTokens") or []
     if len(creator_tokens) > 40:
@@ -260,10 +260,10 @@ def _check_solana(mint: str, timeout: float = _TIMEOUT,
         flags.append("deployer has %d tokens" % len(creator_tokens))
 
     # Graduated own-evidence score (2026-10-19): RugCheck's
-    # score_normalised is degenerate for newborn memes — virtually every
+    # score_normalised is degenerate for newborn memes, virtually every
     # launch scores exactly 1, so the number carries no signal (verified
     # live: 81 of the recent paper closes journaled safety=1/100 with a
-    # clean RugCheck payload — no risks, not rugged). Compute a real
+    # clean RugCheck payload, no risks, not rugged). Compute a real
     # 0-100 score from the bot's own evidence, same convention as the
     # EVM path (100 - 25*fails - 5*flags), but never override a real
     # RugCheck opinion and never let a RugCheck 0 slip through:
@@ -294,9 +294,9 @@ def _apply_sell_simulation(chain_id: str, mint: str,
     """Free Honeypot.is buy->sell simulation: can a buyer actually sell?
 
     GoPlus flags DECLARED taxes/owner powers; this simulates the real
-    sell path — the hole those flags don't cover. Fail-closed on a
+    sell path, the hole those flags don't cover. Fail-closed on a
     detected honeypot, fail-OPEN on API trouble (the GoPlus screen still
-    gated the coin — flag the outage instead of blocking). Never raises.
+    gated the coin, flag the outage instead of blocking). Never raises.
     """
     data = _get_json(_HONEYPOT_URL.format(chain_id=chain_id, mint=mint),
                      timeout)
@@ -382,10 +382,10 @@ def check_token(chain: str, mint: str, timeout: float = _TIMEOUT,
                 limits: Dict[str, Any] = None) -> Dict[str, Any]:
     """Screen one token. Never raises; returns a verdict dict.
 
-    ``timeout`` bounds the HTTP wait — the instant-alert flash check
+    ``timeout`` bounds the HTTP wait, the instant-alert flash check
     passes a short timeout so a slow API can't stall detection.
     ``limits`` tunes the gates (insider cluster flag share, insider
-    cluster hard-fail share, EVM sell simulation) — see ``daemon``
+    cluster hard-fail share, EVM sell simulation), see ``daemon``
     config.
     """
     chain = (chain or "").lower()

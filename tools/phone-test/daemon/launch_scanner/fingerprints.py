@@ -1,10 +1,10 @@
-"""Early-fingerprint toolkit — rising buys, holder growth, volume acceleration.
+"""Early-fingerprint toolkit, rising buys, holder growth, volume acceleration.
 
 Catches the pre-viral fingerprints of a runner while it is still small:
 
-* **buy acceleration** — latest 5m buys vs the mean of earlier polls
-* **volume acceleration** — latest 5m volume vs the mean of earlier polls
-* **holder growth** — RugCheck ``totalHolders``, first vs latest observation
+* **buy acceleration**, latest 5m buys vs the mean of earlier polls
+* **volume acceleration**, latest 5m volume vs the mean of earlier polls
+* **holder growth**, RugCheck ``totalHolders``, first vs latest observation
 
 ``FingerprintTracker`` keeps a short per-mint time series of DexScreener
 stats (pure logic, no I/O). Holder counts come from
@@ -15,9 +15,9 @@ Solana mints.
 ``score()`` returns a dict with the three fingerprints, buy pressure, a
 trailing rising-buy streak and a composite 0-100 score:
 
-* HOT     — composite >= fp_hot_score   (default 70)
-* WARMING — composite >= fp_warm_score  (default 45)
-* COLD    — everything else
+* HOT, composite >= fp_hot_score   (default 70)
+* WARMING, composite >= fp_warm_score  (default 45)
+* COLD, everything else
 
 Acceleration ratios are floored so tiny bases (1 -> 3 buys) don't fake a
 signal, and capped so one crazy poll can't max the score alone.
@@ -111,7 +111,7 @@ class FingerprintTracker:
 
         Consumed by the breakout detector (breakouts.py) so it reuses
         this time series instead of inventing a parallel one. The
-        returned list is a copy — mutating it never affects the tracker.
+        returned list is a copy, mutating it never affects the tracker.
         """
         q = self._series.get(mint)
         return list(q) if q else []

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 3 tests — standardized provider adapters (providers/*).
+"""Phase 3 tests, standardized provider adapters (providers/*).
 
 Plain script, no network: HTTP is driven through an injected fake
 opener; the Helius adapter is exercised via a stubbed reserves

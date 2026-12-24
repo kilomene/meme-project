@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 acquisition tests — websocket_manager.py,
+"""Phase 2 acquisition tests, websocket_manager.py,
 subscription_manager.py, event_backfill.py (WS side).
 
 Plain script, no network: a fake WS transport is injected.

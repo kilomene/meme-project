@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""foot_check.py — targeted footprint check: did the two lead wallets buy
+"""foot_check.py, targeted footprint check: did the two lead wallets buy
 ODIE / SHADOW in the graduation window [grad-600, grad+7200]?
 Also finds wallets that bought within the first 300s after graduation on
 BOTH coins (repeat early buyers). Reuses hunt2.asc_walk + parse_gentle

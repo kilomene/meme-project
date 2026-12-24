@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Phase 2 acquisition tests — rpc.py + provider_manager.py.
+"""Phase 2 acquisition tests, rpc.py + provider_manager.py.
 
 Plain script, no network: HTTP is driven through an injected fake
 opener; the Helius adapter is exercised only via its contract shape
 (it delegates to the live reserves transport, which is NOT called
-here — helius_enabled=False in the manager tests).
+here, helius_enabled=False in the manager tests).
 
 Covers (§11): provider interface compatibility, RPC method
 equivalence, provider failover, HTTP 429 (throughput vs

@@ -4,7 +4,7 @@ For every quality-held runner (the same coins recorded in the
 skipped-runners digest), the shadow ledger opens a simulated position at
 the hold-time market cap and tracks it with stop-loss / take-profit /
 timeout exits. It never touches real positions, never publishes alert
-events, never calls the broker — it is a measurement instrument answering
+events, never calls the broker, it is a measurement instrument answering
 one question: "what would loosening the gates have done?"
 
 First-sight holds (e.g. logstream mints) arrive before any price feed
@@ -12,7 +12,7 @@ exists, so their entry market cap is unknown (0). Those open as PENDING
 positions: the entry is backfilled from the first successful price
 refresh, and pendings that never get a price are dropped after
 degen.shadow_pending_timeout_minutes. This closes the blind spot where
-the ledger silently ignored the freshest coins — the ones it most needs
+the ledger silently ignored the freshest coins, the ones it most needs
 to measure.
 
 All state lives under state["shadow_open"] / state["shadow_closed"] and
@@ -55,8 +55,7 @@ def maybe_open(state: Dict[str, Any], degen: Any, kind: str, symbol: str,
     Returns True when a position was opened. Guards: experiment enabled,
     known mint, no already-open shadow position for the mint, and the
     concurrent-position cap. A zero/unknown entry mcap opens a PENDING
-    position whose entry is backfilled on the first price refresh —
-    first-sight holds must be measured, not silently skipped.
+    position whose entry is backfilled on the first price refresh, first-sight holds must be measured, not silently skipped.
     Never raises.
     """
     try:
@@ -117,7 +116,7 @@ def _close(state: Dict[str, Any], degen: Any, mint: str,
     })
     del closed[:-_SHADOW_CLOSED_CAP]
     # Phase 1 insider outcome ledger: join this close with the insider
-    # trend for the mint (measurement only — never influences trading).
+    # trend for the mint (measurement only, never influences trading).
     try:
         from . import insiders as _insiders
         _insiders.record_outcome(state, degen, mint, {
@@ -207,7 +206,7 @@ def update(state: Dict[str, Any], degen: Any,
                                    pos.get("symbol"), mint, cur)
                 elif (pending_timeout_s > 0
                       and now - _f(pos.get("opened_ts")) >= pending_timeout_s):
-                    # Never got a price: "no data", not a loss — drop it
+                    # Never got a price: "no data", not a loss, drop it
                     # without recording a close.
                     del open_book[mint]
                     result["pending_dropped"] += 1

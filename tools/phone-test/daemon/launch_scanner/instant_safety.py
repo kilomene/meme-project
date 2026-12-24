@@ -1,33 +1,33 @@
 """Instant on-chain safety verdict for Solana tokens (2026-10-20).
 
 Why this exists: the safety gate is fail-closed on UNKNOWN, and the
-usual source of "known" — RugCheck's report — only exists once
+usual source of "known", RugCheck's report, only exists once
 RugCheck indexes the token, minutes to hours after launch. Runners
 live and die inside that window (DACITY ran to ~$1.6M mcap and died
 before most lanes could ever see a report). This module computes the
 rug vectors that are readable straight from chain, in seconds:
 
-  * mint authority   — a wallet-held mint authority is an infinite-
+  * mint authority, a wallet-held mint authority is an infinite-
                        mint rug. Null (revoked) is clean; the pump.fun
                        bonding-curve PDA is the normal pre-graduation
                        state (flag, not fail); any other program-held
                        authority is flagged as unverified.
-  * freeze authority — flagged when present (same convention as the
+  * freeze authority, flagged when present (same convention as the
                        RugCheck path in safety.py).
-  * Token-2022 extension traps — permanent delegate, transfer hook,
+  * Token-2022 extension traps, permanent delegate, transfer hook,
                        non-transferable and default-frozen accounts
                        are hard fails; transfer fees follow the >10%
                        tax line (fail) / any fee (flag); mint close
                        authority and confidential transfers flag.
                        Classic SPL mints carry no extensions and are
                        unaffected.
-  * holder concentration — top user holders from
+  * holder concentration, top user holders from
                        getTokenLargestAccounts. Pool vaults, bonding
                        curves and other program accounts are excluded
                        by classifying each holder's OWNER: user wallets
                        are ed25519 points (on-curve); program accounts
                        are PDAs (off-curve) by construction.
-  * LP lock state    — NOT verifiable from these reads; recorded as a
+  * LP lock state, NOT verifiable from these reads; recorded as a
                        standing flag so the score stays honest.
 
 The verdict is a safety-report dict in the exact shape safety.py
@@ -39,7 +39,7 @@ never via the score.
 Fail-closed contract: this module returns unknown=True whenever the
 chain data itself cannot be fetched or parsed. It only ever replaces
 "unknown because RugCheck hasn't indexed it" with a verdict computed
-from primary data — never with a guess.
+from primary data, never with a guess.
 
 RugCheck remains the second layer: whenever its report exists it
 governs (it adds insider graphs, creator history and sell-path
@@ -48,7 +48,7 @@ this path when RugCheck has NO report.
 
 RPC endpoints, in order: Helius with the discovery key (the main key
 is at its monthly cap; the public endpoint 429s
-getTokenLargestAccounts outright from this VM — both verified live
+getTokenLargestAccounts outright from this VM, both verified live
 2026-10-20), then Helius with the main key, then the public endpoint.
 Keys are read from their files at runtime and never logged. Results
 are cached ~120s per mint: the gates re-check the same coin several
@@ -102,7 +102,7 @@ ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
 TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 TOKEN2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 
-# Concentration thresholds — mirrors of the RugCheck-path conventions
+# Concentration thresholds, mirrors of the RugCheck-path conventions
 # in safety.py (top-holder fails/flags) extended to the top-10 line
 # RugCheck itself marks danger (>70%).
 _TOP1_FAIL = 50.0
@@ -326,7 +326,7 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
     # 1b) Token-2022 extension traps (2026-10-20). Classic SPL
     # Token-program mints have no "extensions" list and skip this
     # entirely. Each entry is {"extension": <name>, "state": {...}}.
-    # Malformed entries are ignored one by one — extension data must
+    # Malformed entries are ignored one by one, extension data must
     # never crash the check or turn a reached verdict into unknown.
     ext_names: List[str] = []
     extensions = info.get("extensions")
@@ -413,7 +413,7 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
     for i, a in enumerate(accounts):
         # RAW amounts on both sides: mint info's `supply` is raw, and
         # uiAmount (decimal-adjusted) against it understates every
-        # share by 10^decimals — the first live test read 0.0% for
+        # share by 10^decimals, the first live test read 0.0% for
         # every holder because of exactly that mismatch.
         amt = _f(a.get("amount"))
         if amt <= 0:

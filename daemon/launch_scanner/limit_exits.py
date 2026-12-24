@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """Limit-order exit model (2026-11-21, exit-study follow-up).
 
-JOURNAL-ONLY MODEL — this module never exits a position, never
+JOURNAL-ONLY MODEL, this module never exits a position, never
 changes a live leg, never touches a ledger, the network, or real
 money. It answers one question per quote: "what would the ladder
 have banked if every rung had been a resting limit order instead
 of a poll-and-market exit?" The parent wires it in as a journal
 layer (note_quote per exit eval, to_dict riding on the position
 into the close record via _finalize's verbatim entry_features
-copy — same ride as the shadow_stop field); nothing live reads
+copy, same ride as the shadow_stop field); nothing live reads
 its output to trade.
 
 Why a limit model: the exit study (reports/exit-study-2026-11-21.md)
-found the -50% stop banks a median 0.26x, not 0.50x — the price
+found the -50% stop banks a median 0.26x, not 0.50x, the price
 keeps falling between the poll trigger and the fill. A resting
 limit order at each rung fills AT the rung (or better); the model
 is conservative and fills at exactly the rung price. The hard
 stop is the exception: a stop is a market order once triggered,
-so a fast dump may not fill at the stop — the model fills the
+so a fast dump may not fill at the stop, the model fills the
 stop at stop * 0.95 (5% slippage haircut).
 
 Fill rules, in order, per quote (see note_quote):
@@ -62,7 +62,7 @@ def ladder_for_lane(lane):
     """Legs config for a lane name, or None when unknown.
 
     Never raises. Unknown lanes get None (the caller must not
-    guess a ladder — the report skips such closes)."""
+    guess a ladder, the report skips such closes)."""
     try:
         legs = LADDERS.get(str(lane or ""))
         return dict(legs) if legs is not None else None
@@ -127,12 +127,11 @@ def peak_replay_mult(peak_mult, realized_mult, legs=None):
     same; the unbanked remainder exits at the recorded
     realized_mult. This is a MODEL, not measured P&L: the close
     record keeps only the last 10 quote-journal entries, so the
-    full price path is not recoverable — the peak is the only
+    full price path is not recoverable, the peak is the only
     rung evidence that survives. It captures rung banks the live
     poll missed (exit study: 46% of hard-stop closes peaked
     >=1.5x); it does NOT capture the hard-stop slippage saving
-    (a remainder that dumped to 0.26x replays at 0.26x here —
-    that saving needs the quote path, see LimitModel/compare).
+    (a remainder that dumped to 0.26x replays at 0.26x here, that saving needs the quote path, see LimitModel/compare).
     Banked legs are priced gross of exit fees; the remainder
     carries the live close's fee treatment inside realized_mult.
     Returns None when the inputs are unusable. Never raises."""

@@ -2,7 +2,7 @@
 """Window-narrowed KWH parse (sigs in [mig-600, mig+7200] snapshotted to
 KWH_win_sigs.json). Reuses parse_gentle.fetch_tx / events_of verbatim (same
 Pacer, same extraction). Resumable via KWH_win_progress.json; writes ONLY
-KWH_events_win.json / KWH_win_progress.json — never touches the gentle files
+KWH_events_win.json / KWH_win_progress.json, never touches the gentle files
 used by the running full-parse chain."""
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

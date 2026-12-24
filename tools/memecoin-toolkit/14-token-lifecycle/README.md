@@ -1,19 +1,19 @@
 # Token Lifecycle (lab)
 
-A from-scratch, pure-stdlib lab for the phases a memecoin moves through: BONDING → GRADUATED → RUNNER → FADING → DEAD, plus UNKNOWN. Everything here is synthetic — no network, no live bot code, no real token data — so every classification can be checked by hand against the documented thresholds and every failure mode can be exercised safely.
+A from-scratch, pure-stdlib lab for the phases a memecoin moves through: BONDING → GRADUATED → RUNNER → FADING → DEAD, plus UNKNOWN. Everything here is synthetic, no network, no live bot code, no real token data, so every classification can be checked by hand against the documented thresholds and every failure mode can be exercised safely.
 
 ## What it does
 
-Module `lifecycle.py` — an enum `Phase` (`BONDING`, `GRADUATED`, `RUNNER`, `FADING`, `DEAD`, `UNKNOWN`), a frozen dataclass `Snapshot(curve_completion_pct, age_minutes, liquidity_usd, mcap_usd, momentum_pct, holder_trend_pct)` (any field may be `None`), and a frozen `TimelinePoint(timestamp_minutes, snapshot)`:
+Module `lifecycle.py`, an enum `Phase` (`BONDING`, `GRADUATED`, `RUNNER`, `FADING`, `DEAD`, `UNKNOWN`), a frozen dataclass `Snapshot(curve_completion_pct, age_minutes, liquidity_usd, mcap_usd, momentum_pct, holder_trend_pct)` (any field may be `None`), and a frozen `TimelinePoint(timestamp_minutes, snapshot)`:
 
-- `classify(snapshot) -> Phase` — one snapshot, one phase, rules applied in order: missing/invalid metric → `UNKNOWN`; collapse (liquidity < $1,000, or momentum ≤ −85% with holder trend ≤ −30%) → `DEAD`; curve completion < 100% → `BONDING`; graduated with momentum ≥ 15%, liquidity ≥ $25,000, mcap ≥ $50,000 and holder trend ≥ −5% → `RUNNER`; graduated but momentum ≤ −10%, holder trend ≤ −15%, or liquidity < $10,000 → `FADING`; otherwise → `GRADUATED`. Fail-closed: `None`, NaN, negative liquidity/mcap/age, or curve completion outside [0, 100] all yield `UNKNOWN`, never a guessed phase — and `UNKNOWN` is never a huntable runner (`is_runner_phase()` is true only for `RUNNER`).
-- `classify_with_reasons(snapshot) -> Classification` — the phase plus the tuple of reasons (for `UNKNOWN`, the exact list of missing/invalid metrics).
-- `snapshot_issues(snapshot) -> tuple[str, ...]` — the validation problems with a snapshot; empty means usable.
-- `is_legal_transition(before, after) -> bool` / `transition_flag(before, after) -> str` — the legal-transition table (`LEGAL_TRANSITIONS`): no phase returns to `BONDING`, `RUNNER` never returns to `GRADUATED`, `BONDING` may die without graduating, `FADING → RUNNER` is a normal revival ("ok"), and `DEAD → RUNNER` is legal but flagged `"suspicious"` (dormant revivals happen, and deserve a second look). Raises `ValueError` on non-`Phase` inputs.
-- `validate_timeline_phases(phases) -> list` — every non-"ok" transition in a phase sequence, as `(index, before, after, flag)`.
-- `classify_timeline(points) -> list[Phase]` — phases for a whole timeline. Raises `ValueError` on non-monotonic timestamps.
-- `time_in_phase(points, end_minutes=None) -> dict[Phase, float]` — minutes per phase; each point owns the interval to the next, and the last point owns nothing unless `end_minutes` is given. Raises `ValueError` if `end_minutes` precedes the last point.
-- `phase_counts(points) -> dict[Phase, int]` / `first_phase_at(points, phase) -> float | None` — observation counts, and when a phase was first seen.
+- `classify(snapshot) -> Phase`, one snapshot, one phase, rules applied in order: missing/invalid metric → `UNKNOWN`; collapse (liquidity < $1,000, or momentum ≤ −85% with holder trend ≤ −30%) → `DEAD`; curve completion < 100% → `BONDING`; graduated with momentum ≥ 15%, liquidity ≥ $25,000, mcap ≥ $50,000 and holder trend ≥ −5% → `RUNNER`; graduated but momentum ≤ −10%, holder trend ≤ −15%, or liquidity < $10,000 → `FADING`; otherwise → `GRADUATED`. Fail-closed: `None`, NaN, negative liquidity/mcap/age, or curve completion outside [0, 100] all yield `UNKNOWN`, never a guessed phase, and `UNKNOWN` is never a huntable runner (`is_runner_phase()` is true only for `RUNNER`).
+- `classify_with_reasons(snapshot) -> Classification`, the phase plus the tuple of reasons (for `UNKNOWN`, the exact list of missing/invalid metrics).
+- `snapshot_issues(snapshot) -> tuple[str, ...]`, the validation problems with a snapshot; empty means usable.
+- `is_legal_transition(before, after) -> bool` / `transition_flag(before, after) -> str`, the legal-transition table (`LEGAL_TRANSITIONS`): no phase returns to `BONDING`, `RUNNER` never returns to `GRADUATED`, `BONDING` may die without graduating, `FADING → RUNNER` is a normal revival ("ok"), and `DEAD → RUNNER` is legal but flagged `"suspicious"` (dormant revivals happen, and deserve a second look). Raises `ValueError` on non-`Phase` inputs.
+- `validate_timeline_phases(phases) -> list`, every non-"ok" transition in a phase sequence, as `(index, before, after, flag)`.
+- `classify_timeline(points) -> list[Phase]`, phases for a whole timeline. Raises `ValueError` on non-monotonic timestamps.
+- `time_in_phase(points, end_minutes=None) -> dict[Phase, float]`, minutes per phase; each point owns the interval to the next, and the last point owns nothing unless `end_minutes` is given. Raises `ValueError` if `end_minutes` precedes the last point.
+- `phase_counts(points) -> dict[Phase, int]` / `first_phase_at(points, phase) -> float | None`, observation counts, and when a phase was first seen.
 - Synthetic fixtures: `fast_rug_timeline()` (birth → dead in minutes, never graduates), `dac_timeline()` (bonding → graduated → runner → dead in under 2 hours), `slow_steady_runner_timeline()` (graduates, then runs for hours), `zombie_timeline()` (graduates, never runs, fades forever without dying).
 
 `demo.py` classifies all four fixture timelines, prints time-in-phase for each, and shows the suspicious-revival flag and the fail-closed `UNKNOWN` path.
@@ -76,7 +76,7 @@ Full snapshot classifies as: RUNNER
 
 ## What this mirrors in the live bot
 
-This mirrors the live paper bot's launch-scanner phase reasoning: the part that distinguishes a token still on its bonding curve from one that has graduated, and a graduated token that is actually running — real liquidity, real market cap, rising price, holders holding — from one that is merely alive or already fading. It is also why the hunting lanes only act on the RUNNER phase: BONDING is unproven, GRADUATED is undecided, FADING is leaving, DEAD is gone, and UNKNOWN — a feed gap, not a phase — must never be treated as an opportunity. The suspicious DEAD → RUNNER revival flag mirrors the same scepticism the live system applies to dormant tokens that suddenly print again. It is a teaching/checking model of that reasoning only; it shares no code with the live scanner.
+This mirrors the live paper bot's launch-scanner phase reasoning: the part that distinguishes a token still on its bonding curve from one that has graduated, and a graduated token that is actually running, real liquidity, real market cap, rising price, holders holding, from one that is merely alive or already fading. It is also why the hunting lanes only act on the RUNNER phase: BONDING is unproven, GRADUATED is undecided, FADING is leaving, DEAD is gone, and UNKNOWN, a feed gap, not a phase, must never be treated as an opportunity. The suspicious DEAD → RUNNER revival flag mirrors the same scepticism the live system applies to dormant tokens that suddenly print again. It is a teaching/checking model of that reasoning only; it shares no code with the live scanner.
 
 ## Self-exam
 

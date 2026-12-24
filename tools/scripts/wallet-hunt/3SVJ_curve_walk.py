@@ -50,10 +50,10 @@ def main():
     while pages < MAX_PAGES:
         res = rpc("getSignaturesForAddress", [MINT, {"limit": 1000, "before": before}])
         if res == "RATE_LIMITED":
-            log("RATE LIMITED persistently — stopping, saving partial")
+            log("RATE LIMITED persistently, stopping, saving partial")
             break
         if not res:
-            log("empty page — coin creation reached (or list end)")
+            log("empty page, coin creation reached (or list end)")
             break
         pages += 1
         for s in res:

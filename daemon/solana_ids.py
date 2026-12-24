@@ -2,7 +2,7 @@
 
 Phase 2 (Master Engineering Directive, D-01/D-04/D-05): the same
 constants were defined independently in a dozen modules, and two of
-them were WRONG — ``reserves.py`` and ``funding_clusters.py`` carried
+them were WRONG, ``reserves.py`` and ``funding_clusters.py`` carried
 a wrong Token-2022 program ID (``...QZWM1GjTbv...``), and both Pump
 decoders carried the USDC mint as ``WSOL_MINT``. Every module that
 needs one of these values MUST import it from here and MUST NOT
@@ -13,9 +13,9 @@ every importing module exposes the identical value.
 Verified values (mainnet):
 - Token-2022 program: ``TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb``
   (the value that used to live in reserves.py/funding_clusters.py
-  was a transposed-middle variant of this address — never use it).
+  was a transposed-middle variant of this address, never use it).
 - wSOL mint: ``So11111111111111111111111111111111111111112``.
-- USDC mint: ``EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`` — this is
+- USDC mint: ``EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v``, this is
   USDC, NOT wSOL; the decoders used to label it ``WSOL_MINT``.
 
 Pure constants, stdlib-free: importing this module has no side

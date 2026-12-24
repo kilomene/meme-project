@@ -59,8 +59,7 @@ def expectancy(outcomes: list[float]) -> float:
 def win_rate(outcomes: list[float]) -> float:
     """Share of outcomes that actually made money: multiple strictly > 1.
 
-    A multiple of exactly 1.0 returns the stake and is *not* a win —
-    counting breakeven as a win is how mediocre lanes inflate their
+    A multiple of exactly 1.0 returns the stake and is *not* a win, counting breakeven as a win is how mediocre lanes inflate their
     reported win rate. Empty/invalid input raises via the shared
     outcome validation.
     """
@@ -69,7 +68,7 @@ def win_rate(outcomes: list[float]) -> float:
 
 
 def median_multiple(outcomes: list[float]) -> float:
-    """Median realized multiple — robust where the mean is not.
+    """Median realized multiple, robust where the mean is not.
 
     One 20x outlier makes the mean of ten trades look healthy while
     the median still reports what a typical trade did.
@@ -132,7 +131,7 @@ def max_profit_drawdown(outcomes: list[float]) -> float:
 def standard_error(outcomes: list[float]) -> float:
     """Standard error of the mean multiple: sample std / sqrt(n).
 
-    Needs at least two outcomes — the spread of a single trade is
+    Needs at least two outcomes, the spread of a single trade is
     unknowable, so n < 2 raises ValueError (fail-closed).
     """
     vals = _validate_outcomes(outcomes)
@@ -194,8 +193,8 @@ def kelly_fraction(wr: float, payoff_mult: float) -> float:
     model as :func:`breakeven_wr`). f = (wr*W - 1) / (W - 1): zero
     exactly at the breakeven win rate, 1.0 at a certain win, negative
     when the win rate is below breakeven (Kelly's answer: do not bet).
-    ``payoff_mult <= 1`` raises — a 'win' that does not profit has no
-    Kelly stake — as does a win rate outside [0, 1].
+    ``payoff_mult <= 1`` raises, a 'win' that does not profit has no
+    Kelly stake, as does a win rate outside [0, 1].
     """
     if not (0.0 <= wr <= 1.0):
         raise ValueError("win rate must be in [0, 1]: fail-closed")
@@ -215,7 +214,7 @@ def bootstrap_expectancy_ci(outcomes: list[float], seed: int = 42,
     single ``random.Random(seed)`` stream (so the interval reproduces
     exactly), computes expectancy per resample, and returns the
     central ``level`` percentile band. Constant outcomes collapse the
-    band to a point — correctly: resampling cannot invent spread that
+    band to a point, correctly: resampling cannot invent spread that
     is not in the data. ``n_boot < 100`` or ``level`` outside (0, 1)
     raise ValueError.
     """
@@ -254,7 +253,7 @@ def simulate_phacking(seed: int = 42, n_strategies: int = 500,
                       true_wr: float = 0.30) -> dict:
     """Pick the best of ``n_strategies`` pure-noise strategies in-sample.
 
-    Every strategy is coin flips with win probability ``true_wr`` — none
+    Every strategy is coin flips with win probability ``true_wr``, none
     has any edge. The winner's in-sample win rate looks like a discovery;
     its fresh out-of-sample win rate regresses toward ``true_wr``.
     Same seed -> identical result (single ``random.Random`` stream).

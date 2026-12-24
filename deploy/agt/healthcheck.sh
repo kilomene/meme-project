@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# healthcheck.sh — operator health check for the AGT deployment.
+# healthcheck.sh, operator health check for the AGT deployment.
 #
 # Usage: bash deploy/agt/healthcheck.sh [--home DIR]
 # Exit 0 when every check passes, 1 otherwise. One line per check.
 # Read-only: never starts, stops, or edits anything.
 #
 # Checks (each is a fact from live state, never an assumption):
-#   1. supervisor_state.json fresh (< 120s) — the resident supervisor
+#   1. supervisor_state.json fresh (< 120s), the resident supervisor
 #      is ticking.
-#   2. run/heartbeat.json fresh (< 600s) — the watchdog loop is firing.
+#   2. run/heartbeat.json fresh (< 600s), the watchdog loop is firing.
 #   3. status dashboard answers /health on the deployment port.
 #   4. killswitch/state.json parses.
 #   5. local.db exists and its expected tables are present.
@@ -106,7 +106,7 @@ if [ -f "$HOME_DIR/backups/verify-latest.json" ]; then
     if [ "$verdict" = "True" ]; then
         check "backup-verify" 0 "latest archive verified (checksum, no credential material, ledgers parse, DB integrity)"
     else
-        check "backup-verify" 1 "latest backup verify report says passed=$verdict — inspect backups/verify-latest.json before trusting the archive"
+        check "backup-verify" 1 "latest backup verify report says passed=$verdict, inspect backups/verify-latest.json before trusting the archive"
     fi
 else
     check "backup-verify" 1 "no backups/verify-latest.json yet (hourly backup+verify has not run once)"

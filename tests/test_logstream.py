@@ -67,7 +67,7 @@ class LogStreamDegradationTest(unittest.TestCase):
         self.assertEqual(ls._mint_for_signature("sig"), "RPCMINT")
     def test_unreachable_ws_degrades_not_crashes(self):
         # Nothing listening on this port: the thread must fail, back off,
-        # and leave the scanner on polling — never raise.
+        # and leave the scanner on polling, never raise.
         ls = LogStream(ws_url="ws://127.0.0.1:1")
         ls.start()
         try:

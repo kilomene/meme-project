@@ -4,7 +4,7 @@ Regression test for the 2026-10-09 verified loss: run_once() reloads the
 daemon state blob from the journal every cycle while the full save is
 throttled to 300s, so watch records added between saves were dropped on
 the next reload (3 mints tracked 21:42-21:48 absent from the 22:41 save).
-The slow-cooker reads this watch — the loss is why it never evaluated
+The slow-cooker reads this watch, the loss is why it never evaluated
 QUBIT.
 
 No network, no real runtime tree: every test passes an explicit tmp path

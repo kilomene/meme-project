@@ -4,7 +4,7 @@ Owns the registry of what the fleet is subscribed to, per provider:
 which subscriptions exist, which are stale (no message within the
 expected interval), which died with a disconnect and need
 re-issuing. The WebSocketManager owns the socket; this module owns
-the BOOK — so a restart or a provider switch can rebuild the exact
+the BOOK, so a restart or a provider switch can rebuild the exact
 subscription set instead of guessing.
 
 A subscription record:
@@ -78,7 +78,7 @@ class SubscriptionManager:
 
     def mark_disconnected(self, provider=None):
         """A socket died: every active sub on that provider (or all
-        providers when None) becomes 'disconnected' — it must be
+        providers when None) becomes 'disconnected', it must be
         re-issued, and the gap it covered must be backfilled
         (event_backfill), never silently skipped."""
         out = []
@@ -91,8 +91,7 @@ class SubscriptionManager:
 
     def stale(self, now=None):
         """Subscriptions past their expected interval with no message.
-        A stale subscription is a candidate gap, not proof of one —
-        the caller confirms via slot comparison (event_backfill)."""
+        A stale subscription is a candidate gap, not proof of one, the caller confirms via slot comparison (event_backfill)."""
         now = now if now is not None else self._time()
         out = []
         for rec in self._subs.values():

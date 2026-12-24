@@ -1,8 +1,8 @@
-# Exam — Ledger Accounting
+# Exam, Ledger Accounting
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR: ≥85% — at least 17 of 20 correct**
+- **PASS BAR: ≥85%, at least 17 of 20 correct**
 - **Conditions:** Closed-book. Synthetic data only. All answers are derivable from the toolkit's README / `ledger.py` alone.
 - **Types:** Multiple-choice (A–D), true/false-with-justification, short-answer, and compute-it questions.
 
@@ -56,18 +56,18 @@ D. So the backup can be in the same folder
 
 **Q13 (MCQ).** How is the lock file `<path>.lock` created, and why does that mechanism matter?
 A. Check-then-create; the check makes it safe
-B. With `O_EXCL` exclusive create, so creation itself fails atomically if the lock already exists — no check-then-create race
+B. With `O_EXCL` exclusive create, so creation itself fails atomically if the lock already exists, no check-then-create race
 C. By writing the pid and comparing pids
 D. As a directory
 
-**Q14 (Short answer).** A second `locked()` holder is attempted. What is raised, what does its message contain, and what happens to the lock when the first holder exits — including exit by exception?
+**Q14 (Short answer).** A second `locked()` holder is attempted. What is raised, what does its message contain, and what happens to the lock when the first holder exits, including exit by exception?
 
 **Q15 (Compute).** A stale lock file is left on disk after a crash. A new writer calls `locked()`. Does it proceed? What must happen first before any writer can proceed?
 
 **Q16 (MCQ).** What is the normal write path that combines adding, locking, and saving?
 A. `add_entry()` alone
 B. `save()` alone
-C. `add_and_save()` — add + save under the lock
+C. `add_and_save()`, add + save under the lock
 D. `reload()`
 
 **Q17 (Short answer).** `get_entry(ticket, kind)` returns a copy. Why does returning a copy matter for ledger hygiene?
@@ -86,26 +86,26 @@ D. A pickled dict
 
 ## ANSWER KEY
 
-**Q1 — B.** Missing main + missing backup = fresh empty ledger; no file exists until `save()`.
-**Q2 — C.** Fail-closed recovery falls back to the last good backup (`<path>.bak`) and sets `recovered_from_backup = True`.
-**Q3 — False.** Both copies corrupt (or a corrupt main with no backup) raises `CorruptLedgerError` — never a silent empty state, because a silently emptied ledger would fake a clean slate.
-**Q4 — B.** `DuplicateEntryError`.
-**Q5 —** Same ticket with a *different* kind (e.g. `T-001 BUY` then `T-001 CLOSE`), and same kind with a *different* ticket (e.g. `T-001 BUY` then `T-002 BUY`). Uniqueness is on the pair.
-**Q6 —** (a) Allowed — CLOSE after BUY. (b) Rejected — `OrderingError`, CLOSE ts 999 is before BUY ts 1000. (c) Allowed — the exact-timestamp boundary is permitted (only *before* is rejected).
-**Q7 — B.** CLOSE-without-BUY raises `OrderingError`. Non-ordered kinds are exempt, BUY/CLOSE are not.
-**Q8 — True.** A BUY that would follow an existing CLOSE for that ticket raises `OrderingError`; the history is impossible and is rejected rather than sorted.
-**Q9 —** `LockHeldError`, `DuplicateEntryError`, `OrderingError`, `CorruptLedgerError` — all subclass `LedgerError`.
-**Q10 — Correct order: (2) write `.tmp` → (4) fsync → (3) preserve previous good main as `.bak` → (1) `os.replace`.** Residue after a clean save: **no `.tmp` file is left behind**.
-**Q11 — B.** `os.replace` is only an atomic rename within the same filesystem/directory; a global temp dir could be a different filesystem, breaking atomicity.
-**Q12 — True.** Timestamps must be numeric and non-negative; `0` is allowed. Booleans are explicitly rejected even though `True == 1` in Python — a boolean is not a timestamp (same non-numeric/negative cases raise `ValueError`).
-**Q13 — B.** `O_EXCL` makes create-or-fail atomic; a check-then-create implementation has a race where two writers both see "no lock" and both proceed.
-**Q14 —** `LockHeldError` is raised, with the lock path in its message. The lock is always released on exit from the first holder's block, including on exception.
-**Q15 — No, it does not proceed.** A stale lock file blocks (the lab does not distinguish stale from live); the lock file must be removed before a writer can proceed.
-**Q16 — C.** `add_and_save()` is add + save under the lock — the normal write path.
-**Q17 —** So a caller mutating the returned dict cannot silently mutate the ledger's internal state / recorded history; lookups hand out copies, not references.
-**Q18 — False.** A failed add never appends. The in-memory (and therefore saved) state is unchanged by a rejected entry.
-**Q19 — B.** A JSON object with a `version`/`entries` shape.
-**Q20 — 4 entries, recovered from the backup.** After reload there were 3; one more valid entry was added and saved (4 total, and that save preserved the good state as backup); truncating the main file then triggers backup recovery with `recovered_from_backup = True`, entries = 4 (the demo's captured figure).
+**Q1, B.** Missing main + missing backup = fresh empty ledger; no file exists until `save()`.
+**Q2, C.** Fail-closed recovery falls back to the last good backup (`<path>.bak`) and sets `recovered_from_backup = True`.
+**Q3, False.** Both copies corrupt (or a corrupt main with no backup) raises `CorruptLedgerError`, never a silent empty state, because a silently emptied ledger would fake a clean slate.
+**Q4, B.** `DuplicateEntryError`.
+**Q5,** Same ticket with a *different* kind (e.g. `T-001 BUY` then `T-001 CLOSE`), and same kind with a *different* ticket (e.g. `T-001 BUY` then `T-002 BUY`). Uniqueness is on the pair.
+**Q6,** (a) Allowed, CLOSE after BUY. (b) Rejected, `OrderingError`, CLOSE ts 999 is before BUY ts 1000. (c) Allowed, the exact-timestamp boundary is permitted (only *before* is rejected).
+**Q7, B.** CLOSE-without-BUY raises `OrderingError`. Non-ordered kinds are exempt, BUY/CLOSE are not.
+**Q8, True.** A BUY that would follow an existing CLOSE for that ticket raises `OrderingError`; the history is impossible and is rejected rather than sorted.
+**Q9,** `LockHeldError`, `DuplicateEntryError`, `OrderingError`, `CorruptLedgerError`, all subclass `LedgerError`.
+**Q10, Correct order: (2) write `.tmp` → (4) fsync → (3) preserve previous good main as `.bak` → (1) `os.replace`.** Residue after a clean save: **no `.tmp` file is left behind**.
+**Q11, B.** `os.replace` is only an atomic rename within the same filesystem/directory; a global temp dir could be a different filesystem, breaking atomicity.
+**Q12, True.** Timestamps must be numeric and non-negative; `0` is allowed. Booleans are explicitly rejected even though `True == 1` in Python, a boolean is not a timestamp (same non-numeric/negative cases raise `ValueError`).
+**Q13, B.** `O_EXCL` makes create-or-fail atomic; a check-then-create implementation has a race where two writers both see "no lock" and both proceed.
+**Q14,** `LockHeldError` is raised, with the lock path in its message. The lock is always released on exit from the first holder's block, including on exception.
+**Q15, No, it does not proceed.** A stale lock file blocks (the lab does not distinguish stale from live); the lock file must be removed before a writer can proceed.
+**Q16, C.** `add_and_save()` is add + save under the lock, the normal write path.
+**Q17,** So a caller mutating the returned dict cannot silently mutate the ledger's internal state / recorded history; lookups hand out copies, not references.
+**Q18, False.** A failed add never appends. The in-memory (and therefore saved) state is unchanged by a rejected entry.
+**Q19, B.** A JSON object with a `version`/`entries` shape.
+**Q20, 4 entries, recovered from the backup.** After reload there were 3; one more valid entry was added and saved (4 total, and that save preserved the good state as backup); truncating the main file then triggers backup recovery with `recovered_from_backup = True`, entries = 4 (the demo's captured figure).
 
 ---
 
@@ -116,4 +116,4 @@ D. A pickled dict
 - **Short-answer (Q5, Q9, Q14, Q17):** 1 point if every element in the key is present and correct.
 - **Compute-it (Q6, Q10, Q15, Q20):** 1 point for the exact verdicts/order/count in the key; partial sequences score 0.
 - **Pass rule:** Pass = **≥17/20 (≥85%)**. Below 17 is a fail.
-- **What a fail means:** Re-study the toolkit README (and `ledger.py` if needed), then retake the full exam. A ledger that fails silently is the failure this toolkit exists to prevent — the exam is graded the same way.
+- **What a fail means:** Re-study the toolkit README (and `ledger.py` if needed), then retake the full exam. A ledger that fails silently is the failure this toolkit exists to prevent, the exam is graded the same way.

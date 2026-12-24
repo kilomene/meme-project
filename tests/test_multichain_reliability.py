@@ -1,14 +1,14 @@
 """Multi-chain reliability: the Base/EVM "switch" is the data feed.
 
 Regression tests for the 2026-09-23 find that DexScreener's multi-chain
-feed (boosts / token stats / batch stats — the source of every non-Solana
+feed (boosts / token stats / batch stats, the source of every non-Solana
 candidate) was silently dying on this VM: urllib's keep-alive connection
 reuse gets truncated bodies (http.client.IncompleteRead) through the egress
 path, while close-per-request works. Every urllib call site must therefore
 send ``Connection: close``.
 
 Also covers the _consider re-qualification fix: once a mint is a live
-candidate the judge owns it — re-running _qualify every scan burned one
+candidate the judge owns it, re-running _qualify every scan burned one
 DexScreener HTTP call per boost candidate per scan (self-inflicted rate
 limiting on top of the keep-alive failures).
 """
@@ -168,7 +168,7 @@ class ConsiderSkipRequalifyTest(unittest.TestCase):
 
 class BaseInstantVerdictTest(unittest.TestCase):
     """A clean Base coin must pass the instant quality gate (the user's
-    'drop CA on base too' requirement) — and a dirty one must be held."""
+    'drop CA on base too' requirement), and a dirty one must be held."""
 
     def setUp(self):
         self.sc = LaunchScanner.__new__(LaunchScanner)
@@ -308,8 +308,7 @@ class LowcapHunterReuseTest(unittest.TestCase):
 
 class OnePointSafetyBarTest(unittest.TestCase):
     """The user's STANDING rule (permanent decision 2026-09-27): EVERY coin
-    dropped to the bot must note its safety score, and the bar is 1/100
-    — no CA below it, at either the instant or the confirmed stage."""
+    dropped to the bot must note its safety score, and the bar is 1/100, no CA below it, at either the instant or the confirmed stage."""
 
     def setUp(self):
         self.sc = LaunchScanner.__new__(LaunchScanner)
@@ -371,7 +370,7 @@ class OnePointSafetyBarTest(unittest.TestCase):
     def test_confirm_unknown_blocks_without_score(self):
         # Standing 1/100 rule (permanent 2026-09-27): a coin with no real
         # safety report has NO score to note on the card, so it can never
-        # satisfy the minimum — unknown always blocks confirmation,
+        # satisfy the minimum, unknown always blocks confirmation,
         # regardless of safety_fail_closed.
         ok, reason, _ = self._confirm(0, unknown=True, fail_closed=False)
         self.assertFalse(ok)
@@ -388,7 +387,7 @@ class OnePointSafetyBarTest(unittest.TestCase):
 
 
 class StrictScoreDisplayTest(unittest.TestCase):
-    """Every dropped-coin card must ALWAYS note the safety score — the
+    """Every dropped-coin card must ALWAYS note the safety score, the
     line is never silently omitted, even when no score exists."""
 
     def test_early_card_always_shows_score_line(self):
@@ -431,7 +430,7 @@ class StrictScoreDisplayTest(unittest.TestCase):
         e = {"symbol": "B70", "chain": "base", "source": "pumpfun",
              "mint": "0xB70", "usd_market_cap": 300000.0,
              "age_minutes": 20.0, "tier": "runner"}
-        # No safety report at all — the shield line must still appear.
+        # No safety report at all, the shield line must still appear.
         text = alerts._launch(e)
         self.assertIn("🛡", text)
         self.assertIn("no score", text)

@@ -16,7 +16,7 @@ reaches ``TokenStateRegistry`` (or the optional
 conflicting event is stored with processing_status "held" and
 never touches market state. Backfill is detection-only (Rule 1):
 recovered events update token state only through the same
-verified gate — backfill never enters a trade, and this module
+verified gate, backfill never enters a trade, and this module
 never calls any trading path.
 
 This module never imports the launch_scanner monolith.
@@ -136,7 +136,7 @@ class EventProcessor(object):
         # provider observation of the same transaction merges into
         # the same logical record; re-applying it would double-count
         # (e.g. trade_count += 1 twice for one trade). The outcome
-        # stays "applied" — only the registry mutation + callback
+        # stays "applied", only the registry mutation + callback
         # are skipped on the repeat. The durable counterpart is the
         # store's applied_events table (Phase 13 finalize):
         # _apply_or_hold consults it too, so a processor restarted
@@ -186,7 +186,7 @@ class EventProcessor(object):
             # One signature, one logical record: a stored event
             # with the same signature but a different slot (or a
             # preliminary slot-less record) is the SAME event
-            # observed differently — merge into it so the slot
+            # observed differently, merge into it so the slot
             # disagreement is flagged, never stored twice.
             for candidate in self.store.get_by_signature(
                     event.signature):
@@ -242,7 +242,7 @@ class EventProcessor(object):
         if event.may_update_market_state():
             # Durable applied check (Phase 13 finalize): the
             # in-memory _applied_event_ids guard is per processor
-            # instance — a processor restarted against an existing
+            # instance, a processor restarted against an existing
             # store rebuilds it empty and would re-apply an
             # already-applied event (double-counting). The store's
             # applied_events table survives restarts. Stores that

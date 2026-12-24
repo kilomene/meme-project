@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# start.sh — AGT deployment start command for the paper bot.
+# start.sh, AGT deployment start command for the paper bot.
 #
 # AGT runs this once under its process supervisor (bash -c, deployment
 # work dir = HOME). It must be self-contained: the deployment operates
@@ -9,7 +9,7 @@
 # Order:
 #   1. Resolve paths (REPO = the deployed checkout, HOME = deployment
 #      work dir, FOREX_AGENT_HOME = $HOME/.forex-agent).
-#   2. Credential preflight — FAILS CLOSED (exit 1, clear message) when
+#   2. Credential preflight, FAILS CLOSED (exit 1, clear message) when
 #      a required credential env var is missing. Never a silent default.
 #   3. Bridge env credentials into the runtime file paths that file-only
 #      readers expect (0600, deployment-private, from env only).
@@ -17,7 +17,7 @@
 #   5. Database init + migrations.
 #   6. Start the resident supervisor (background, owns all daemons),
 #      the in-deployment scheduler (background, the cron replacements),
-#      and the read-only status dashboard (foreground via wait — the
+#      and the read-only status dashboard (foreground via wait, the
 #      dashboard is the process AGT health-checks on the port).
 #   7. Wait on the children; if any exits, exit non-zero so AGT
 #      restarts the deployment.
@@ -46,7 +46,7 @@ preflight() {
     "$AGT_PY" "$REPO/deploy/agt/credentials.py" --preflight || return 1
     # Deployment version record (Phase 13 finalize): the dashboard
     # reports exactly which commit is running. git may be absent in
-    # a tarball deploy — then commit is null and the operator
+    # a tarball deploy, then commit is null and the operator
     # records the HEAD by hand at deploy time; never guessed.
     COMMIT="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo "")"
     if [ -n "$COMMIT" ]; then

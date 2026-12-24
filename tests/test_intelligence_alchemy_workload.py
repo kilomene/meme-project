@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 5 tests — Alchemy routine acquisition workload
+"""Phase 5 tests, Alchemy routine acquisition workload
 (alchemy_workload.py) + narrow Alchemy WSS subscriptions
 (websocket_manager.AlchemySubscriptions).
 
@@ -9,7 +9,7 @@ tests/data/intelligence/acquisition/ (real on-chain data captured
 2026-11-22 via reserves.rpc()); the WSS side uses a fake socket.
 Live Alchemy verification is DEFERRED to AGT (url_path_segment
 surrogate swap unproven from this VM; the key re-entered 2026-11-22
-~02:11 PST from the dashboard still 401s) — nothing here makes a
+~02:11 PST from the dashboard still 401s), nothing here makes a
 live call.
 
 Covers (spec section 4): routine traffic routes Alchemy-first per
@@ -19,8 +19,7 @@ method in section 4A (account lookups, tx retrieval, slot/block
 reads) via the router; getTransaction cached per signature (never
 re-fetched); request batching (chunked multi-account / status
 calls); getTokenLargestAccounts flagged PROVISIONAL (UNVERIFIED);
-getTokenAccountsByOwner flagged PROVISIONAL (cost UNVERIFIED —
-its router gap was fixed 2026-11-22 by the router-owner
+getTokenAccountsByOwner flagged PROVISIONAL (cost UNVERIFIED, its router gap was fixed 2026-11-22 by the router-owner
 addition); WSS
 subscription lifecycle (connect, drop, reconnect, handshake-429
 counted separately from RPC 429s); no unfiltered program
@@ -289,7 +288,7 @@ check("signatures paging recovers across pages with before cursor",
 
 # -- slot / block reads -------------------------------------------------
 # Fresh quota bucket: the section above already spent the alchemy
-# burst (10 tokens) — the scheduler refusing further calls here
+# burst (10 tokens), the scheduler refusing further calls here
 # would be the scheduler working, not a workload failure. A fresh
 # HOME gives this section its own bucket.
 HOME2 = tempfile.mkdtemp(prefix="acq-phase5-slot-")
@@ -505,7 +504,7 @@ check("stale detection flags a quiet logs sub past 300s",
       and stale[0]["method"] == "logsSubscribe")
 
 # Source-level guard: no unfiltered subscription path exists in the
-# WSS module's Alchemy section — every subscribe goes through a
+# WSS module's Alchemy section, every subscribe goes through a
 # guard that requires a filter / allowed program / kind.
 wm_src = open(os.path.join(REPO, "daemon/intelligence/acquisition",
                            "websocket_manager.py")).read()

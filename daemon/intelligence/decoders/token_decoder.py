@@ -1,4 +1,4 @@
-"""Token mint / token account decoding — pure stdlib.
+"""Token mint / token account decoding, pure stdlib.
 
 Decodes SPL Token and Token-2022 mint and token-account data from
 raw account bytes (base64 getAccountInfo) or from the RPC's
@@ -15,7 +15,7 @@ Layouts (official program source / docs):
   1 initialized, 2 frozen), is_native COption<u64> (4 + 8),
   delegated_amount u64, close_authority COption<Pubkey>.
 * Token-2022 extensions live as TLV entries (u16 type LE, u16
-  length LE, value bytes) starting at offset 166 — NOT at the end
+  length LE, value bytes) starting at offset 166, NOT at the end
   of the 82-byte mint base. The layout is [base state][padding
   to 165 bytes][1-byte AccountType][TLV]: a mint base is 82
   bytes, followed by 83 zero bytes, then the AccountType byte
@@ -30,7 +30,7 @@ Layouts (official program source / docs):
   and its TLV also starts at 166. Zero (type 0, length 0)
   entries inside the TLV region are empty slots and are skipped.
   Authority fields inside extension values are OptionalNonZero
-  Pubkeys — 32 bytes, the all-zero pubkey meaning None — NOT the
+  Pubkeys, 32 bytes, the all-zero pubkey meaning None, NOT the
   36-byte COption used in the base Mint/Account structs. (The
   first version of this decoder read the TLV from offset 82 and
   found zero extensions; the live fixtures caught it.)
@@ -63,7 +63,7 @@ spl-token-2022 extension structs):
 * ConfidentialTransferMint (4), 65 bytes: authority
   OptionalNonZeroPubkey (32), auto_approve_new_accounts bool
   (1), auditor_elgamal_pubkey OptionalNonZeroElGamalPubkey
-  (32, base64 here to match the RPC's jsonParsed form — the
+  (32, base64 here to match the RPC's jsonParsed form, the
   RPC represents ElGamal pubkeys as base64, unlike plain
   pubkeys which are base58).
 * ConfidentialTransferFeeConfig (16), 129 bytes: authority
@@ -72,7 +72,7 @@ spl-token-2022 extension structs):
   withheld_amount EncryptedBalance (64 raw bytes, base64 here
   to match the RPC's jsonParsed representation). Field order
   verified against the live PYUSD bytes: the RPC's elgamal
-  key is exactly bytes 32:64 and the bool is byte 64 — the
+  key is exactly bytes 32:64 and the bool is byte 64, the
   bool does NOT come second, despite the field order some
   versions of the program source suggest.
 * TokenMetadata (19), VARIABLE length (Borsh): update_authority
@@ -81,8 +81,7 @@ spl-token-2022 extension structs):
   {key, value} string pairs. The parser must consume exactly
   the value length, or the extension is unparsed.
 
-Every other extension is recorded by type id and length only —
-presence is a fact, its fields are not guessed.
+Every other extension is recorded by type id and length only, presence is a fact, its fields are not guessed.
 
 Safety assessment mirrors daemon/launch_scanner/instant_safety.py
 (Token-2022 checks, 2026-10-20) WITHOUT importing that module:
@@ -105,7 +104,7 @@ from daemon import solana_ids as _solana_ids
 
 DECODER_VERSION = "1.0.0"
 
-# Canonical program IDs live in daemon/solana_ids.py — never
+# Canonical program IDs live in daemon/solana_ids.py, never
 # redefine the literals here (Phase 2, D-01/D-04/D-05).
 TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
 TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
@@ -255,7 +254,7 @@ def _decode_extension_value(type_id, value):
     """Decode one extension's value bytes.
 
     Returns (fields_dict, parsed_bool). Unparsed extensions return
-    ({}, False) — presence recorded, fields not guessed.
+    ({}, False), presence recorded, fields not guessed.
     """
     name = EXTENSION_TYPES.get(type_id)
     if name == "transferFeeConfig":
@@ -407,7 +406,7 @@ def parse_tlv_extensions(data, offset):
             break  # Trailing partial slot: end of the TLV area.
         type_id, length = struct.unpack_from("<HH", data, pos)
         if type_id == 0 and length == 0:
-            pos += 4  # Empty TLV slot — skip it.
+            pos += 4  # Empty TLV slot, skip it.
             continue
         if len(data) - pos - 4 < length:
             notes.append(
@@ -448,7 +447,7 @@ def decode_mint(data, owner=None):
     (extensions present implies Token-2022). Returns a dict with
     supply, decimals, authorities, extensions, decoder_version and
     validation_status. Data shorter than the 82-byte base mint is
-    "unknown" — never a guessed mint.
+    "unknown", never a guessed mint.
     """
     out = {
         "account_kind": "mint",

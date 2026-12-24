@@ -12,7 +12,7 @@ _stamp_detection and therefore into every close.
 
 No network, no live ledgers (a temp home isolates the queue;
 the replay check runs scripts/conviction-replay against fixture
-ledgers in a temp home). Plain script — run directly with the
+ledgers in a temp home). Plain script, run directly with the
 venv python, not pytest.
 """
 import contextlib
@@ -245,7 +245,7 @@ try:
                                 lane="grad_select")
     check("integration: STRONG filter-pass returns pass",
           res["verdict"] == "pass")
-    # A pass keeps the filter's reason ("") — the conviction tier
+    # A pass keeps the filter's reason (""), the conviction tier
     # is journaled in values, not in the reason field (the
     # fail-soft contract in tests/test_bear_score.py depends on
     # the pass shape staying byte-identical).
@@ -351,6 +351,6 @@ check("replay: gate would ENTER 2 and REFUSE 1",
 
 print("")
 if fails:
-    print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))
+    print("FAILURES: %d, %s" % (len(fails), "; ".join(fails)))
     sys.exit(1)
 print("ALL CONVICTION TESTS PASSED")

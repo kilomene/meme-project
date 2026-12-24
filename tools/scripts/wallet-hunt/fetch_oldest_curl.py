@@ -2,7 +2,7 @@
 large bodies through this egress proxy; curl does not).
 Usage: fetch_oldest_curl.py <sigfile> <outfile> [count=100]
 Oldest-first, resume-aware (skips sigs already in outfile).
-Pace 7s; HARD STOP on 429 — never switches endpoints.
+Pace 7s; HARD STOP on 429, never switches endpoints.
 Tx file is a dict keyed by signature. Atomic saves.
 """
 import json, subprocess, time, sys, os

@@ -105,7 +105,7 @@ class TestSecretRedaction(unittest.TestCase):
         blob = json.dumps(redacted)
         for secret in ("WKSECRET88", "TK9"):
             self.assertNotIn(secret, blob)
-        # The wallet public key is public by definition — never masked.
+        # The wallet public key is public by definition, never masked.
         self.assertIn("WalletPubkeyNotSecret123", blob)
         self.assertEqual(redacted["worker"]["api_key"], "***")
         self.assertEqual(redacted["notifications"]["webhook_url"], "***")

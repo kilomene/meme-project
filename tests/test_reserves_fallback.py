@@ -5,14 +5,14 @@ When Helius fails closed (429, or no pacer token on any key), the
 entry-critical reads try api.mainnet-beta.solana.com ONCE under its
 own cross-process budget (1 call / 2s fleet-wide), hard stop on
 429. A transport failure (IncompleteRead / disconnect / timeout)
-gets ONE retry on the same URL in the same budget slot — the
+gets ONE retry on the same URL in the same budget slot, the
 2026-11-18 evening probe measured first-try 6/8, with one retry
 7/8 (fleet-wide first-try ~60%). A 429 is never retried. Every
 fallback attempt is logged with its source, and last_rpc_source()
 reports which provider answered.
 
 Live probe 2026-11-18: getSignaturesForAddress on the pump
-program, 3 calls 7s apart, 3x HTTP 200 in ~0.7s — the leg is
+program, 3 calls 7s apart, 3x HTTP 200 in ~0.7s, the leg is
 viable at low volume.
 
 No network, no live state: every test uses a temp home dir and

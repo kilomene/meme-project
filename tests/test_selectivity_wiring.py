@@ -46,7 +46,7 @@ class HolderWiringTests(unittest.TestCase):
         s, factors = LaunchScanner._holder_score(
             None, {}, {"safety": None}, "MINT1", None)
         self.assertEqual(s, 50.0)
-        # Only informational factors — nothing that moves the score.
+        # Only informational factors, nothing that moves the score.
         self.assertFalse(any("distribution" in f or "holders +" in f
                              for f in factors))
 

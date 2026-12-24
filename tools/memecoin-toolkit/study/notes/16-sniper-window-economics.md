@@ -1,4 +1,4 @@
-# Sniper-Window Economics — study notes
+# Sniper-Window Economics, study notes
 
 ## Core ideas (teach-back)
 
@@ -6,7 +6,7 @@ Every launch entry is a race you mostly cannot see: the price rises
 from 1x to its peak in about two minutes, and *when* your fill lands
 decides what is left for you. This toolkit prices delay itself, in
 multiples, under a model deliberately **generous to the late
-entrant** — so its negative verdict on the 2–10 minute copy window
+entrant**, so its negative verdict on the 2–10 minute copy window
 cannot be argued away as pessimism [S].
 
 The price model is two clean pieces. On the way up, growth is
@@ -18,23 +18,22 @@ on every trade [S].
 
 Entrants are named by delay in `delay_bucket`:
 
-- `sniper` — ≤ **2s** (real snipers fill at 0.4–2s),
-- `fast_polling` — > 2s and < 15s,
-- `polling` — 15s up to < 120s (polling detection alone is ≥ 15–30s),
-- `copy_window_2_10min` — 120s to 600s inclusive,
-- `late` — > 600s [S].
+- `sniper`, ≤ **2s** (real snipers fill at 0.4–2s),
+- `fast_polling`, > 2s and < 15s,
+- `polling`, 15s up to < 120s (polling detection alone is ≥ 15–30s),
+- `copy_window_2_10min`, 120s to 600s inclusive,
+- `late`, > 600s [S].
 
 Two return lenses are kept separate, and the distinction matters.
 The **best case** (`net_return_at_peak_pct`) grants the entrant an
-exit exactly at the peak — nobody times the peak, so this is an
+exit exactly at the peak, nobody times the peak, so this is an
 upper bound, not an expectation. The **realistic late trade**
 (`late_entry_return_pct`) enters at the delay and exits a fixed hold
-later, wherever the path has gone — for post-peak entries, deeper
+later, wherever the path has gone, for post-peak entries, deeper
 into the decay. A seeded simulation (400 launches per delay, peaks
 and rise times varied, **35% rug share** exiting near zero) then
 adds reality back: early entrants are *still* generously granted
-the peak exit, late entrants exit after a 60s hold in the decay —
-and the copy window still loses [S].
+the peak exit, late entrants exit after a 60s hold in the decay, and the copy window still loses [S].
 
 This is the structural math behind the live bot's degen_v2 2–10
 minute sniper lane being killed on 2026-10-16: not "the lane traded
@@ -70,7 +69,7 @@ net_at_peak(d) = (peak / entry(d)) × (1 − cost) × 100 − 100
 
 Instant entry: `(10/1) × 0.96 → +860%`. Peak-time entry: exactly
 **−4%** (you pay the full round-trip cost to buy the top). For
-d > rise the function **raises `ValueError`** — it refuses to sell
+d > rise the function **raises `ValueError`**, it refuses to sell
 you a peak that happened before you entered [S].
 
 **Late-entry return** (any delay, hold `h`):
@@ -82,9 +81,9 @@ net = ( multiple(d + h) / multiple(d) ) × (1 − cost) × 100 − 100
 Post-peak, both multiples sit on the decay curve, so a 60s hold
 always multiplies price by `0.5^(60/180) ≈ 0.794`, giving
 `0.794 × 0.96 − 1 ≈ −23.8%` regardless of which post-peak delay you
-pick — the decay ratio over a fixed hold is constant [R, from S].
+pick, the decay ratio over a fixed hold is constant [R, from S].
 
-**Break-even delay** — binary search (tolerance 0.01s) on the
+**Break-even delay**, binary search (tolerance 0.01s) on the
 monotonically falling `net_at_peak`, solving for the latest entry
 that still covers costs:
 
@@ -94,7 +93,7 @@ need peak/entry × 0.96 ≥ 1  →  entry ≤ 10 × 0.96 = 9.6
 ```
 
 `None` when even an instant entry cannot cover costs (e.g. costs
-≥ 900% at a 10x peak — in general, when `peak × (1 − cost) < 1`).
+≥ 900% at a 10x peak, in general, when `peak × (1 − cost) < 1`).
 
 ## Worked example
 
@@ -110,7 +109,7 @@ Demo ladder, best case (exit granted at the peak), defaults [S]:
 | 120s  | 10.00x| 0.0%      | −4.0%       |
 
 The realistic copy window (enter at delay, hold 60s): **−23.8%** at
-120s, 300s, and 600s alike — the price decays through the whole
+120s, 300s, and 600s alike, the price decays through the whole
 hold [S].
 
 Seeded expectancy (seed 7, 400 launches per delay) [S]:
@@ -122,7 +121,7 @@ Seeded expectancy (seed 7, 400 launches per delay) [S]:
   win rate **0.0%** at each
 - Copy-window mean expectancy: **−52.1%**
 
-Break-even delay at defaults: **117.9s** — and that still assumes
+Break-even delay at defaults: **117.9s**, and that still assumes
 selling the exact peak [S].
 
 ## Trap log
@@ -131,24 +130,24 @@ selling the exact peak [S].
   only under a perfect peak exit; the realistic hold-through-decay
   trade at 120s is already −23.8%. An upper bound is not a plan.
 - T2. Measuring the remaining move linearly. Half the rise time
-  gone means half the *exponent* gone — you have paid √10 ≈ 3.16x,
+  gone means half the *exponent* gone, you have paid √10 ≈ 3.16x,
   not "half of 10x".
 - T3. Blaming scoring for a copy window's losses. By 2–10 minutes
   the rise is spent; no signal quality fixes an entry that starts
   after the move. The window is structural, not informational.
 - T4. Assuming faster polling competes with snipers. Going 30s →
-  15s improves entry from 1.78x to 1.33x — real money, but a 1s
+  15s improves entry from 1.78x to 1.33x, real money, but a 1s
   sniper paid 1.02x; the gap is a different sport, not a tuning
   problem.
 - T5. Forgetting costs scale with the trade, not the delay. At the
   peak-time entry the entire P/L is −costs (−4%); raise costs to
   20% and the break-even delay collapses toward the launch, while
-  the copy window — already deep in decay — barely notices.
+  the copy window, already deep in decay, barely notices.
 - T6. Asking for a "peak exit" after the peak. The toolkit raises
   instead of returning a fantasy number; any model that happily
   prices it is lying to you.
 - T7. Treating the simulation's generosity as neutral. Early
-  entrants are *given* the peak exit for free — and the copy window
+  entrants are *given* the peak exit for free, and the copy window
   still prints −52%. Generosity toward the opposing case makes a
   negative verdict stronger, not weaker.
 
@@ -176,6 +175,6 @@ negative at every point in the window even when early entrants are
 gifted perfect peak exits. It does **not** prove real launches
 follow a clean 10x/120s path, that all post-peak entries lose (a
 later, separate runner phase is a different trade), or that fast
-entries are safe — the sniper bucket still eats the 35% rug share;
+entries are safe, the sniper bucket still eats the 35% rug share;
 it proves the *window* cannot pay, not that any particular trade
 must lose.

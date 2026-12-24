@@ -1,6 +1,6 @@
 """Tests for the social-sentiment tracker (daemon/launch_scanner/sentiment.py).
 
-The tracker is a soft-boost scorer only — these tests pin the verdict
+The tracker is a soft-boost scorer only, these tests pin the verdict
 boundaries, the anti-fake floors (300s window, velocity flooring), and
 the state bounds. Nothing here asserts allow/block behaviour because
 the module must not have any.

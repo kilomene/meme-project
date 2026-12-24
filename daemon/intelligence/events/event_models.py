@@ -15,7 +15,7 @@ Provenance is maintained on every field: ``provenance`` maps a
 field name to the list of providers that supplied it.
 
 Deterministic event IDs: ``event_id(signature, slot)`` is the
-sha256 hex of ``"<signature>:<slot>"`` — the same signature at the
+sha256 hex of ``"<signature>:<slot>"``, the same signature at the
 same slot always yields the same ID, so re-delivery and replay are
 idempotent by construction. A signature without a slot (a
 preliminary/unconfirmed observation) uses ``"<signature>:none"``;
@@ -23,27 +23,27 @@ once the slot is known the confirmed record replaces it under the
 slotted ID (the processor merges on signature).
 
 Verification statuses (spec §11):
-- "verified"    — raw tx, own decoder, Helius parsed (where
+- "verified", raw tx, own decoder, Helius parsed (where
                   available), account-state changes and execution
                   metadata all agree, and the transaction is
                   confirmed/finalized.
-- "unverified"  — some check could not be run (decoder unverified,
+- "unverified", some check could not be run (decoder unverified,
                   commitment still "processed", no execution
                   metadata); the event is held, never applied to
                   confirmed market state.
-- "conflicting" — providers disagree on a field. The event is
+- "conflicting", providers disagree on a field. The event is
                   flagged, never silently resolved to one
                   interpretation.
-- "failed"      — the transaction itself failed on chain
+- "failed", the transaction itself failed on chain
                   (meta.err non-null). The failure is a verified
                   fact; it never produces trade events.
 
 Processing statuses:
-- "stored"   — persisted, awaiting / passed the market-state gate.
-- "applied"  — verified + confirmed and applied to market state.
-- "held"     — unverified / conflicting / preliminary; stored but
+- "stored", persisted, awaiting / passed the market-state gate.
+- "applied", verified + confirmed and applied to market state.
+- "held", unverified / conflicting / preliminary; stored but
                NOT applied to market state.
-- "failed"   — processing error; queued for retry (see
+- "failed", processing error; queued for retry (see
                event_recovery.RetryQueue).
 
 This package must NOT import the launch_scanner __init__ monolith

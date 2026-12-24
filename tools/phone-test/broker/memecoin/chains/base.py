@@ -1,4 +1,4 @@
-"""ChainAdapter — per-chain interface for the multi-chain memecoin provider.
+"""ChainAdapter, per-chain interface for the multi-chain memecoin provider.
 
 Every supported chain gets one ChainAdapter. Concrete adapters share
 the USDC-settled spot paper book (PaperBook): BUY spends virtual USDC,
@@ -6,11 +6,10 @@ SELL reduces token holdings (no shorts), every fill journaled per
 chain, idempotency keys honored.
 
 Paper/live contract (same as the top-level adapter):
-  * paper: virtual balances, fills priced from public quotes only —
-    a missing quote REFUSES the fill (BROKER_UNAVAILABLE), never
+  * paper: virtual balances, fills priced from public quotes only, a missing quote REFUSES the fill (BROKER_UNAVAILABLE), never
     invents a price.
   * live: fail-closed. submit_swap requires an armed wallet key AND
-    then still raises BROKER_UNAVAILABLE — there is no execution path
+    then still raises BROKER_UNAVAILABLE, there is no execution path
     at this stage. The checks exist and are tested; live never executes.
 
 Key hygiene: adapters never log, repr, or echo key material. The key
@@ -65,7 +64,7 @@ class PaperBook:
 
     Spot reduce-only: BUY spends USDC for tokens at the quoted USD price;
     SELL converts token holdings back to USDC (average-cost basis).
-    Naked SELL is rejected — shorting is unsupported.
+    Naked SELL is rejected, shorting is unsupported.
     """
 
     def __init__(self, state_dir: str, chain_name: str, native_currency: str,
@@ -201,7 +200,7 @@ class PaperBook:
             raise BrokerError(
                 INVALID_ORDER,
                 f"SELL {token} on {self._chain} rejected: no holdings to "
-                f"reduce (spot market — shorting is unsupported)")
+                f"reduce (spot market, shorting is unsupported)")
         tokens_to_sell = worth_usdc / price_usd
         if tokens_to_sell > h["tokens"] + 1e-9:
             raise BrokerError(
@@ -281,7 +280,7 @@ class ChainAdapter(abc.ABC):
     @abc.abstractmethod
     def get_quote(self, token: str) -> Optional[dict]:
         """Live price snapshot: {"token", "price_usd", "ts"[, ...]}.
-        Returns None when unreachable — the caller turns that into
+        Returns None when unreachable, the caller turns that into
         BROKER_UNAVAILABLE (paper fills are never priced blind)."""
 
     # -- reads ---------------------------------------------------------
@@ -298,7 +297,7 @@ class ChainAdapter(abc.ABC):
         return (self._data_dir / "killswitch").exists()
 
     def _require_live_ready(self) -> None:
-        """Live gate: armed key required — and then STILL fail closed.
+        """Live gate: armed key required, and then STILL fail closed.
 
         The key is consulted transiently (truthiness only), never stored,
         never logged. At this stage there is no execution path, so the
@@ -319,7 +318,7 @@ class ChainAdapter(abc.ABC):
                        "(paper-only stage)", self.chain_name)
         raise BrokerError(
             BROKER_UNAVAILABLE,
-            f"live {self.chain_name} execution is not implemented — "
+            f"live {self.chain_name} execution is not implemented, "
             f"this provider is paper-only by design",
             detail={"reason": "live_not_implemented",
                     "chain": self.chain_name})
@@ -339,7 +338,7 @@ class ChainAdapter(abc.ABC):
         if self._kill_switch_engaged():
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                f"{self.chain_name} kill-switch file is engaged — paper "
+                f"{self.chain_name} kill-switch file is engaged, paper "
                 f"swap refused",
                 detail={"reason": "kill_switch_engaged",
                         "chain": self.chain_name})
@@ -355,7 +354,7 @@ class ChainAdapter(abc.ABC):
         if not quote or not quote.get("price_usd"):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                f"no market quote for {token} on {self.chain_name} — "
+                f"no market quote for {token} on {self.chain_name}, "
                 f"paper swap refused",
                 detail={"reason": "market_data_unreachable",
                         "chain": self.chain_name})
@@ -386,7 +385,7 @@ class ChainAdapter(abc.ABC):
             frag["detail"]["open_tokens"] = len(self._book.holdings())
             if self._mode == "live":
                 frag["detail"]["reason"] = (
-                    "live execution is not implemented — paper-only stage")
+                    "live execution is not implemented, paper-only stage")
             elif self._kill_switch_engaged():
                 frag["detail"]["kill_switch"] = "engaged (killswitch file present)"
             else:

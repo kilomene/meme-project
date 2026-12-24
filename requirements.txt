@@ -3,12 +3,12 @@
 # Core bot (paper trading, market data, daemons): stdlib only.
 # The extras below are needed for specific features:
 #
-#   solders   — Solana transaction signing for the DEVNET execution path
+#   solders, Solana transaction signing for the DEVNET execution path
 #               only (broker/memecoin/execution/). Paper mode and the rest
 #               of the bot do not need it.
-#   pyyaml    — optional config/defaults.yaml support
-#   numpy/pandas/sklearn/xgboost — intelligence ML trainer only
-#   pytest    — test suite
+#   pyyaml, optional config/defaults.yaml support
+#   numpy/pandas/sklearn/xgboost, intelligence ML trainer only
+#   pytest, test suite
 #
 # Install the devnet extra with:  pip install solders
 

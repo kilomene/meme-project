@@ -555,7 +555,7 @@ class _CurveReservesModest:
 
 
 # curve print past 24h finalizes like unquotable (2026-11-08):
-# same stuck-forever shape as the absurd-print branch — the F6
+# same stuck-forever shape as the absurd-print branch, the F6
 # guard `continue`d past the 24h time stop.
 ps, _mv, _ms = _fresh()
 G.consider_candidate(_cand(mint="CURVE11pump"))

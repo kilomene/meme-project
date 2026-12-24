@@ -2,7 +2,7 @@
 """Stage 3: near-simultaneous Alchemy-vs-Helius probes for the two
 time-sensitive methods (getSlot, getSignaturesForAddress). Helius
 goes through reserves.rpc (pacer-governed); every answer's source is
-recorded — only rpc_source == "helius" counts as a Helius answer.
+recorded, only rpc_source == "helius" counts as a Helius answer.
 """
 import json
 import os

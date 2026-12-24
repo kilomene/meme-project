@@ -2,13 +2,13 @@
 
 Jupiter's public swap API serves mainnet. There is no devnet swap
 liquidity for memecoins, so this client exists for the FUTURE live
-path only — it is deliberately not wired into DevnetExecutor and not
+path only, it is deliberately not wired into DevnetExecutor and not
 reachable from adapter devnet mode.
 
 Kept thin and honest: quote -> swap-transaction, both against the
 public Jupiter Swap API v1 (api.jup.ag/swap/v1). The old v6 host
 (quote-api.jup.ag) is unreachable from this VM and /v6/ 404s on
-the new host — verified live 2026-11-20. Any future live wiring
+the new host, verified live 2026-11-20. Any future live wiring
 must go through the same deliberate gates as everything else
 (paper soak, devnet validation, explicit per-chain arming,
 review).

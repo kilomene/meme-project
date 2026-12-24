@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""wallet_side.py — decisive per-wallet check: walk each lead wallet's own
+"""wallet_side.py, decisive per-wallet check: walk each lead wallet's own
 tx history (desc, newest first) back across each coin's graduation window
 and parse only the in-window txs for that mint's balance deltas.
 Complements foot_check.py's mint-side parse."""

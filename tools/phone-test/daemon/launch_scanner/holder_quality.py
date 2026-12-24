@@ -1,7 +1,7 @@
 """Holder-quality ranker (idea #1).
 
 Ranks confirmed runners by whether HOLDERS are rising alongside the
-market cap — a run carried by broadening distribution looks different
+market cap, a run carried by broadening distribution looks different
 from one carried by a shrinking pool of wallets. This is a RANKER, not
 a gate: it scores 0-100 with explanatory factors and never blocks
 anything by itself. Wiring (on user go-ahead) would add a
@@ -32,7 +32,7 @@ def _f(value: Any, default: float = 0.0) -> float:
 def _opt(value: Any) -> Optional[float]:
     """Optional float: None stays None (genuinely unknown).
 
-    Unknown inputs must NEVER be coerced to 0.0 — a 0.0 holder growth
+    Unknown inputs must NEVER be coerced to 0.0, a 0.0 holder growth
     would read as "holders stalled" and falsely flag distribution on
     any coin with mcap growth. None means "no data", fail-neutral.
     """
@@ -58,7 +58,7 @@ def holder_inputs(fp: Optional[Dict[str, Any]],
     fp = fp if isinstance(fp, dict) else {}
     safety = safety if isinstance(safety, dict) else {}
     return {
-        # None (unknown) is preserved — see _opt. score() treats None
+        # None (unknown) is preserved, see _opt. score() treats None
         # as no-data, never as zero.
         "holder_growth_pct": _opt(fp.get("holder_growth_pct")),
         "buy_pressure": _f(fp.get("buy_pressure"), -1.0),
@@ -126,9 +126,9 @@ def score(inp: Dict[str, Any],
                     "mcap +%.0f%% but holders +%.0f%% (distribution)" %
                     (mg, hg))
         elif mg >= 0:
-            factors.append("holder growth unknown — divergence skipped")
+            factors.append("holder growth unknown, divergence skipped")
         else:
-            factors.append("mcap window unknown — divergence skipped")
+            factors.append("mcap window unknown, divergence skipped")
 
         # 3. Buy pressure corroboration (0..+10).
         if bp >= 0.6:

@@ -3,7 +3,7 @@
 Usage: parse_wallet.py <wallet> <tag>
 Reads <tag>_sigs.json (from walk_wallet.py), fetches each tx via
 parse_gentle.fetch_tx (shared adaptive pacer), extracts the wallet's
-per-mint token deltas + its SOL delta per tx — the hunt event shape
+per-mint token deltas + its SOL delta per tx, the hunt event shape
 {sig, ts, owner, token_delta, sol_delta} plus a "mint" field.
 Saves events + progress every 250 completions; resumable."""
 import json, os, sys, time

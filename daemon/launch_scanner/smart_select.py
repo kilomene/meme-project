@@ -6,7 +6,7 @@ Why this lane exists: the watcher lanes that followed smart-watcher
 buys blindly were both KILLED on paper verdicts (watcher v1: 106
 closes, -$39.33, 31% wins; watcher v2: 112 closes, -$41.14, 25%
 wins, -$0.41/close). Their established design flaws: (1) no
-selection — they followed every tracked-wallet buy, and tracked
+selection, they followed every tracked-wallet buy, and tracked
 wallets buy mostly losers; (2) agreement alone did not help (v2
 required convergence and still lost); (3) they copied entries but
 not exits. The Oct 20 standing decision is that smart-money
@@ -20,7 +20,7 @@ The design, stated exactly so the verdict means something:
   published to the normalized signal bus). The fire alone never
   opens a position.
 - SELECTION: the coin must pass ALL FOUR grad_select evidence
-  filters, reused exactly (grad_select.evaluate_candidate — not
+  filters, reused exactly (grad_select.evaluate_candidate, not
   reinvented, not re-thresholded): serial deployer >= 3
   launches/24h rejected; fast curve (TTG <= 3600s AND <= 250
   curve signatures); canonical pools only; copycat tickers
@@ -30,7 +30,7 @@ The design, stated exactly so the verdict means something:
 - One honest subtlety, documented not hidden: the canonical check
   for a smart fire runs against the recorder's migration record
   for that mint (pool match). A mint with NO observed migration
-  record fails unknown_canonical — but that is a statement about
+  record fails unknown_canonical, but that is a statement about
   TIMING, not about the coin: smart wallets buy BEFORE graduation,
   so at fire time the migration record does not exist yet. A
   pre-graduation fire is therefore PARKED in the watchlist
@@ -43,10 +43,10 @@ The design, stated exactly so the verdict means something:
   vs grad_select apples-to-apples: grad_select also enters at
   graduation. The fail-closed rule is unchanged: unknown on ANY
   filter at evaluation time means reject, never enter.
-- DETECTION WINDOW: same as grad_select — the migration must be
+- DETECTION WINDOW: same as grad_select, the migration must be
   within 30 minutes (MAX_GRAD_AGE_S 1800) when considered. This
   keeps the head-to-head vs grad_select clean: same age window,
-  same filters, same exits, same stakes — ONLY the trigger
+  same filters, same exits, same stakes, ONLY the trigger
   differs (smart-fired subset vs every graduation). The verdict
   therefore isolates ENTRY value (marginal value of smart money).
 - NO safety gate/veto beyond those four filters (same posture as
@@ -56,12 +56,11 @@ The design, stated exactly so the verdict means something:
   blocked when modeled round-trip costs exceed 25% of notional,
   logged COST-BLOCKED by the cost module).
 - Exits: the user's standard ladder, UNCHANGED (50% @2x, 25% @3x,
-  final 25% on 30% trailing stop, -50% hard stop, 24h time stop)
-  — deliberately identical to grad_select, so the verdict does
+  final 25% on 30% trailing stop, -50% hard stop, 24h time stop), deliberately identical to grad_select, so the verdict does
   not mix in a new exit.
 - Dedupe-ever (same mint never opens twice, enforced by the grad
   engine plus this lane's dead_mints). No daily cap (smart fires
-  are naturally rare). NO cards in v1 — measurement only.
+  are naturally rare). NO cards in v1, measurement only.
 - PRE-REGISTERED VERDICT (stamped into the ledger header): at 100
   closes, expectancy <= 0 halts the lane permanently (killswitch
   lane "smart_select" {100,100}, human-only re-enable). The
@@ -164,7 +163,7 @@ def _preregistration():
             "daily_entry_cap": None,
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — the four grad_select "
+            "safety_gate": "NONE (by design, the four grad_select "
                            "filters ARE the selection)",
             "veto": "NONE",
             "filters": {
@@ -206,7 +205,7 @@ def make_engine():
     eng.MAX_OPEN = MAX_OPEN
     eng.DAILY_ENTRY_CAP = DAILY_ENTRY_CAP
     eng.MAX_GRAD_AGE_S = MAX_GRAD_AGE_S
-    # Exits are the user's STANDARD ladder — grad.py's defaults
+    # Exits are the user's STANDARD ladder, grad.py's defaults
     # already equal it, so nothing is overridden here (unlike moon).
     if _raw is not None:
         eng._safety_ok = _raw._no_safety_gate
@@ -260,7 +259,7 @@ def seed_checkpoint(engine):
 def _read_bus_signals():
     """All signals currently on the bus (oldest first). The bus is
     rewritten (bounded, atomic) by publishers, so consumers re-read
-    it whole and dedupe by fire key — offsets are unsafe here.
+    it whole and dedupe by fire key, offsets are unsafe here.
     Never raises."""
     try:
         if _bus is None:
@@ -337,7 +336,7 @@ def _ensure_extra(engine):
 
 def _audit(d, sig, outcome, reason, now):
     """Append one fire outcome to the ledger dict's fire_audit
-    (caller holds NO lock here — this mutates the passed dict
+    (caller holds NO lock here, this mutates the passed dict
     only; the caller writes). Bounded. Never raises."""
     try:
         d.setdefault("fire_audit", []).append({
@@ -360,7 +359,7 @@ def build_candidate(sig, now):
     migration instant + pool come from the recorder's migration
     index (grad_select's index, refreshed here): a mint with NO
     migration record gets created_ts 0 and an empty pool, which
-    the canonical filter rejects as unknown_canonical — exactly
+    the canonical filter rejects as unknown_canonical, exactly
     the fail-closed behavior. Dex is pumpswap: current-era
     pump.fun migrations land on PumpSwap (the migration record
     itself is a PumpPortal migration event). Never raises."""
@@ -396,7 +395,7 @@ def build_candidate(sig, now):
 def _stamp_detection(engine, mint, sig, values):
     """Stamp HOW this entry was detected and its full filter
     measurements onto the open position's entry_features, plus
-    the smart fire's evidence (journaling only — evidence never
+    the smart fire's evidence (journaling only, evidence never
     gated entry). Never raises. Caller holds no lock."""
     try:
         with engine._ledger_lock():
@@ -433,7 +432,7 @@ def scan_once(engine, signals=None, now=None):
     smart-watcher bus fires, run the four filters, open entries
     for passes still in the age window. Returns counters incl.
     select_rejected and a per-reason breakdown. Never raises.
-    NOTE on locks: this function never nests ledger locks — each
+    NOTE on locks: this function never nests ledger locks, each
     locked section is short, and _journal_rejection (which locks
     internally) is always called unlocked."""
     out = {"fires": 0, "opened": 0, "blocked": 0, "skipped": 0,
@@ -541,18 +540,18 @@ def _scan_once(engine, signals, out, now):
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("smart_select scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+                           "killswitch, no entries (exits still run)")
             return out
     except Exception:
         pass
     if _sel is None:
-        logger.warning("smart_select scan: grad_select unavailable — "
+        logger.warning("smart_select scan: grad_select unavailable, "
                        "no filters, no entries")
         return out
     if signals is None:
         signals = _read_bus_signals()
 
-    # Decide new fires (oldest first — the bus file is chronological).
+    # Decide new fires (oldest first, the bus file is chronological).
     with engine._ledger_lock():
         d0 = engine._read()
         floor_ts = float(d0.get("created_ts") or now)
@@ -562,7 +561,7 @@ def _scan_once(engine, signals, out, now):
         if not _is_smart_fire(sig):
             continue
         if float(sig.get("ts") or 0) < floor_ts:
-            continue  # predates this lane — history, not a signal
+            continue  # predates this lane, history, not a signal
         key = _fire_key(sig)
         if key in seen:
             continue
@@ -613,7 +612,7 @@ def _scan_once(engine, signals, out, now):
             reason = str(verdict.get("reason") or "unknown")
             if reason == "unknown_canonical":
                 # DEFERRED EVALUATION (2026-10-28 fix): no
-                # migration record exists YET — the coin has not
+                # migration record exists YET, the coin has not
                 # graduated, so the canonical filter cannot be
                 # evaluated. This is not a rejection of the coin;
                 # park the mint and re-evaluate once its
@@ -621,7 +620,7 @@ def _scan_once(engine, signals, out, now):
                 # Fail-closed is preserved: the park carries no
                 # entry, and evaluation-time unknown still
                 # rejects. A park is NOT journaled as a
-                # rejection — only a real evaluation verdict is.
+                # rejection, only a real evaluation verdict is.
                 row = dict(cand)
                 row["parked"] = True
                 row.setdefault("first_seen_ts", now)
@@ -737,7 +736,7 @@ def _scan_once(engine, signals, out, now):
                        "blocked", why, now)
                 engine._write(d)
             out["blocked"] += 1
-        # else: transient — stays on the watchlist for retry.
+        # else: transient, stays on the watchlist for retry.
     return out
 
 
@@ -751,7 +750,7 @@ def verdict_report(engine, end=None):
     """The pre-registered verdict readout for this lane: raw
     expectancy, ex-top-1 expectancy, and the same-period
     head-to-head vs grad_select on PER-$1 expectancy and win rate
-    (grad_select stakes $25 — raw dollars are not comparable, so
+    (grad_select stakes $25, raw dollars are not comparable, so
     its closes are normalized by their recorded entry notional;
     closes predating the entry_notional_usd field are skipped
     from the per-$1 computation, not guessed). Read-only. Never

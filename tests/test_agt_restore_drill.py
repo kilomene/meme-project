@@ -4,8 +4,7 @@
 Runs the REAL scripts/forex-backup against a small fixture home
 in a temp dir (never the live home), then runs
 deploy/agt/restore_drill.py against the produced archive into a
-scratch restore home, and asserts every drill step passes —
-including the layout normalization (local.db moves from the
+scratch restore home, and asserts every drill step passes, including the layout normalization (local.db moves from the
 archive root to storage/local.db) and the void-excluded dashboard
 totals on the restored copy.
 
@@ -184,7 +183,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check("drill: sha256 sidecar exists next to the archive",
               os.path.isfile(archive + ".sha256"))
         # The archive stores local.db at its ROOT (the layout
-        # quirk the drill normalizes) — assert the fixture
+        # quirk the drill normalizes), assert the fixture
         # actually reproduces it.
         with tarfile.open(archive, "r:gz") as tf:
             names = tf.getnames()
@@ -281,11 +280,11 @@ with tempfile.TemporaryDirectory() as tmp:
               or any(n.startswith("restore-drill-")
                      and n.endswith(".md")
                      for n in os.listdir(restore_home)))
-        check("drill: layout normalized — local.db is at "
+        check("drill: layout normalized, local.db is at "
               "storage/local.db in the restored home",
               os.path.isfile(os.path.join(
                   restore_home, "storage", "local.db")))
-        check("drill: layout normalized — heartbeat is at "
+        check("drill: layout normalized, heartbeat is at "
               "run/heartbeat.json in the restored home",
               os.path.isfile(os.path.join(
                   restore_home, "run", "heartbeat.json")))

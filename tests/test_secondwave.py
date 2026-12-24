@@ -256,7 +256,7 @@ class ConfirmTests(unittest.TestCase):
             t += 60
             out = _poll(state, degen, mcap, t)
         self.assertEqual(len(out), 1)  # fired once
-        # the run continues — the consumed trough must not fire again
+        # the run continues, the consumed trough must not fire again
         for mcap in (800000.0, 850000.0, 900000.0):
             t += 60
             out = _poll(state, degen, mcap, t)

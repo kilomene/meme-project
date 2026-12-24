@@ -9,8 +9,7 @@ How it works: the live transport (``daemon/launch_scanner/reserves.
 rpc``) calls ``observe_live_call()`` after every logical call with
 the method, the provider that answered (``last_rpc_source()``:
 "helius" / "public-rpc" / None on failure), and the outcome. This
-module asks the router for its PURE decision (``route()`` —
-classification + candidate order, no transport, no network) and
+module asks the router for its PURE decision (``route()``, classification + candidate order, no transport, no network) and
 records one JSONL line:
 
     {"ts", "method", "workload", "helius_priority", "mode",
@@ -18,24 +17,23 @@ records one JSONL line:
      "agreement", "fallback_difference"}
 
 Agreement classes:
-- "exact" — the router's primary served the call.
-- "fallback_consistent" — the serving provider was in the router's
+- "exact", the router's primary served the call.
+- "fallback_consistent", the serving provider was in the router's
   candidate order but not primary (e.g. live fell back to public
   while the router's primary was Helius: the router's order
   contains public as a fallback, so the live behaviour is
   consistent with the router's plan).
-- "divergent" — the serving provider was NOT in the router's
+- "divergent", the serving provider was NOT in the router's
   candidate order at all (a real disagreement; needs a cause).
-- "no_serve" — nothing served the call (live failure); the router
+- "no_serve", nothing served the call (live failure); the router
   cannot be judged against a failure, so these are counted
   separately and never folded into the agreement rate.
-- "refused" — the router refused the workload (paid-gated /
+- "refused", the router refused the workload (paid-gated /
   unclassifiable); the live path should not have served it either.
 
 The journal is append-only under FOREX_AGENT_HOME
 (``acquisition_router_shadow.jsonl``); no key material is ever
-written. ``summarize()`` reads the journal and reports the rates
-— it is the evidence for the Phase 3 report, computed from the
+written. ``summarize()`` reads the journal and reports the rates, it is the evidence for the Phase 3 report, computed from the
 file, not from any process's memory.
 
 Fail-safety: the observer NEVER raises into the live path. The

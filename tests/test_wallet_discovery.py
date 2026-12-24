@@ -208,7 +208,7 @@ def test_run_discovery_end_to_end(home):
     assert out["runners_mined"] == 1
     assert out["wallets_scored"] == 2
     assert out["proposals"] == 2
-    # registry untouched — proposals only
+    # registry untouched, proposals only
     assert wd.load_proposals() and len(wd.load_proposals()) == 2
     # second run inside the throttle window does nothing
     out2 = wd.run_discovery(state, Degen(), runners, rpc=rpc,
@@ -278,7 +278,7 @@ class PagingRPC:
 
 def _deep_history(t0, n=250):
     """250 sigs newest-first; launch window lives at indexes 128..212,
-    deeper than any single page — the old code found nothing here."""
+    deeper than any single page, the old code found nothing here."""
     sigs, txs = [], {}
     for i in range(n):
         sig = "sig%03d" % i

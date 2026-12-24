@@ -2,10 +2,10 @@
 
 Helius is the SPECIALIZED provider: it receives ONLY workloads
 where its distinctive capabilities offer meaningful value. It must
-NOT become the default provider for ordinary RPC — routine reads
+NOT become the default provider for ordinary RPC, routine reads
 go through the router to Alchemy/Chainstack/public, never here.
 
-Parsed Streams (Helius docs, read 2026-11-22 — see
+Parsed Streams (Helius docs, read 2026-11-22, see
 ``~/workspace/reports/provider-capability-audit-2026-11-22.md`` and
 the Parsed Streams Quickstart, updated 2026-11-13):
 
@@ -15,15 +15,14 @@ the Parsed Streams Quickstart, updated 2026-11-13):
   **confirmed** commitment (the only supported commitment).
 * Methods: ``parsedTransactionSubscribe`` (filter + optional
   options), ``parsedTransactionUnsubscribe``, ``describeProgram``
-  (names the matcher compares against — instruction/role names must
+  (names the matcher compares against, instruction/role names must
   come from it, never guessed).
 * A filter needs at least one of ``programs`` or
   ``accounts.include``; fields combine with AND; unknown fields are
   rejected with -32602 (typos fail loudly). ``includeCpi`` defaults
   true (inner instructions eligible), ``includeFailed`` defaults
   false.
-* Options: ``commitment`` ("confirmed" only), ``details`` —
-  "full" (whole tx + ``matchedIndexes``), "matched" (hits only, no
+* Options: ``commitment`` ("confirmed" only), ``details``, "full" (whole tx + ``matchedIndexes``), "matched" (hits only, no
   index list), "raw" (matched instructions as position/programId/
   base58 data only, no decoded fields, no accountKeys).
 * Every notification carries the whole decoded transaction: named
@@ -34,10 +33,10 @@ the Parsed Streams Quickstart, updated 2026-11-13):
   one of three states: **decoded** (``decoded`` object with named
   args/accounts), **recognized** (adds a ``summary``), **undecoded**
   (``decoded`` null; ``rawData`` + ``rawAccounts`` instead).
-* ``blockTime`` is currently always null — never build on it.
+* ``blockTime`` is currently always null, never build on it.
   Swap amounts in ``parsedData`` are VENUE-REPORTED, not what the
   wallet actually received (Token-2022 transfer fees and other
-  deductions outside the swap are not accounted for) — compare
+  deductions outside the swap are not accounted for), compare
   token-account balances before/after for exact amounts.
 * Delivery is AT-MOST-ONCE with NO replay; the outbound buffer
   holds 2048 notifications, then the connection is closed. On
@@ -52,27 +51,26 @@ the Parsed Streams Quickstart, updated 2026-11-13):
 * ``describeProgram`` is served ONLY on the Parsed Streams
   endpoint, so it needs a SEPARATE connection from subscriptions.
 
-TRUST MODEL — the parsed representation is NOT assumed correct:
+TRUST MODEL, the parsed representation is NOT assumed correct:
 every parsed event carries a ``verification_status``. A stream
 event is ``parsed_unverified`` until the OWN decoder (see
 ``daemon/intelligence/decoders/``) has checked the same
 transaction from standard RPC and agreed on the facts that matter
 (signature, slot, fee, status, program-id multiset). A
 disagreement is recorded as a CONFLICT and is NEVER silently
-trusted — the parsed fields are flagged, not promoted. An event
+trusted, the parsed fields are flagged, not promoted. An event
 whose matched instructions are undecoded is ``undecoded``: the
 raw bytes are available, but no decoded claim is made about it.
 
 ROUTING: every subscription goes through the router first
-(``provider_router.route_stream("parsed_tx_stream")``) — P1 for
+(``provider_router.route_stream("parsed_tx_stream")``), P1 for
 ordinary priority, P0 for CRITICAL. The router is the ONLY place
 routing decisions live; this module never picks a provider itself.
 If the router refuses (Helius disabled/unconfigured), no socket
 is opened.
 
 KEYS: this module never reads a key file and never logs a URL.
-The WSS URL (which carries the key) is supplied by the caller —
-on AGT, by the deployment wiring that owns the Helius key — or the
+The WSS URL (which carries the key) is supplied by the caller, on AGT, by the deployment wiring that owns the Helius key, or the
 client reports unconfigured. ``wss_url`` is never printed, logged,
 or stored in stats.
 
@@ -130,7 +128,7 @@ RECONNECT_BASE_S = 2.0
 RECONNECT_MAX_S = 60.0
 
 # Program ids the bot cares about (public, well-known; canonical
-# values live in daemon/solana_ids.py — never redefine the literals
+# values live in daemon/solana_ids.py, never redefine the literals
 # here, Phase 2, D-01/D-04/D-05). Jupiter/Raydium/Orca are DEX-filter
 # only and stay local to this module.
 PUMP_PROGRAM_ID = _solana_ids.PUMP_PROGRAM_ID
@@ -143,7 +141,7 @@ TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
 SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
 
 # High-priority programs for the default DEX filter. Filtered
-# subscriptions ONLY — never every Solana transaction.
+# subscriptions ONLY, never every Solana transaction.
 DEX_PROGRAMS = (
     PUMP_PROGRAM_ID, PUMPSWAP_PROGRAM_ID, JUPITER_PROGRAM_ID,
     RAYDIUM_AMM_PROGRAM_ID, ORCA_WHIRLPOOL_PROGRAM_ID,
@@ -180,7 +178,7 @@ def laserstream_evaluation():
       0.1 MB streamed, 1 credit to open a connection. It serves the
       standard subscription methods (accountSubscribe,
       programSubscribe, logsSubscribe, signatureSubscribe,
-      slotSubscribe, ...) — RAW transactions/accounts, NOT decoded
+      slotSubscribe, ...), RAW transactions/accounts, NOT decoded
       ones. It cannot deliver named accounts, named instruction
       arguments, or transaction summaries, which is the whole point
       of the parsed-stream client. Use it (via the existing
@@ -188,10 +186,9 @@ def laserstream_evaluation():
       methods) only if a future need for raw high-volume
       subscription arises.
     * LaserStream WSS Helius extensions (``transactionSubscribe``,
-      enhanced ``accountSubscribe``) require Developer+ — PAID,
+      enhanced ``accountSubscribe``) require Developer+, PAID,
       out of the free-only program.
-    * LaserStream gRPC (Yellowstone) is Business $499/mo on mainnet
-      — PAID-GATED. No gRPC client is built, and none may be built
+    * LaserStream gRPC (Yellowstone) is Business $499/mo on mainnet, PAID-GATED. No gRPC client is built, and none may be built
       without an explicit paid decision by the operator.
     * Parsed Streams (``wss://fs-beta.helius-rpc.com``) is the
       decoded product and the correct transport here: 1 credit per
@@ -211,7 +208,7 @@ def laserstream_evaluation():
             "endpoint": "wss://mainnet.helius-rpc.com/?api-key=<key>",
             "cost": "2 credits per 0.1 MB streamed (uncompressed); "
                     "1 credit to open a connection",
-            "delivers": "standard Solana subscriptions only — RAW "
+            "delivers": "standard Solana subscriptions only, RAW "
                         "transactions/accounts, NO decoding",
             "use": "not the parsed-stream transport; raw subscription "
                    "needs only, via websocket_manager",
@@ -220,7 +217,7 @@ def laserstream_evaluation():
             "included_on_free": False,
             "status": "PAID (Developer+)",
             "note": "transactionSubscribe / enhanced accountSubscribe "
-                    "are NOT on Free — out of scope",
+                    "are NOT on Free, out of scope",
         },
         "laserstream_grpc": {
             "included_on_free": False,
@@ -245,12 +242,12 @@ def build_filter(programs=None, instruction_names=None,
                  accounts_include=None, accounts_roles=None,
                  include_cpi=True, include_failed=False):
     """Build a Parsed Streams filter dict, enforcing the documented
-    limits. Raises ValueError on any violation — a bad filter must
+    limits. Raises ValueError on any violation, a bad filter must
     fail HERE, not as a silent no-match on the server.
 
     At least one of ``programs`` or ``accounts_include`` is required
     (server rule). Fields combine with AND. Instruction/role names
-    must come from ``describeProgram`` — this function cannot check
+    must come from ``describeProgram``, this function cannot check
     that, but it refuses empty strings and non-string entries.
     """
     programs = list(programs or [])
@@ -310,7 +307,7 @@ def build_filter(programs=None, instruction_names=None,
 def validate_filter(filt):
     """Validate an already-built filter dict. Returns a list of
     problems (empty = valid). Unknown top-level fields are a
-    problem — the server rejects them with -32602, so catching them
+    problem, the server rejects them with -32602, so catching them
     here saves a round trip."""
     problems = []
     if not isinstance(filt, dict):
@@ -352,7 +349,7 @@ def pumpswap_filter(include_failed=False):
 
 def dex_filter(include_failed=False):
     """High-priority DEX programs: Pump.fun, PumpSwap, Jupiter,
-    Raydium AMM, Orca Whirlpool. Filtered only — never the full
+    Raydium AMM, Orca Whirlpool. Filtered only, never the full
     Solana transaction stream."""
     return build_filter(programs=list(DEX_PROGRAMS),
                         include_failed=include_failed)
@@ -392,12 +389,12 @@ def _instruction_state(ix):
 def normalize_parsed_transaction(value):
     """Normalize one parsed transaction (the ``value`` of a
     ``parsedTransactionNotification``, or one entry of a Parsed
-    Events API response — the two products share the shape) into
+    Events API response, the two products share the shape) into
     the module's event dict.
 
     Returns None when the value is not a recognizable parsed
     transaction. Every event carries ``verification_status``:
-    ``parsed_unverified`` by default — the parsed representation
+    ``parsed_unverified`` by default, the parsed representation
     is NEVER presented as verified. ``undecoded`` when every
     matched instruction is undecoded (no decoded claim is made).
     """
@@ -465,7 +462,7 @@ def parse_notification(message):
     "subscribe_ack" (payload = {"local_id", "server_id"}),
     "unsubscribe_ack" (payload = {"local_id", "result"}),
     "error" (payload = {"local_id", "code", "message"}),
-    "ignored" (payload = None — e.g. a describeProgram response
+    "ignored" (payload = None, e.g. a describeProgram response
     on the subscription connection, or an unrecognised frame).
     """
     if not isinstance(message, dict):
@@ -496,7 +493,7 @@ def parse_notification(message):
 
 def extract_transfers(event):
     """SOL + token transfers from a normalized parsed event, in one
-    list. Amounts are VENUE-REPORTED (see module docstring) — exact
+    list. Amounts are VENUE-REPORTED (see module docstring), exact
     amounts received need a before/after token-balance comparison.
     Each entry: {"kind": "sol"|"token", "from", "to", "amount",
     "mint" (token only), "authority"}. Entries with a missing
@@ -534,16 +531,16 @@ def verify_with_own_decoder(event, raw_tx, decoder=None):
 
     ``decoder`` defaults to
     ``daemon.intelligence.decoders.solana_transaction.decode_transaction``
-    (imported lazily — decoders never import the launch_scanner
+    (imported lazily, decoders never import the launch_scanner
     monolith). Returns a NEW event dict (the input is not mutated)
     with ``verification_status`` set to one of:
 
-    * "verified" — signature, slot, fee, status and the program-id
+    * "verified", signature, slot, fee, status and the program-id
       multiset all agree with the own decode.
-    * "conflict" — at least one compared fact disagrees. The
+    * "conflict", at least one compared fact disagrees. The
       ``verification_notes`` name every disagreement; the parsed
       fields are flagged, NEVER silently trusted or overwritten.
-    * "unverifiable" — the own decoder could not decode the raw
+    * "unverifiable", the own decoder could not decode the raw
       transaction confidently (validation_status "unknown"), so no
       verdict is possible either way.
 
@@ -628,8 +625,7 @@ class HeliusParsedStreamClient:
     router-checked, max 25/connection); ``connect()`` opens the
     socket; on disconnect ``run_forever()`` reconnects with backoff
     and re-issues every wanted subscription (resume: ``last_slot``
-    is recorded so the RPC backfill caller knows where to resume —
-    the stream itself never replays). ``stop()`` closes cleanly.
+    is recorded so the RPC backfill caller knows where to resume, the stream itself never replays). ``stop()`` closes cleanly.
 
     The transport is injected as ``ws_factory(url, on_message,
     on_error, on_close, on_open)`` (same shape as websocket_manager)
@@ -643,7 +639,7 @@ class HeliusParsedStreamClient:
     reconnect) ONLY from ``on_open``. ``connect()`` merely constructs
     the transport; the old code set ``connected = True`` right after
     the factory returned and sent subscriptions on a socket whose
-    handshake had never run — the sends failed silently while the
+    handshake had never run, the sends failed silently while the
     client reported healthy.
     """
 
@@ -660,7 +656,7 @@ class HeliusParsedStreamClient:
         # handshake 429 is recorded to the flock-guarded store, so
         # the counts survive a process restart. Without it the
         # in-memory counters below are the only record (the old
-        # behaviour — kept for tests that construct the client
+        # behaviour, kept for tests that construct the client
         # standalone). Recording never raises and never blocks the
         # stream: a store failure is logged once per call site.
         self._usage_store = usage_store
@@ -697,8 +693,7 @@ class HeliusParsedStreamClient:
         """Ask the router whether a parsed stream may be opened.
         Returns the router's route_stream() decision dict. When no
         router was injected, a standalone decision is built from
-        the router module's pure function with helius enabled —
-        callers that own a router should always inject it."""
+        the router module's pure function with helius enabled, callers that own a router should always inject it."""
         if self._router is not None:
             return self._router.route_stream(PARSED_TX_STREAM,
                                              priority=priority)
@@ -804,7 +799,7 @@ class HeliusParsedStreamClient:
         """A consumer verified one received event against the own
         decoder. Increments the in-memory counter AND the persistent
         store (D-07). Previously events_verified was never
-        incremented anywhere — only initialised and reported — so
+        incremented anywhere, only initialised and reported, so
         the counter was permanently zero; this is the increment
         site."""
         self.events_verified += 1
@@ -899,10 +894,10 @@ class HeliusParsedStreamClient:
 
     def connect(self):
         """Construct the transport (one attempt). Returns True when
-        the transport was constructed — NOT when the connection is
+        the transport was constructed, NOT when the connection is
         open. The handshake completes asynchronously: ``connected``
         stays False until ``_on_open`` fires (driven by the
-        transport's run loop — for the default factory that is
+        transport's run loop, for the default factory that is
         ``WebSocketApp.run_forever``, called by ``run_forever``).
         Subscriptions are sent from ``_on_open`` only, never from
         here. Refuses when unconfigured (no URL) or when the router
@@ -942,7 +937,7 @@ class HeliusParsedStreamClient:
         """Where a reconnect resumes from. The stream never replays:
         the gap (if any) is recovered by RPC backfill from
         ``last_slot``. ``last_slot`` None means no event was ever
-        received on this client — backfill has no anchor."""
+        received on this client, backfill has no anchor."""
         return {"last_slot": self.last_slot,
                 "reconnects": self.reconnects,
                 "events_received": self.events_received,

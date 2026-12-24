@@ -11,10 +11,10 @@ real even though the money is paper:
   debited from cash at entry; leg proceeds return to cash only when the
   position fully closes (cash settles at finalize).
 - If cash < $1.00 the account stops entering: state "bankroll_exhausted".
-  Losses are final — the record is never rewritten.
+  Losses are final, the record is never rewritten.
 - Honest fills (fills.py) and per-chain tx costs (chain_costs.py) are
   charged exactly like the mirror, including the pre-registered 25%
-  cost gate — Ethereum is COST-BLOCKED at $1 notional, and that is a
+  cost gate, Ethereum is COST-BLOCKED at $1 notional, and that is a
   finding of this account, not a bug.
 - Exits are the user's ladder, identical constants to mirror.py:
   50% @ 2.0x, 25% @ 3.0x, final 25% on a 30% trailing stop, -50% hard
@@ -26,7 +26,7 @@ byte-offset watermark persisted in the ledger, plus a bounded set of
 processed line hashes so a bus rotation (the bus is bounded and
 rewritten by publish()) can never replay an old card into a new entry.
 
-Killswitch lane "ceo": pre-registered halt — negative rolling expectancy
+Killswitch lane "ceo": pre-registered halt, negative rolling expectancy
 after 15 closes halts entries (same rule as the mirror lanes). A halt
 stops entries only; open positions keep exiting and the bus is untouched.
 
@@ -64,8 +64,7 @@ except Exception:
     except Exception:
         _HAS_DEPS = False
 
-# Tamper-evident verdict ledger (2026-10-23): fail-soft import —
-# journaling must never break trading.
+# Tamper-evident verdict ledger (2026-10-23): fail-soft import, # journaling must never break trading.
 try:
     from daemon.launch_scanner import verdict_ledger as _verdict_ledger
 except Exception:
@@ -75,7 +74,7 @@ except Exception:
         _verdict_ledger = None  # type: ignore
 
 # F2 sustained-unquotability exit (2026-10-23, user-approved) +
-# the direct-reserve cross-probe it needs: fail-soft imports — a
+# the direct-reserve cross-probe it needs: fail-soft imports, a
 # missing module leaves the pre-F2 behavior byte-identical.
 try:
     from daemon.launch_scanner import f2 as _f2
@@ -88,8 +87,7 @@ except Exception:
         _f2 = None  # type: ignore
         _reserves = None  # type: ignore
 
-# Jupiter Price v3 for exit pricing (2026-11-17): fail-soft import —
-# a missing module leaves the pre-Jupiter behavior byte-identical.
+# Jupiter Price v3 for exit pricing (2026-11-17): fail-soft import, # a missing module leaves the pre-Jupiter behavior byte-identical.
 # See jup_price.py: free, no key, batchable; graduated tokens only.
 try:
     from daemon.launch_scanner import jup_price as _jup
@@ -99,7 +97,7 @@ except Exception:
     except Exception:
         _jup = None  # type: ignore
 
-# Decision memory (2026-11-17): fail-soft import — a missing
+# Decision memory (2026-11-17): fail-soft import, a missing
 # module changes nothing. Lessons are advisory context for CEO
 # auto-tune only: ``lessons_context(lane)`` returns the top
 # lessons as a text block. They NEVER gate entries or exits.
@@ -114,7 +112,7 @@ except Exception:
 
 def lessons_context(lane="grad_select", n=5):
     """Top decision-memory lessons for ``lane`` as a text block,
-    for CEO auto-tune to read. Advisory only — never a filter,
+    for CEO auto-tune to read. Advisory only, never a filter,
     never a gate. Never raises."""
     try:
         if _lessons is not None:
@@ -150,7 +148,7 @@ MAX_OPEN = 10
 COOLDOWN_S = 24 * 3600    # a closed mint rests 24h before re-entry
 LANE = "ceo"
 
-# The user's ladder — identical constants to mirror.py (post-revert).
+# The user's ladder, identical constants to mirror.py (post-revert).
 LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0   # sell half at 2x
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # half the remainder at 3x
 LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30   # final quarter on 30% trailing stop
@@ -167,7 +165,7 @@ HL_INFO = "https://api.hyperliquid.xyz/info"
 # first 17 entries, and every one of those coins died 10-30 minutes
 # after the card fired (registry record for all six wallets: 0 wins).
 # This began as a hard exclusion; the user's order later the same day
-# ("trade the highest signal") superseded it — KIMCHI was a pack card
+# ("trade the highest signal") superseded it, KIMCHI was a pack card
 # AND the day's top signal. The pack set is now used for LOGGING only:
 # the entry decision belongs to the runner gate (_runner_gate), which
 # judges the live tape instead of the wallet name.
@@ -192,11 +190,11 @@ def _is_pack_convergence(sig):
 
 # Runner gate at entry (user order 2026-10-21, supersedes the pack
 # exclusion above as the ENTRY rule): the CEO account's day-1 bleed came
-# from entering convergence cards at birth size — the coins rugged in
+# from entering convergence cards at birth size, the coins rugged in
 # minutes, before any exit rung could matter. The pack exclusion tried
 # to fix that by wallet name, but it also blocks the pack's genuine
 # runners (KIMCHI: pack-bought at graduation, carded at $6.05M mcap /
-# ~$320k liq, +2.3x after the card) — and the user's standing order is
+# ~$320k liq, +2.3x after the card), and the user's standing order is
 # to trade the highest signals. The gate judges the TAPE, not the name:
 # a Solana card is entered only when the LIVE tape at entry moment is
 # runner-grade per the standing rule ($25k liq / $50k mcap / rising
@@ -229,7 +227,7 @@ def _fresh_tape(chain, mint):
 
 # Consecutive confirmation (2026-10-21, warp-id pattern adopted from
 # the GitHub ecosystem sweep): a single DexScreener print can be a
-# stale or spike read — the pool that looks runner-grade on one fetch
+# stale or spike read, the pool that looks runner-grade on one fetch
 # is mid-rug on the next. The gate therefore requires the tape to pass
 # on RUNNER_CONFIRM_READS consecutive fresh reads, one rt_sync cadence
 # apart. Fail-closed throughout: a degraded or unknown confirmation
@@ -295,7 +293,7 @@ def _runner_gate(chain, mint):
 
 def _gate_tape_stamp():
     """Journaling-only: the confirming runner-gate tape read as a
-    compact entry_features sub-record — the REAL entry-time tape
+    compact entry_features sub-record, the REAL entry-time tape
     values (m5 buys/sells/volume, momentum, liquidity, mcap, venue)
     this lane itself measured when it decided to enter. Only fields
     the tape actually carries are stamped: the GeckoTerminal
@@ -469,14 +467,14 @@ def _http_json(url, timeout=12, payload=None):
 
 # Entry-quote repair (2026-10-21 autopsy): cards were passing the
 # consecutive-confirmation runner gate and then skipping "no live
-# quote" ~0.4s later (Grok in BOTH lanes, Speed in mirror — Speed's
+# quote" ~0.4s later (Grok in BOTH lanes, Speed in mirror, Speed's
 # quote then worked 60s later in ceo). Two defects vs the gate's tape
 # read (sources.dexscreener_batch_stats):
 #   1. quote_price read pairs[0] blindly, while the gate selects the
-#      HIGHEST-LIQUIDITY pair — a fresh graduation's first-listed pair
+#      HIGHEST-LIQUIDITY pair, a fresh graduation's first-listed pair
 #      can be the stale/unpriced one.
 #   2. _http_json is a single bare-urllib attempt (no retry, no curl),
-#      while the gate's fetcher is curl-first with retries/backoff — a
+#      while the gate's fetcher is curl-first with retries/backoff, a
 #      transient 429/proxy drop was treated as a final "no quote".
 # The quote path now selects pairs exactly like the gate, falls back
 # to the gate's own tape read, and retries the pairs fetch once after
@@ -488,7 +486,7 @@ _LAST_QUOTE_DETAIL = ""
 
 def _ds_pairs_price(pairs):
     """(price, note): price of the highest-liquidity pair that carries
-    one — the same selection rule as the gate's tape (sources.py)."""
+    one, the same selection rule as the gate's tape (sources.py)."""
     if not isinstance(pairs, list) or not pairs:
         return 0.0, "no pairs returned"
     best_px, best_liq, priced = 0.0, -1.0, 0
@@ -510,7 +508,7 @@ def _ds_pairs_price(pairs):
 
 
 def _quote_detail(chain, mint, spot_index=None):
-    """(price, trail): quote via, in order — best-pair selection on the
+    """(price, trail): quote via, in order, best-pair selection on the
     tokens/v1 fetch, the gate's tape read as fallback, one bounded
     retry of the pairs fetch. Trail is plain-language, for skip logs."""
     global _LAST_QUOTE_DETAIL
@@ -524,7 +522,7 @@ def _quote_detail(chain, mint, spot_index=None):
     if not ds:
         _LAST_QUOTE_DETAIL = "no dexscreener chain for %s" % chain
         return 0.0, _LAST_QUOTE_DETAIL
-    # tokens/v1/<chain>/<mint> — the /latest/dex/tokens/ route drops
+    # tokens/v1/<chain>/<mint>, the /latest/dex/tokens/ route drops
     # through this VM's egress proxy (same note as mirror.py).
     url = "https://api.dexscreener.com/tokens/v1/%s/%s" % (ds, mint)
     trail = []
@@ -533,7 +531,7 @@ def _quote_detail(chain, mint, spot_index=None):
     if px <= 0:
         # Tape fallback: the runner gate just priced this mint through
         # sources.py (curl + retries, max-liquidity pair). If the tape
-        # carries a price, the entry quote uses it — fills.py still
+        # carries a price, the entry quote uses it, fills.py still
         # applies adverse slippage vs it, nothing is fabricated.
         st = _fresh_tape(chain, mint)
         tpx = float((st or {}).get("price_usd") or 0) if st else 0.0
@@ -559,7 +557,7 @@ def _quote_detail(chain, mint, spot_index=None):
 def quote_price(chain, mint, spot_index=None):
     """Live quoted price in USD. 0.0 only when NO source can price the
     mint (caller skips). Attempts are journaled in _LAST_QUOTE_DETAIL.
-    Also used by exit polling: 0 still means 'unknown — skip this
+    Also used by exit polling: 0 still means 'unknown, skip this
     cycle', never a fabricated price."""
     try:
         return _quote_detail(chain, mint, spot_index)[0]
@@ -572,7 +570,7 @@ def _is_graduated_solana(pos):
 
     Jupiter Price v3 lists graduated (Raydium/PumpSwap) tokens; a
     pre-graduation bonding-curve token has no v3 entry, so v3 must
-    never be tried for it — the Helius curve/reserves path stays
+    never be tried for it, the Helius curve/reserves path stays
     the fallback there. Markers, in order: an explicit graduated
     flag, a graduation block in the entry snapshot (the grad lanes'
     shape), or a graduation source. Anything else is NOT treated
@@ -681,13 +679,13 @@ def _consider_card(sig):
     if not mint:
         return _skip(mint, "no mint")
 
-    # Killswitch halt stops entries only — never the bus, never exits.
+    # Killswitch halt stops entries only, never the bus, never exits.
     # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state error.
     if not _ks.gate(LANE):
         return _skip(mint, "ceo lane halted by killswitch")
 
     # Runner gate (2026-10-21): Solana entries must be runner-grade on
-    # the live tape RIGHT NOW — this replaces the farmed-pack exclusion
+    # the live tape RIGHT NOW, this replaces the farmed-pack exclusion
     # as the entry rule (see _runner_gate). Pack cards at runner grade
     # are admitted and logged for their own ledger record.
     ok_gate, why_gate = _runner_gate(chain, mint)
@@ -755,7 +753,7 @@ def _consider_card(sig):
     evidence = sig.get("evidence") or {}
     # Journaling only: the gate's confirming tape read (real
     # entry-time buys/sells/liquidity/mcap) rides into
-    # entry_features — for sources whose cards publish placeholder
+    # entry_features, for sources whose cards publish placeholder
     # fields it is the only real entry record the close will carry.
     gate_tape = _gate_tape_stamp()
     pos = {
@@ -768,7 +766,7 @@ def _consider_card(sig):
         # Position-level peak over poll-observed prices, seeded with
         # the entry fill. Persisted on closes as peak_mult so
         # round-tripper leakage is measurable (added 2026-10-20,
-        # mirroring mirror.py — closes previously carried no peak).
+        # mirroring mirror.py, closes previously carried no peak).
         "peak_price": filled,
         "tokens": tokens, "gas_in_usd": round(gas_in, 6),
         "legs": {
@@ -808,7 +806,7 @@ def _consider_card(sig):
     }
 
     # Authoritative section: dedupe + bankroll + cap re-checked under
-    # the same lock that debits cash and inserts the position — a crash
+    # the same lock that debits cash and inserts the position, a crash
     # or a racing cycle can never double-enter or overdraw.
     with _ledger_lock():
         d = _read()
@@ -876,7 +874,7 @@ def _process_bus(out):
     except Exception:
         return out
     if size < offset:
-        # Bus was bounded/rewritten smaller — rescan from 0; the seen
+        # Bus was bounded/rewritten smaller, rescan from 0; the seen
         # hashes + position/cooldown dedupe make replays harmless.
         logger.warning("ceo bus shrank (%d < %d); rescanning from 0",
                        size, offset)
@@ -889,7 +887,7 @@ def _process_bus(out):
     text = chunk.decode("utf-8", "replace")
     lines = text.split("\n")
     # Last element is "" when the chunk ends with a newline (complete);
-    # otherwise it is a partial line — hold it back for the next cycle.
+    # otherwise it is a partial line, hold it back for the next cycle.
     complete = lines[:-1]
     consumed_bytes = 0
     new_seen = {}
@@ -946,7 +944,7 @@ def _close_leg(pos, leg_key, exit_price, reason):
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
             # F5 (2026-10-23): exit-time liquidity beats the entry
-            # snapshot — pools drain between entry and exit.
+            # snapshot, pools drain between entry and exit.
             pos.get("last_liquidity")
             or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
@@ -961,8 +959,7 @@ def _close_leg(pos, leg_key, exit_price, reason):
 
 
 def _close_remaining(pos, exit_price, reason):
-    """Close all remaining legs as ONE combined exit (one tx cost) —
-    same rule as mirror.py (audit 2026-10-18)."""
+    """Close all remaining legs as ONE combined exit (one tx cost), same rule as mirror.py (audit 2026-10-18)."""
     chain = pos["chain"]
     open_legs = [k for k in ("a", "b", "c") if not pos["legs"][k]["done"]]
     if not open_legs:
@@ -974,7 +971,7 @@ def _close_remaining(pos, exit_price, reason):
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
             # F5 (2026-10-23): exit-time liquidity beats the entry
-            # snapshot — pools drain between entry and exit.
+            # snapshot, pools drain between entry and exit.
             pos.get("last_liquidity")
             or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
@@ -994,7 +991,7 @@ def _close_remaining(pos, exit_price, reason):
 
 def _peak_fields(pos):
     """Peak price/multiple for the close record, from RECORDED prices
-    only — never fabricated. Identical semantics to mirror.py: tracked
+    only, never fabricated. Identical semantics to mirror.py: tracked
     positions report their running poll-observed peak
     (peak_source="tracked"); positions opened before tracking existed
     report the max of their recorded prices (leg C peak + realized
@@ -1062,7 +1059,7 @@ def _finalize(d, mint, pos, closed_reason):
     }
     rec.update(_peak_fields(pos))
     # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
-    # branch — its presence is the unmistakable marker, copied into
+    # branch, its presence is the unmistakable marker, copied into
     # the record and the verdict-ledger payload below.
     if pos.get("_f2"):
         rec["f2"] = dict(pos["_f2"])
@@ -1108,7 +1105,7 @@ def _poll_exits(price_fn):
     # Phase 2: fetch quotes (no lock). HL prices reuse mirror's path:
     # one spotMetaAndAssetCtxs fetch per cycle, keyed by spot index.
     # Jupiter v3 (2026-11-17) is the first exit source for GRADUATED
-    # Solana tokens only — one batched call for the whole open set,
+    # Solana tokens only, one batched call for the whole open set,
     # 12s cache in jup_price, no Helius. A caller price_fn still
     # wins when it prices the mint; a mint v3 does not know (a
     # pre-graduation curve token) falls through to the pre-Jupiter
@@ -1157,7 +1154,7 @@ def _poll_exits(price_fn):
             px = 0.0
             quote_src[mint] = ""
         # F2 cross-probe (2026-10-23): aggregator dark on an ARMED
-        # Solana position — before anyone may call it unquotable,
+        # Solana position, before anyone may call it unquotable,
         # the direct pool reserves get their say (the same source
         # grad's phase 2 and rt_sync's pushed pricing already use).
         # A live reserve price makes the position quotable and is
@@ -1188,7 +1185,7 @@ def _poll_exits(price_fn):
                 if px <= 0:
                     # F2 (2026-10-23): an ARMED position dark across
                     # every source for a sustained stretch exits at
-                    # its last real observed price, stamped — instead
+                    # its last real observed price, stamped, instead
                     # of waiting for the first post-rug dust print.
                     # Never-armed positions keep the exact pre-F2
                     # behavior below (incl. the 24h backstop).
@@ -1203,7 +1200,7 @@ def _poll_exits(price_fn):
                         closes.append(_finalize(
                             d, mint, pos, _f2.F2_REASON))
                         continue
-                    # Unknown price: skip this cycle — but past the 24h
+                    # Unknown price: skip this cycle, but past the 24h
                     # backstop an unquotable token is dead, so finalize
                     # at 0 (same rule mirror.py adopted 2026-10-19).
                     if now - pos["entry_ts"] > TIME_STOP_H * 3600:

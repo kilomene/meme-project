@@ -8,7 +8,7 @@ one WARNING per lane per 24h, never halts an elevated-but-not-halting
 lane, halt path unchanged with enriched HALT event).
 
 No network, no live state (a temp home isolates everything).
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import sys, os, tempfile, json, time
 # Isolate state
@@ -203,7 +203,7 @@ check("HALT event reason is the halt_reason",
 res = ks.check_lane("nadir")
 check("halted lane stays halted", res["action"] == "halted")
 
-# 8. Corrupt state (LAST — nothing after this touches state):
+# 8. Corrupt state (LAST, nothing after this touches state):
 # risk_report never raises and reports low / would_halt False;
 # fail-closed is_halted behaviour is unchanged.
 with open(ks.STATE_FILE, "w") as _f:

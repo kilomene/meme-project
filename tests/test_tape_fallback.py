@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GeckoTerminal fallback tape (2026-10-21): when DexScreener is dark,
 the tape (runner gates, entry quotes, rt_sync, rescore) must still be
-served from GeckoTerminal with the SAME dict shape — and when both are
+served from GeckoTerminal with the SAME dict shape, and when both are
 dark the behavior must be identical to today (skip, naming both).
 
 Plain-script test style like the other suite files (sys.exit at the

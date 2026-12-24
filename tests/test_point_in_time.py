@@ -9,7 +9,7 @@ two research scripts (scripts/bear-calibrate, scripts/ab-forward-report):
     with both timestamps named in human-readable form; empty training
     set (None end) passes.
   * split_training_before_forward: exact training/excluded counts on a
-    fixture straddling the window start — boundary close (== start)
+    fixture straddling the window start, boundary close (== start)
     excluded, after-start excluded, undated excluded (fail-closed),
     before-start kept; no forward window recorded -> nothing excluded.
   * training_window: exact (earliest, latest, n); empty -> (None, None, 0).
@@ -22,7 +22,7 @@ two research scripts (scripts/bear-calibrate, scripts/ab-forward-report):
     as verified 2026-11-17); missing ts -> None.
   * resolved_at present on generated lessons: every lesson and the
     payload carry resolved_at == newest settled close_ts.
-  * bear-calibrate wiring: fixture ledger + ab_forward.json — forward
+  * bear-calibrate wiring: fixture ledger + ab_forward.json, forward
     closes excluded with exact counts, training window reported,
     main() exits 0 and prints the window/exclusion lines; no forward
     file -> exit 0 with no exclusion.
@@ -32,7 +32,7 @@ two research scripts (scripts/bear-calibrate, scripts/ab-forward-report):
     check line.
 
 No network, no live ledgers (all fixtures are in-memory or in temp
-dirs). Plain script — run directly, not via pytest.
+dirs). Plain script, run directly, not via pytest.
 """
 import contextlib
 import importlib.util
@@ -340,7 +340,7 @@ check("ab-forward-report: pre-window close never counted (total 2)",
       "A 1 closes" in _out3 and "A+B 1 closes" in _out3)
 check("ab-forward-report: point-in-time check line printed with OK",
       "point-in-time check: 2 forward closes counted" in _out3
-      and ">= window start — OK" in _out3)
+      and ">= window start, OK" in _out3)
 check("ab-forward-report: summarize counts only entry_ts >= start",
       RPT.summarize([_rpt_close("F1", START, "A", 1.0),
                      _rpt_close("PRE", START - 1.0, "A", 1.0)],

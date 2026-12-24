@@ -1,7 +1,7 @@
 """Safe batch 2 (2026-10-09): six measurement/display-only modules.
 
 second_wallet, dust_holders, liquidity_mirage, spoof_walls,
-copy_copiers, narrative_cluster — plus wiring (card lines, weekly
+copy_copiers, narrative_cluster, plus wiring (card lines, weekly
 review) and the CRITICAL no-behavior-change guarantees:
 
   - none of the six modules can reach entry/exit/gate/sizing code
@@ -9,7 +9,7 @@ review) and the CRITICAL no-behavior-change guarantees:
   - every module fails soft and records "unknown" honestly instead of
     guessing.
 
-No network — all HTTP/RPC is faked. Nothing touches the real
+No network, all HTTP/RPC is faked. Nothing touches the real
 ~/.forex-agent runtime tree: explicit tmp paths are passed everywhere.
 """
 
@@ -391,7 +391,7 @@ class NoBehaviorChangeTest(unittest.TestCase):
 
     def test_no_gate_verdicts(self):
         # None of the six modules may emit allow/block/hold/drop
-        # decisions — only display/measurement verdicts.
+        # decisions, only display/measurement verdicts.
         base = Path(__file__).resolve().parent.parent / \
             "daemon" / "launch_scanner"
         for mod in self.MODULES:

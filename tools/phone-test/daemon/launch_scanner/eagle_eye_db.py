@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Eagle Eye database: SQLite (WAL mode) shared data layer.
 
-SILENT data layer — no signals, no Telegram, no trading.
+SILENT data layer, no signals, no Telegram, no trading.
 Scanner writes here; lanes (degen v2, steady, smart-watcher) read here.
 
 Schema:
@@ -13,7 +13,7 @@ Schema:
 
 Lifecycle: NEW → WATCHLIST → CANDIDATE → COOLDOWN → DEAD → BLACKLISTED
 
-Stages (3-engine ownership — each engine owns one stage, no coordination needed):
+Stages (3-engine ownership, each engine owns one stage, no coordination needed):
 - 'new': owned by eagle-eye-discovery (new launches)
 - 'trending': owned by eagle-eye-momentum (momentum tracking)
 - 'established': owned by eagle-eye-smartflow (smart money flows)

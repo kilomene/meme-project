@@ -5,8 +5,7 @@ Covers the grad.py wiring of pieces orig-3 + new-3 (advanced build,
 2026-11-21): the journal-only LimitModel notes every exit-eval quote
 on the live quote path, the cover layer journals TAKE_PROFIT /
 CUT_COVER decisions, and both ride into the close record via
-_finalize. Neither gates an exit: the live ladder is untouched —
-a 2.05x quote still banks leg A live, and a 0.49x quote still
+_finalize. Neither gates an exit: the live ladder is untouched, a 2.05x quote still banks leg A live, and a 0.49x quote still
 hard-stops. No network: every feed is stubbed. Temp ledger only.
 """
 import os

@@ -2,7 +2,7 @@
 """Realistic per-hour trading costs from the data itself (stdlib only).
 
 Flat 0.2% round-trip is a simplification: spreads are wider in quiet,
-illiquid hours — which can kill exactly the time windows being hunted.
+illiquid hours, which can kill exactly the time windows being hunted.
 This module estimates the effective spread per hour-of-day with the
 Corwin-Schultz (2012) high-low spread estimator, then adds retail taker
 fees to get an honest per-hour round-trip cost.
@@ -13,7 +13,7 @@ Corwin-Schultz, for consecutive periods t, t+1 with highs H and lows L:
     alpha = (sqrt(2*beta) - sqrt(beta)) / (3 - 2*sqrt(2)) - sqrt(gamma / (3 - 2*sqrt(2)))
     S     = 2*(e^alpha - 1) / (1 + e^alpha)   (0 if alpha < 0)
 
-For hour h we use the adjacent-hour pair (h, h+1) on each day — the spread
+For hour h we use the adjacent-hour pair (h, h+1) on each day, the spread
 relevant to trading during hour h. Round-trip cost_h = S_h + 2 * taker_fee.
 """
 import datetime

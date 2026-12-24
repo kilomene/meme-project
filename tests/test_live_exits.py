@@ -6,7 +6,7 @@
 DIFF TEST: the live exit evaluator (live_select.make_live_engine,
 real swaps via a fake executor) is driven poll-by-poll over the
 same synthetic price series as paper grad.py, and the leg-firing
-events must match exactly — same legs, same polls, same reasons.
+events must match exactly, same legs, same polls, same reasons.
 Close PRICES are NOT compared: paper models an adverse fill +
 gas per leg, live records the executed amounts; the test asserts
 live realized == the fake's executed (perfect-fill) amounts and
@@ -16,7 +16,7 @@ difference.
 Documented divergence (F2 dark-quote exit): paper banks the
 position at its last real price the moment F2 fires; live cannot
 sell an unquotable token, so the swap attempt fails with no_route
-and the position stays open — the F2 decision re-fires on the
+and the position stays open, the F2 decision re-fires on the
 next dark poll and the sale executes when a route returns. The
 same holds for the 24h-unquotable backstop: paper writes the
 position off at $0, live keeps holding the tokens until a route

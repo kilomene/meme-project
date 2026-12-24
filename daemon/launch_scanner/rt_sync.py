@@ -1,38 +1,37 @@
 """Realtime sync layer (2026-10-21, user directive: "build a realtime
 advance syncing into the system").
 
-Why this exists: every hop in the pipeline used to run on a slow poll —
-the CEO lane checks the bus every 120s, mirror/CEO exits quote every
+Why this exists: every hop in the pipeline used to run on a slow poll, the CEO lane checks the bus every 120s, mirror/CEO exits quote every
 120s. Day-1's ugliest closes (positions realized at 0.003x-0.008x) were
 coins that rugged BETWEEN exit polls, straight through the -50% hard
 stop: the ladder was right, the clock was wrong.
 
 What this layer does:
-  * Maintains a single LIVE TAPE over the watched set — every mint the
+  * Maintains a single LIVE TAPE over the watched set, every mint the
     system currently cares about: open CEO/mirror positions, open
     steady/stacker positions (tape only), and bus mints from the last
     2h (digest/promotion candidates, so their peaks are tick-grade).
   * Refreshes the tape every ~5s from DexScreener's batch endpoint
-    (one call covers 30 mints; ~12 calls/min — inside the free tier),
+    (one call covers 30 mints; ~12 calls/min, inside the free tier),
     with a GeckoTerminal fallback per mint when DexScreener is dark
     (sources.tape_batch_stats; both dark = skip, as before).
   * Drives the lanes' OWN exit machinery event-style: whenever an open
     position's tape price moves, it calls mirror.poll_exits /
     ceo.poll_exits with a tape-backed price_fn. All ladder logic,
-    locking and ledger mutation stay inside those modules — this layer
+    locking and ledger mutation stay inside those modules, this layer
     only supplies fresh prices and timing. The 120s daemons remain as
     backstop and keep full ownership of chains the tape doesn't cover.
 
 Free-only, by the codebase's standing rule: PumpPortal's trade streams
 (subscribeTokenTrade) are a PAID tier and pumpportal.py refuses them by
-design — they are not used here. DexScreener batch is the free realtime
+design, they are not used here. DexScreener batch is the free realtime
 source; prices are the same USD quotes every other consumer reads.
 
 Safety contract of the tape price_fn: it returns a price ONLY when the
 tape row is fresh (<= FRESH_S old). Stale or unknown -> 0.0, which the
 exit engines already treat as "skip this cycle". A dead tape can never
 fabricate a price. HL positions always get 0.0 here (no DexScreener
-tape) — their own daemons price them from HL marks as before.
+tape), their own daemons price them from HL marks as before.
 
 Never raises out of its public functions.
 """
@@ -162,7 +161,7 @@ class Tape:
             "mcap": float(stats.get("usd_market_cap") or 0),
             "ts": float(now),
             # tape_source (2026-10-21): names the venue this price was
-            # read from — dexscreener or the geckoterminal fallback.
+            # read from, dexscreener or the geckoterminal fallback.
             "tape_source": str(stats.get("tape_source") or "unknown"),
             "updates": int(row.get("updates") or 0) + 1,
         })
@@ -215,7 +214,7 @@ def refresh_tape(tape: Tape, watched: Dict[str, Dict[str, Any]],
     """One batch sweep over the watched set. Returns prices updated.
 
     The default fetcher is tape_batch_stats: DexScreener first, the
-    GeckoTerminal fallback filling mints DS missed — so a dark
+    GeckoTerminal fallback filling mints DS missed, so a dark
     DexScreener no longer blinds the realtime exit driving."""
     if stats_fn is None:
         if _sources is None:
@@ -246,7 +245,7 @@ def exit_eval_needed(tape: Tape, mints: Set[str],
                      last_prices: Dict[str, float],
                      now: Optional[float] = None) -> List[str]:
     """Open-position mints whose FRESH tape price differs from the
-    price at the last exit evaluation — the event that should trigger
+    price at the last exit evaluation, the event that should trigger
     a poll_exits call. Pure; never raises."""
     now = time.time() if now is None else now
     changed = []
@@ -280,8 +279,8 @@ def journal_reconciliation(record: Dict[str, Any],
 class TapeHealth:
     """Freshness state machine for the tape loop (P7).
 
-    LIVE — sweeps landing on cadence. STALE — no successful sweep
-    inside STALE_AFTER_S. RECONCILING — the first sweep after a
+    LIVE, sweeps landing on cadence. STALE, no successful sweep
+    inside STALE_AFTER_S. RECONCILING, the first sweep after a
     gap: open-position prices from before the gap are compared
     against the re-pulled tape and any move beyond
     RECONCILE_MOVE_PCT is journaled, because a position that moved

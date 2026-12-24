@@ -15,7 +15,7 @@ daemon/launch_scanner/grad_select.py:
   * odd inputs (no reason, no mint) never raise and journal as
     "unknown".
 The trading engine is a fake ledger dict; no lane code runs.
-Plain script — run directly, not via pytest.
+Plain script, run directly, not via pytest.
 """
 import contextlib
 import os

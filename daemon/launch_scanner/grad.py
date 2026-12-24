@@ -3,8 +3,8 @@
 
 Every confirmed-runner lane is red (CEO re-halted today at expectancy
 -0.306 over its fresh 15 closes; mirror ~-$16; Stacker 0-for-7). The
-user's standing question — "my friend's bot buys at graduation and
-wins, why don't we?" — has never actually been MEASURED by this
+user's standing question, "my friend's bot buys at graduation and
+wins, why don't we?", has never actually been MEASURED by this
 system: Stacker enters after a 2x confirmation, the sniper window was
 killed untested at graduation size, and the runner-only rule
 ($25k liq / $50k mcap / rising) structurally excludes the graduation
@@ -12,7 +12,7 @@ moment. This lane is the measurement of that strategy, nothing more:
 
 - Detection: GeckoTerminal newest Solana pools (free). A candidate is
   a mint ending in "pump" whose PumpSwap/Raydium pool is <= 10 minutes
-  old — i.e. the coin graduated moments ago.
+  old, i.e. the coin graduated moments ago.
 - NO runner rule on this lane. That is the deliberate, user-ordered
   exception being tested. Everything else stays fail-closed:
   instant safety (safety.check_token: RugCheck report, else the
@@ -27,7 +27,7 @@ moment. This lane is the measurement of that strategy, nothing more:
   if mean pnl per close <= 0 the lane halts via killswitch lane
   "grad" and STAYS halted (re-enable is human-only). If > 0, the
   lane survived its sample and continues under the rolling rule.
-- NO Telegram cards in v1 — journal/ledger only. This lane earns a
+- NO Telegram cards in v1, journal/ledger only. This lane earns a
   card feed only by proving itself on this ledger.
 
 Paper only. Nothing here touches real money, keys, or wallets.
@@ -63,7 +63,7 @@ except Exception:
         _HAS_DEPS = False
 
 # P1/P8 accelerators (2026-10-23): direct-reserve pricing and birth
-# dossiers. Both are pure accelerators — any failure or absence
+# dossiers. Both are pure accelerators, any failure or absence
 # leaves the pre-existing behavior byte-identical.
 try:
     from daemon.launch_scanner import reserves as _reserves
@@ -77,7 +77,7 @@ except Exception:
         _dossiers = None  # type: ignore
 
 # P4 event recorder (2026-10-23): fail-soft import, same pattern as
-# the reserves import above — recording must never break trading.
+# the reserves import above, recording must never break trading.
 try:
     from daemon.launch_scanner import recorder as _recorder
 except Exception:
@@ -100,7 +100,7 @@ def _record_event(kind, payload):
 
 
 # Tamper-evident verdict ledger (2026-10-23): fail-soft import, same
-# pattern as the recorder above — journaling must never break trading.
+# pattern as the recorder above, journaling must never break trading.
 try:
     from daemon.launch_scanner import verdict_ledger as _verdict_ledger
 except Exception:
@@ -110,7 +110,7 @@ except Exception:
         _verdict_ledger = None  # type: ignore
 
 # F2 sustained-unquotability exit (2026-10-23, user-approved):
-# fail-soft import — a missing f2 module leaves the pre-F2
+# fail-soft import, a missing f2 module leaves the pre-F2
 # skip-on-no-quote behavior byte-identical.
 try:
     from daemon.launch_scanner import f2 as _f2
@@ -120,8 +120,7 @@ except Exception:
     except Exception:
         _f2 = None  # type: ignore
 
-# Jupiter Price v3 for exit pricing (2026-11-17): fail-soft import —
-# a missing module leaves the pre-Jupiter behavior byte-identical.
+# Jupiter Price v3 for exit pricing (2026-11-17): fail-soft import, # a missing module leaves the pre-Jupiter behavior byte-identical.
 # See jup_price.py: free, no key, batchable; graduated tokens only.
 try:
     from daemon.launch_scanner import jup_price as _jup
@@ -132,7 +131,7 @@ except Exception:
         _jup = None  # type: ignore
 
 # Shadow tighter early stop (2026-11-20, faster-exits item 1c):
-# fail-soft import — a missing module leaves exit behaviour
+# fail-soft import, a missing module leaves exit behaviour
 # byte-identical. Journal-only: note_quote records the first eval
 # at/below -30% within 15 min of entry into pos["shadow_stop"].
 # NOTHING here gates, rejects, or exits a position; the live stop
@@ -146,14 +145,14 @@ except Exception:
         _shadow_stop = None  # type: ignore
 
 # Limit-order exit model + cover decisions (advanced build,
-# pieces orig-3 + new-3, 2026-11-21): fail-soft import — a missing
+# pieces orig-3 + new-3, 2026-11-21): fail-soft import, a missing
 # module leaves exit behaviour byte-identical. Journal-only:
 # LimitModel notes every exit-eval quote (what a resting Jupiter
 # limit order WOULD have filled) and cover_decision journals what
 # the cover layer would do. NOTHING here gates, rejects, or exits
 # a position; the live ladder below is untouched. The model +
 # cover journal ride into the close record via _finalize so the
-# fair comparison accrues on live closes — the peak-replay model
+# fair comparison accrues on live closes, the peak-replay model
 # alone understates limit orders (it credits exactly the rung
 # while live polls bank above it; pooled rung overshoot
 # $21,276.16 over 2,000 closes).
@@ -173,7 +172,7 @@ except Exception:
         _cover = None  # type: ignore
 
 # Declared vendor fallback chains (advanced build, piece 4,
-# 2026-11-21): fail-soft import — a missing module leaves exit
+# 2026-11-21): fail-soft import, a missing module leaves exit
 # behaviour byte-identical. JOURNAL-ONLY: _poll_exits stamps
 # which vendor priced each exit eval into pos["vendor_chain"]
 # (keyed by need); _finalize carries it into the close record.
@@ -186,11 +185,11 @@ except Exception:
     except Exception:
         _vendors = None  # type: ignore
 
-# Decision memory (2026-11-17): fail-soft import — a missing
+# Decision memory (2026-11-17): fail-soft import, a missing
 # module leaves entry/close behaviour byte-identical. See
 # lessons.py: per-lane decision log (pending at entry, settled
 # at close, idempotent) + templated lessons. Advisory only in
-# v1: lessons are context, never a filter — nothing here gates,
+# v1: lessons are context, never a filter, nothing here gates,
 # rejects, or sizes an entry.
 try:
     from daemon.launch_scanner import lessons as _lessons
@@ -201,7 +200,7 @@ except Exception:
         _lessons = None  # type: ignore
 
 # Regime-aware paper stakes + sit-out (advanced build, piece 2,
-# 2026-11-21): fail-soft import — a missing module leaves entry
+# 2026-11-21): fail-soft import, a missing module leaves entry
 # behaviour byte-identical (base stake, base MAX_OPEN, no
 # sit-out). When present, the lane sizes by regime (COLD 0.5x,
 # NORMAL 1x, HOT 1.5x) and sits out only when cold AND bleeding.
@@ -248,7 +247,7 @@ BANKROLL_START = 100.00
 NOTIONAL_USD = 1.00       # the user's $1/shot rule
 MAX_OPEN = 20
 # Daily entry cap REMOVED 2026-10-24 (user order, CEO-mode authority):
-# the 20/day cap caused the Oct 23 ODIE miss — the stream caught ODIE
+# the 20/day cap caused the Oct 23 ODIE miss, the stream caught ODIE
 # 1s after graduation, the lane passed the safety gate at +22s, but the
 # cap was already exhausted; ODIE ran +4,739% to $2.76M mcap. Entry
 # limits are now the bankroll + MAX_OPEN only (the same bankroll-only
@@ -258,12 +257,12 @@ DAILY_ENTRY_CAP = None
 LANE = "grad"
 CHAIN = "solana"
 # Venue for cost accounting (P3 fee audit, 2026-10-23): graduation
-# trades execute on pump.fun venues — the bonding curve at 1.25% per
+# trades execute on pump.fun venues, the bonding curve at 1.25% per
 # swap and PumpSwap canonical pools at 1.25% per swap in the first
 # (graduation) market-cap tier, per pump.fun's own Fees Page
 # (https://pump.fun/docs/fees). chain_costs charges that fee on top
 # of the $0.001 Solana gas whenever this venue is named. This changes
-# COST ACCOUNTING ONLY — no gates, rungs, or caps move.
+# COST ACCOUNTING ONLY, no gates, rungs, or caps move.
 VENUE = "pump"
 
 # Graduation detection: a `pump` mint on a REAL pool (PumpSwap is the
@@ -304,12 +303,12 @@ def is_graduation_candidate(pool, now=None):
         return None
 
 
-# The user's ladder — identical constants to ceo.py/mirror.py.
+# The user's ladder, identical constants to ceo.py/mirror.py.
 LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0   # sell half at 2x
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # half the remainder at 3x
 LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30   # final quarter on 30% trailing stop
 HARD_STOP_MULT = 0.50                  # hard exit at -50%
-# Test-lane stop variants (default: off — every existing lane keeps
+# Test-lane stop variants (default: off, every existing lane keeps
 # the exact -50% behavior and "hard_stop_-50pct" reason). A lane
 # module sets these on its own isolated engine instance only:
 # PROTECT_AFTER_A moves the stop to breakeven once leg A has banked
@@ -397,7 +396,7 @@ class _ledger_lock:
 
 def _preregistration():
     """The verdict terms, stamped into the ledger header at creation
-    so they cannot be quietly changed later — changing them means
+    so they cannot be quietly changed later, changing them means
     deleting the ledger, which is itself visible."""
     return {
         "lane": LANE,
@@ -464,7 +463,7 @@ def _read():
             aside = None
         logger.error(
             "LEDGER CORRUPT: %s failed to parse; preserved as %s; "
-            "starting blank — recover from the verdict chain / "
+            "starting blank, recover from the verdict chain / "
             "backups, do not trust the blank ledger",
             LEDGER_PATH, aside)
         return _blank()
@@ -586,7 +585,7 @@ def _fresh_tape(mint):
 
 
 # Entry quote: identical selection rule to ceo.py's 2026-10-21 repair
-# — highest-liquidity priced pair (never pairs[0] blindly), the tape
+#, highest-liquidity priced pair (never pairs[0] blindly), the tape
 # read as fallback, one bounded retry, every attempt journaled into
 # _LAST_QUOTE_DETAIL so a skip names what was tried.
 QUOTE_RETRY_GAP_S = 2.0
@@ -597,7 +596,7 @@ _LAST_QUOTE_LIQ = 0.0      # its USD liquidity (F5)
 
 def _ds_pairs_price(pairs):
     """(price, note, pair_address, liquidity_usd): price of the
-    highest-liquidity pair that carries one — the same selection
+    highest-liquidity pair that carries one, the same selection
     rule as the tape (sources.py). Pair address + liquidity ride
     along for the P1 graduation handler (pair-change detection) and
     F5 (exit-time liquidity refresh)."""
@@ -652,7 +651,7 @@ def _quote_detail(mint):
         if px2 > 0:
             px, pair, liq = px2, pair2, liq2
     # F6 phantom-print guard (2026-10-23): a priced print with no
-    # backing pool liquidity ($0 or unknown) is untradable — a real
+    # backing pool liquidity ($0 or unknown) is untradable, a real
     # fill can never happen there, so the price is fiction. Fail
     # closed: treat as no quote (entry skips; exit polls skip the
     # cycle). The 2026-10-23 phantom booked +$60,749 off exactly
@@ -670,7 +669,7 @@ def _quote_detail(mint):
 
 
 def quote_price(chain, mint, spot_index=None):
-    """Live quoted price in USD (Solana only — the grad lane trades
+    """Live quoted price in USD (Solana only, the grad lane trades
     nothing else; the signature matches ceo/mirror so rt_sync's
     price_fn protocol applies unchanged). 0.0 = no source can price
     the mint; exit polling treats 0 as 'skip this cycle'."""
@@ -687,7 +686,7 @@ def quote_price(chain, mint, spot_index=None):
 # Journaling only (2026-10-23): the birth-dossier summary consulted
 # at entry, stamped into entry_features so closes carry it (the
 # dossier's curve velocity and deployer census were previously read
-# for the gate and then thrown away — zero closes carried them).
+# for the gate and then thrown away, zero closes carried them).
 # Reset in _consider_candidate before the safety call; _safety_ok
 # fills it. grad_raw's engine overrides _safety_ok with a no-gate
 # stub that never touches this dict (and never reads a dossier), so
@@ -697,7 +696,7 @@ _LAST_DOSSIER_STAMP = {"dossier_used": False}
 
 def _safety_ok(mint):
     """(ok, why, report, transient). Instant safety via
-    safety.check_token — RugCheck report when one exists, else the
+    safety.check_token, RugCheck report when one exists, else the
     instant_safety on-chain fallback (incl. Token-2022 traps).
     Fail-closed: unknown chain data is NOT a pass (transient=True so
     the candidate is retried while its pool is still in window).
@@ -705,12 +704,12 @@ def _safety_ok(mint):
     P8 (2026-10-23): a birth dossier may already hold this exact
     check, computed during the curve phase. A fresh, conclusive
     dossier report is reused; a miss/stale/unknown falls through to
-    the live check — identical behavior either way."""
+    the live check, identical behavior either way."""
     if _dossiers is not None:
         # Journaling only: capture what the birth dossier holds for
         # this mint right now (curve velocity + deployer census), so
         # the entry can stamp it into entry_features. The gate
-        # decision below is unchanged — it rides on read_safety
+        # decision below is unchanged, it rides on read_safety
         # exactly as before; an absent dossier stamps nothing extra.
         try:
             _doss = _dossiers.read_dossier(mint)
@@ -737,7 +736,7 @@ def _safety_ok(mint):
             drep = None
         if isinstance(drep, dict) and not drep.get("unknown"):
             # Journaling only: the entry's safety verdict IS the
-            # dossier's precomputed report — record that provenance.
+            # dossier's precomputed report, record that provenance.
             _LAST_DOSSIER_STAMP["dossier_used"] = True
             _LAST_DOSSIER_STAMP["dossier_safety_source"] = \
                 str(drep.get("source") or "")
@@ -763,7 +762,7 @@ def _safety_ok(mint):
 
 def _veto_ok(mint, symbol, safety_report):
     """(ok, why). Veto engine, same call shape as ceo/mirror
-    (run_bundle=False — the cheap vetoes: concentration from the fresh
+    (run_bundle=False, the cheap vetoes: concentration from the fresh
     safety report, wash pattern, repeat-rug deployer). A veto is
     final: no score, no retry overrides it."""
     try:
@@ -803,7 +802,7 @@ def consider_candidate(cand, now=None):
     """Decide one graduation candidate. Returns (opened, reason,
     final): final=True means never reconsider this mint (entered,
     hard-gated, or already traded); final=False means a transient
-    block (caps full, safety unknown, no quote yet) — the scan loop
+    block (caps full, safety unknown, no quote yet), the scan loop
     keeps it on the watchlist while its pool is in the age window.
     Never raises."""
     try:
@@ -828,7 +827,7 @@ def _consider_candidate(cand, now):
         return _skip(mint, "not a fresh graduation", True)
 
     # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
-    # error — the old is_halted() escaped malformed state as a
+    # error, the old is_halted() escaped malformed state as a
     # KeyError the except: pass swallowed, so entry proceeded.
     if not _ks.gate(LANE):
         return _skip(mint, "grad lane halted by killswitch", True)
@@ -837,7 +836,7 @@ def _consider_candidate(cand, now):
     # re-check happens under the write lock below).
     # Regime-aware stakes (advanced build, piece 2): the regime
     # is assessed from this snapshot's closes, so the stake and
-    # capacity used below are the regime's — COLD halves both,
+    # capacity used below are the regime's, COLD halves both,
     # HOT sizes up, NORMAL is the base. A missing regime module
     # leaves the base stake/capacity (fail-safe).
     _reg = None
@@ -880,7 +879,7 @@ def _consider_candidate(cand, now):
             return _skip(mint, "daily entry cap (%d)" % DAILY_ENTRY_CAP,
                          False)
 
-    # Sit-out (defence in depth — the scan loop also gates before
+    # Sit-out (defence in depth, the scan loop also gates before
     # the filter stage, so this rarely fires): a cold, bleeding
     # lane does not enter. Retryable (final=False): the candidate
     # stays on the watchlist and ages out naturally.
@@ -911,7 +910,7 @@ def _consider_candidate(cand, now):
     tape_source = (st or {}).get("tape_source") or ""
 
     # Phantom-entry guard (2026-10-23): an empty pool address means
-    # there is no real pool behind this candidate — the 2026-10-23
+    # there is no real pool behind this candidate, the 2026-10-23
     # phantom (mint 274rXqtA) entered on exactly such a row, then
     # "filled" exits at a phantom print. Refused but retryable: a
     # backfill row may carry the pool address later (the watchlist
@@ -924,7 +923,7 @@ def _consider_candidate(cand, now):
     # Phantom-entry guard 2 (2026-10-24): price/mcap consistency.
     # A real quote and a real mcap imply a sane token supply
     # (supply = mcap/price). The 2026-10-24 phantom (mint BVY5qMsi9G5f,
-    # CI) entered on a 4.7e-12 print against an $81k mcap — implied
+    # CI) entered on a 4.7e-12 print against an $81k mcap, implied
     # supply 1.7e16, ~7 orders of magnitude above any real pump.fun
     # graduation supply (~1e9 by construction). The Oct 23 guards
     # (pool address present, liquidity > 0) both passed because the
@@ -947,14 +946,14 @@ def _consider_candidate(cand, now):
     # grad_raw's no-gate override never does, so raw entries stamp
     # dossier_used=False without any dossier being read.
     _LAST_DOSSIER_STAMP = {"dossier_used": False}
-    # Instant safety — fail-closed, hard fail is final.
+    # Instant safety, fail-closed, hard fail is final.
     ok, why, rep, transient = _safety_ok(mint)
     if not ok:
         if not transient:
             _mark_dead(mint, "safety: " + why)
         return _skip(mint, "safety: " + why, not transient)
 
-    # Veto engine — a veto is final.
+    # Veto engine, a veto is final.
     ok, why = _veto_ok(mint, symbol, rep)
     if not ok:
         _mark_dead(mint, "veto: " + why)
@@ -1049,7 +1048,7 @@ def _consider_candidate(cand, now):
         },
     }
     # Journaling only: the dossier summary consulted at entry rides
-    # into entry_features — and therefore into the close record,
+    # into entry_features, and therefore into the close record,
     # which _finalize builds by copying entry_features verbatim.
     pos["entry_features"].update(_LAST_DOSSIER_STAMP)
 
@@ -1093,7 +1092,7 @@ def _consider_candidate(cand, now):
         d["watchlist"].pop(mint, None)
         _write(d)
     # Decision memory (2026-11-17): log a PENDING decision at
-    # entry — pool age / mcap / liq / entry price now; the lane's
+    # entry, pool age / mcap / liq / entry price now; the lane's
     # _stamp_detection merges the select measurements in after.
     # Journal only; never gates anything.
     try:
@@ -1143,7 +1142,7 @@ def fetch_candidates(pages=GT_PAGES):
 def _migration_rows(feed, now):
     """Drain a PumpPortalFeed into graduation candidate rows (P2:
     the LIVE migration stream as an additional detection source for
-    the gated lane — the KWH fix: GT indexed that pool ~10 min after
+    the gated lane, the KWH fix: GT indexed that pool ~10 min after
     graduation, the stream sees it in seconds). Conversion is
     grad_raw's, shared so both lanes read the stream identically.
     Never raises."""
@@ -1179,7 +1178,7 @@ def scan_once(now=None, feed=None, fetch_gt=True):
 
     Sources: the PumpPortal migration stream when `feed` is given
     (primary, sub-second) and GeckoTerminal newest pools as backfill
-    (fetch_gt — the daemon calls with fetch_gt=False between its
+    (fetch_gt, the daemon calls with fetch_gt=False between its
     60s backfill beats so the stream drives the loop). Returns
     counters. Never raises."""
     out = {"pools": 0, "stream": 0, "watching": 0, "opened": 0,
@@ -1197,7 +1196,7 @@ def _scan_once(out, now, feed=None, fetch_gt=True):
     # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
     # error (see the entry gate above).
     if not _ks.gate(LANE):
-        logger.warning("grad scan: lane halted by killswitch — "
+        logger.warning("grad scan: lane halted by killswitch, "
                        "no entries (exits still run)")
         return out
     pools = fetch_candidates() if fetch_gt else []
@@ -1262,7 +1261,7 @@ def _close_leg(pos, leg_key, exit_price, reason):
         filled_exit = _fills.honest_exit(
             exit_price, leg_usd,
             # F5: exit-time liquidity (refreshed every poll) beats
-            # the entry snapshot — pools drain between entry and exit.
+            # the entry snapshot, pools drain between entry and exit.
             pos.get("last_liquidity")
             or pos["entry_snapshot"].get("liquidity") or None)
     except Exception:
@@ -1312,8 +1311,7 @@ def _close_twap_slice(pos, exit_price):
 
 
 def _close_remaining(pos, exit_price, reason):
-    """Close all remaining legs as ONE combined exit (one tx cost) —
-    same rule as ceo.py/mirror.py."""
+    """Close all remaining legs as ONE combined exit (one tx cost), same rule as ceo.py/mirror.py."""
     if pos.get("twap") is not None:
         # TWAP positions never touch the ladder legs: close ONLY
         # the tokens the slices have not sold yet, as one exit.
@@ -1368,7 +1366,7 @@ def _close_remaining(pos, exit_price, reason):
 
 def _peak_fields(pos):
     """Peak price/multiple for the close record, from RECORDED prices
-    only — never fabricated. Identical semantics to ceo.py: tracked
+    only, never fabricated. Identical semantics to ceo.py: tracked
     positions report their running poll-observed peak
     (peak_source="tracked"); positions opened before tracking existed
     report the max of their recorded prices as an honest lower bound
@@ -1392,8 +1390,7 @@ def _peak_fields(pos):
     peak_price = max(candidates)
     return {"peak_price": peak_price,
             "peak_mult": round(peak_price / entry, 4),
-            # F3: WHEN the peak happened (was discarded before P1 —
-            # peak-to-close lag is now measurable from closes).
+            # F3: WHEN the peak happened (was discarded before P1, # peak-to-close lag is now measurable from closes).
             "peak_ts": pos.get("peak_ts"),
             "peak_source": ("legacy_lower_bound"
                             if pos.get("peak_partial") else "tracked")}
@@ -1417,8 +1414,8 @@ def _verdict_check(d):
         "expectancy": round(exp, 6),
         "net_usd": round(sum(float(c.get("pnl_usd") or 0)
                              for c in closes), 4),
-        "action": ("HALT — sample expectancy <= 0" if halt else
-                   "SURVIVED — sample expectancy > 0"),
+        "action": ("HALT, sample expectancy <= 0" if halt else
+                   "SURVIVED, sample expectancy > 0"),
         "sample_closes": VERDICT_SAMPLE_CLOSES,
     }
     logger.warning("grad VERDICT at %d closes: expectancy %.4f -> %s",
@@ -1495,7 +1492,7 @@ def _finalize(d, mint, pos, closed_reason):
         rec["twap"] = dict(pos["twap"])
     rec.update(_peak_fields(pos))
     # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
-    # branch, immediately before _close_remaining/_finalize — its
+    # branch, immediately before _close_remaining/_finalize, its
     # presence is the unmistakable marker. Copied into the close
     # record and the verdict-ledger payload so verdict math can
     # include/exclude F2 closes explicitly.
@@ -1503,12 +1500,12 @@ def _finalize(d, mint, pos, closed_reason):
         rec["f2"] = dict(pos["_f2"])
     # SHADOW STOP (2026-11-20, faster-exits item 1c): the first
     # -30%-within-15-min crossing journaled live by note_quote, if
-    # any. Journal-only — carried so scripts/shadow-stop-report can
+    # any. Journal-only, carried so scripts/shadow-stop-report can
     # compare the shadow counterfactual against this live close.
     if pos.get("shadow_stop"):
         rec["shadow_stop"] = dict(pos["shadow_stop"])
     # LIMIT MODEL + COVER (advanced build, pieces orig-3 + new-3,
-    # 2026-11-21): the journal-only model state at close — the
+    # 2026-11-21): the journal-only model state at close, the
     # limit-order replay (fills at rung / 0.475x stop / trail),
     # the cover decisions that fired, and the latest cover
     # decision. Carried so the fair limit-vs-live comparison
@@ -1531,7 +1528,7 @@ def _finalize(d, mint, pos, closed_reason):
     halt_verdict = _verdict_check(d)
     _write(d)  # lock held by caller
     # Decision memory (2026-11-17): settle the pending decision
-    # for this close — idempotent, and a close with no pending
+    # for this close, idempotent, and a close with no pending
     # record is recorded once from the close record itself.
     # Journal only; never affects the close.
     try:
@@ -1579,11 +1576,11 @@ def _finalize(d, mint, pos, closed_reason):
 def should_exit_on_time(pos, now):
     """(fire, reason): the max-hold stop, price-independent.
 
-    Pure predicate — no price read, no RPC, no ledger. TWAP
+    Pure predicate, no price read, no RPC, no ledger. TWAP
     positions use the TWAP max hold (twap_time_stop_60min),
     everything else the 24h hygiene backstop (time_stop_24h).
     Same thresholds _poll_exits Phase 3 applies, so the two
-    paths never disagree about WHEN a position expires — only
+    paths never disagree about WHEN a position expires, only
     about what price it exits at. Never raises."""
     try:
         entry_ts = float(pos.get("entry_ts") or 0)
@@ -1605,12 +1602,12 @@ def should_exit_on_time(pos, now):
 def last_known_price(pos):
     """Last real observed price, or 0.0 when none is on record.
 
-    Reads the quote journal (px > 0 entries only — a 0.0 read is
+    Reads the quote journal (px > 0 entries only, a 0.0 read is
     never stored there, so it can never floor an exit) and
     returns the latest real quote. 0.0 means "no real price on
     record", never a measured price: the caller closes such a
     position as unquotable at 0, exactly like the unpriced branch
-    of _poll_exits. The peak is deliberately NOT a fallback — the
+    of _poll_exits. The peak is deliberately NOT a fallback, the
     peak is the best price ever seen, not the last known one,
     and exiting an expired position at its peak would bank an
     unrealized high. Never raises."""
@@ -1635,12 +1632,12 @@ def poll_time_exits():
 
     The time-only exit split (2026-11-17, Batch 3): the 24h stop
     fires against the LAST KNOWN price even when every pricing
-    source is down (Helius spent, Jupiter dark) — exactly the
+    source is down (Helius spent, Jupiter dark), exactly the
     situation the bot is in today. This function never fetches a
     quote, never touches Jupiter/reserves/DexScreener, and never
     waits on Phase 2: it scans the open positions under one lock
     and closes whatever should_exit_on_time fires on, at
-    last_known_price (0.0 when no real price is on record — the
+    last_known_price (0.0 when no real price is on record, the
     unquotable variant of the reason, same as _poll_exits'
     unpriced branch). Trader loops call this BEFORE poll_exits
     so the stop fires even if the pricing path then stalls.
@@ -1709,7 +1706,7 @@ def _poll_exits(price_fn):
     #   3. the pre-Jupiter path: ARMED positions (peak >= 1.5x)
     #      probe DIRECT pool/curve reserves first (Helius, exempt
     #      from the SharedGuard), unarmed positions read DS/GT.
-    #      That path is unchanged — it is the fallback when v3 is
+    #      That path is unchanged, it is the fallback when v3 is
     #      dark, errors, or has no entry for the mint.
     # Entry quotes are NOT touched: quote_price() below is shared
     # with entry, and this hierarchy lives only in _poll_exits.
@@ -1768,7 +1765,7 @@ def _poll_exits(price_fn):
                 # BEFORE any exit path runs: the hard stop, the
                 # F2 dark-quote exit, and the unquotable backstop
                 # all call _close_remaining, which routes on the
-                # twap key — a first-poll stop on a position with
+                # twap key, a first-poll stop on a position with
                 # no slices yet would otherwise take the ladder
                 # branch and mark ladder legs for a TWAP close.
                 if TWAP_SLICES is not None:
@@ -1782,7 +1779,7 @@ def _poll_exits(price_fn):
                 # GRADUATION HANDLER: the mint's best pair changed
                 # while held (migration / venue move). Invalidate
                 # the cached quote source + resolved vaults, adopt
-                # the new pair, and journal the transition — exits
+                # the new pair, and journal the transition, exits
                 # themselves are NOT paused beyond this re-derivation.
                 qpair = str(q.get("pair") or "")
                 if qpair and pos.get("pair") and \
@@ -1807,7 +1804,7 @@ def _poll_exits(price_fn):
                                "src": q.get("src") or ""})
                     del jq[:-40]
                     # SHADOW STOP (2026-11-20, faster-exits item 1c):
-                    # journal-only — records the first eval at/below
+                    # journal-only, records the first eval at/below
                     # -30% within 15 min of entry. Never gates an
                     # exit; the live stop below is untouched.
                     if _shadow_stop is not None:
@@ -1858,7 +1855,7 @@ def _poll_exits(price_fn):
                         except Exception:
                             pass
                     # VENDOR CHAIN (advanced build, piece 4,
-                    # 2026-11-21): journal-only — which vendor
+                    # 2026-11-21): journal-only, which vendor
                     # priced this exit eval. q["src"] is the
                     # quote's own source stamp: "external" is the
                     # caller price_fn (rt_sync tape + armed-watch
@@ -1890,7 +1887,7 @@ def _poll_exits(price_fn):
                     # price_fn already folds the tape + the pushed
                     # reserve price). An ARMED position dark for a
                     # sustained stretch exits at its last real
-                    # observed price, stamped — instead of waiting
+                    # observed price, stamped, instead of waiting
                     # for the first post-rug dust print. Never-armed
                     # positions keep the exact pre-F2 behavior below.
                     _f2_stamp = _f2.check(pos, now) \
@@ -1911,7 +1908,7 @@ def _poll_exits(price_fn):
                         closes.append(_finalize(
                             d, mint, pos, _f2.F2_REASON))
                         continue
-                    # Unknown price: skip this cycle — but past the
+                    # Unknown price: skip this cycle, but past the
                     # backstop an unquotable token is dead, so
                     # finalize at 0 (same rule as ceo/mirror; TWAP
                     # instances use their own 60min backstop here
@@ -1931,7 +1928,7 @@ def _poll_exits(price_fn):
                 mult = px / entry if entry > 0 else 0
 
                 # Phantom-print guard 2 (2026-10-24): an absurd upside
-                # print (>50x entry — the audit's ledger-sanity bound,
+                # print (>50x entry, the audit's ledger-sanity bound,
                 # shared with f2.F2_MAX_LAST_MULT) is a bad data row,
                 # not a moon. The 2026-10-24 phantom banked legs A/B as
                 # "2x"/"3x" on a 21.7M-x print (1.027e-4 vs a 4.7e-12
@@ -1939,8 +1936,8 @@ def _poll_exits(price_fn):
                 # it corrupt the tracked peak: journal the refusal and
                 # skip the cycle; the position retries next poll. (In a
                 # genuine gradual moon legs A/B bank at 2x/3x long
-                # before 50x; only a single-poll vertical gap — which is
-                # indistinguishable from bad data — is affected.)
+                # before 50x; only a single-poll vertical gap, which is
+                # indistinguishable from bad data, is affected.)
                 _max_mult = getattr(_f2, "F2_MAX_LAST_MULT", 50.0) \
                     if _f2 is not None else 50.0
                 if entry > 0 and mult > _max_mult:
@@ -1956,7 +1953,7 @@ def _poll_exits(price_fn):
                                    (mint or "?")[:16], px, mult)
                     # Backstop (2026-11-08): a sustained absurd
                     # print is no more usable than no print at
-                    # all — past the hold, finalize like
+                    # all, past the hold, finalize like
                     # unquotable instead of skipping forever.
                     # Two grad_select positions sat open 56-71h
                     # on absurd prints because this branch
@@ -1975,7 +1972,7 @@ def _poll_exits(price_fn):
                     continue
 
                 # F6 phantom-print guard (2026-10-23): a grad-lane
-                # position is ALWAYS a graduated token — a bonding-
+                # position is ALWAYS a graduated token, a bonding-
                 # curve price is meaningless for it (the curve holds
                 # no post-graduation state; a print from it is
                 # fiction, as in the 2026-10-23 phantom). Never bank
@@ -1992,7 +1989,7 @@ def _poll_exits(price_fn):
                                    "$%s skipped (phantom guard)",
                                    (mint or "?")[:16], px)
                     # Backstop (2026-11-08): same stuck-forever
-                    # shape as the absurd-print branch — a
+                    # shape as the absurd-print branch, a
                     # sustained curve print is no more usable
                     # than no print at all, so past the hold
                     # finalize like unquotable instead of
@@ -2034,7 +2031,7 @@ def _poll_exits(price_fn):
                                             stop_reason))
                     continue
                 # TWAP EXIT (mimic_edge): the ladder below is
-                # replaced by fixed-fraction time slices — one per
+                # replaced by fixed-fraction time slices, one per
                 # poll until the position is empty. The hard stop
                 # above still guards the unsold remainder, and the
                 # TWAP max-hold below replaces the 24h backstop
@@ -2056,7 +2053,7 @@ def _poll_exits(price_fn):
                             d, mint, pos, "twap_complete"))
                         continue
                     # Exit rate: several slices per poll instead
-                    # of one — a decaying newborn loses less when
+                    # of one, a decaying newborn loses less when
                     # the position empties in ~80s than in ~5min
                     # (edge's TWAP completes averaged ~0.93x: the
                     # decay during the window ate the position).

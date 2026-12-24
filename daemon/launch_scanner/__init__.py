@@ -1,4 +1,4 @@
-"""launch_scanner — degen launch radar daemon.
+"""launch_scanner, degen launch radar daemon.
 
 Real-time new-coin detection across:
   * pump.fun newest launches (Solana)
@@ -11,48 +11,48 @@ listing (new CEX spot listing).
 
 TWO-TIER PIPELINE:
 
-  1. EARLY DETECT (``launch.early``) — the CA goes out to Telegram the
+  1. EARLY DETECT (``launch.early``), the CA goes out to Telegram the
      moment a launch qualifies as a candidate, explicitly marked
      UNCONFIRMED. Speed with honesty: no confirmation evidence, no
      safety verdict, no paper entry at this stage.
-  2. CONFIRMED (``launch.detected``) — daemon/launch_scanner/runner.py
+  2. CONFIRMED (``launch.detected``), daemon/launch_scanner/runner.py
      tracks each candidate across polls and only confirms when sustained
      multi-poll evidence proves real demand: mcap up >= gain_mult from
      first sighting, price rising in N consecutive polls, real 5-minute
      volume, adequate liquidity, and buy-side dominance. Everything else
-     is dropped silently — the CONFIRMED card is the only one that can
+     is dropped silently, the CONFIRMED card is the only one that can
      trigger a paper entry.
 
-  LOW-CAP HUNTER (``launch.lowcap_runner``) — daemon/launch_scanner/lowcap.py
+  LOW-CAP HUNTER (``launch.lowcap_runner``), daemon/launch_scanner/lowcap.py
   watches coins at/below ``lowcap_mcap_ceiling_usd`` and drops the CA the
   moment the run from the sub-ceiling baseline lands inside
   [lowcap_min_run_pct, lowcap_max_run_pct] (default 70–100%) with the
   fast quality gate passed: catch the runner at low mcap, pre-viral.
-  UNCONFIRMED and alert-only — never a paper entry.
+  UNCONFIRMED and alert-only, never a paper entry.
 
 On confirmation the daemon ALWAYS emits ``launch.detected`` (the Telegram
 card carries the CA plus the confirmation evidence). For Solana coins with
 ``degen.auto_enter`` it also places a paper BUY through the memecoin paper
-adapter — fixed size, idempotent per mint, kill-switch respected, max
+adapter, fixed size, idempotent per mint, kill-switch respected, max
 concurrent positions capped. Base/ETH/Hyperliquid detections are
 alert-only: the paper engine prices Solana only.
 
 Degen exits are managed here (SL/TP touch, max hold) because new coins
 have no H1 candles for the ATR-based exit manager.
 
-MILESTONE TRACKING (``launch.milestone``) — daemon/launch_scanner/
+MILESTONE TRACKING (``launch.milestone``), daemon/launch_scanner/
 milestones.py registers every carded coin at its card-time mcap and, on
 a ~1-minute poll, emits a 🏆 card the first time it crosses 2x / 5x /
-10x / 25x / 50x / 100x / 250x / 500x / 1000x from OUR card — then keeps
+10x / 25x / 50x / 100x / 250x / 500x / 1000x from OUR card, then keeps
 doubling past that, so however many x's the coin does, the run keeps
 getting celebrated. Multiples are anchored to the card, not to the
-bottom tick. Measurement only — never trades, never gates.
+bottom tick. Measurement only, never trades, never gates.
 
-SLOW-COOKER LATE RUNNERS (``launch.late_runner``) — daemon/
+SLOW-COOKER LATE RUNNERS (``launch.late_runner``), daemon/
 launch_scanner/slowcooker.py reuses the milestone watch records: a
 quality-passed coin (instant card OR digest-queued) that sits quiet
 past the 45-min initial confirmation window and then 2x's from its
-card-time anchor within 3h gets an ACTIONABLE card — full safety
+card-time anchor within 3h gets an ACTIONABLE card, full safety
 re-gate (fail-closed) + paper position labeled ``late_runner`` with
 the standard exit plan. Exactly one 2x card per coin: the slow cooker
 commits before milestones.poll evaluates, marking the record so the
@@ -96,7 +96,7 @@ def _testing() -> bool:
     The backtest dataset recorders skip writes aimed at the LIVE dataset
     path in this mode, so tests never pollute the user's real data.
     Tests that deliberately exercise the writers pass an explicit tmp
-    path — explicit paths always write, even under test.
+    path, explicit paths always write, even under test.
     """
     return os.environ.get("FOREX_AGENT_TESTING") == "1"
 
@@ -135,7 +135,7 @@ def count_base_positions(positions: Optional[Dict[str, Any]]) -> int:
 def _helius_rpc_url() -> Optional[str]:
     """Authenticated Helius RPC, preferred when the key file exists.
 
-    The key lives at ``$FOREX_AGENT_HOME/helius/api_key`` (0600) — the
+    The key lives at ``$FOREX_AGENT_HOME/helius/api_key`` (0600), the
     same pattern as the Telegram bot token. Never logged: the failover
     logging redacts query strings.
     """
@@ -167,7 +167,7 @@ _EPS = 1e-9
 # moments ago may have no quote yet simply because the pair isn't
 # indexed (the entry path creates the broker ticket BEFORE recording
 # scanner state, so a crash in that window strands a young orphan).
-# Never pool-gone-close an orphan younger than this — a truly dead pool
+# Never pool-gone-close an orphan younger than this, a truly dead pool
 # is still dead an hour later.
 _ORPHAN_POOL_GONE_MIN_AGE_H = 1.0
 
@@ -187,14 +187,14 @@ def trail_exit_reason(degen: Any, leg: Optional[str],
     or None. Never raises.
 
     Leg A (the banker):
-      stage 1 — peak up >= leg_a_trail_trigger_pct (default +20%):
+      stage 1, peak up >= leg_a_trail_trigger_pct (default +20%):
                  exit on leg_a_trail_drawdown_pct (default 15%)
                  pullback from the peak. Peak +20% exits at ~+2%,
                  peak +40% at ~+19%: profit is banked, never donated.
-      stage 2 — peak up >= trail_trigger_pct (default +50%): the
+      stage 2, peak up >= trail_trigger_pct (default +50%): the
                  pre-existing 30% trailback, unchanged.
     Leg B (the moon bag): the pre-existing single stage only
-      (arm +50%, 30% trailback) — it keeps full room to run.
+      (arm +50%, 30% trailback), it keeps full room to run.
     Positions without a leg tag are treated as Leg A.
     """
     try:
@@ -312,7 +312,7 @@ class LaunchScanner(Daemon):
         # throttled to 300s, so watch records added between saves were
         # dropped on the next reload (verified: 3 mints tracked 21:42–
         # 21:48 absent from the 22:41 save). The durable per-mint
-        # backstop merges them back — newest-card_ts-wins, expired never
+        # backstop merges them back, newest-card_ts-wins, expired never
         # resurrected. Without this the slow-cooker's observation pool
         # silently bleeds (the QUBIT miss).
         try:
@@ -330,7 +330,7 @@ class LaunchScanner(Daemon):
         # below). run_once() reloads state from disk every cycle while
         # the full save is throttled to state_save_interval_seconds
         # (300s): a degen_positions key added or removed in a non-save
-        # cycle was discarded on the next reload — the broker ticket
+        # cycle was discarded on the next reload, the broker ticket
         # survived in paper_state.json, so the position could never
         # close (orphan), and closes popped in-memory were retried every
         # cycle forever (zombie). The measurement ledgers ride along so
@@ -363,7 +363,7 @@ class LaunchScanner(Daemon):
             logger.exception("launch_scanner: logstream start failed")
         try:
             # PumpPortal WebSocket discovery (free streams only: new
-            # tokens + migrations). Fail-soft by design — a dead feed
+            # tokens + migrations). Fail-soft by design, a dead feed
             # never touches the rest of the cycle.
             self._ensure_pumpportal(config)
         except Exception:
@@ -387,8 +387,7 @@ class LaunchScanner(Daemon):
                     n_wallets = 0
                 # Helius credit guardrail: signature-fetch calls scale with
                 # the wallet count (2 wallets @60s ≈ 117–129k credits/mo ≈
-                # 13% of the 1M free tier; 10 wallets @60s ≈ 487–547k —
-                # unsafe). Effective poll never goes faster than the
+                # 13% of the 1M free tier; 10 wallets @60s ≈ 487–547k, # unsafe). Effective poll never goes faster than the
                 # configured cadence and degrades 12s per tracked wallet,
                 # so adding wallets slows the cadence instead of blowing
                 # the credit budget (>5 wallets -> >60s effective).
@@ -421,9 +420,9 @@ class LaunchScanner(Daemon):
                 # the scan phase (the multi-minute part). This return is
                 # inside the cycle's try, so the finally block still
                 # saves state; run_forever then exits and releases the
-                # pidfile — no SIGKILL needed.
+                # pidfile, no SIGKILL needed.
                 logger.warning("launch_scanner cycle stopping on SIGTERM "
-                               "— skipping scan phase")
+                               ", skipping scan phase")
                 return
             self._scan(config, adapter, state)
             try:
@@ -459,8 +458,7 @@ class LaunchScanner(Daemon):
             if now - last_save >= interval:
                 state["_state_saved_ts"] = now
                 # Phase 1a anti-clobber: never persist an empty
-                # measurement ledger over a populated durable store —
-                # refill from the store first if the in-memory ledgers
+                # measurement ledger over a populated durable store, # refill from the store first if the in-memory ledgers
                 # came back empty (e.g. transient journal read error).
                 try:
                     from daemon.launch_scanner import (  # noqa: PLC0415
@@ -476,12 +474,12 @@ class LaunchScanner(Daemon):
             # the top of every cycle (~15s) while the save above is
             # throttled to every state_save_interval_seconds (300s
             # default). Without this write-through the next cycle sees the
-            # stale on-disk state and re-fires the card — on 2026-10-05
+            # stale on-disk state and re-fires the card, on 2026-10-05
             # that meant 12 copies each of the 08:00 WAT runners recap,
             # weekly review and Top Picks. The same staleness orphaned
             # paper positions (entry written in-memory, lost on reload,
             # broker ticket immortal) and resurrected closed ones every
-            # cycle (zombie close retries) — so degen_positions key
+            # cycle (zombie close retries), so degen_positions key
             # changes and measurement-ledger additions get the same
             # immediate save. Peak-price-only mutations still wait for
             # the throttled save; only open/close membership is urgent.
@@ -519,7 +517,7 @@ class LaunchScanner(Daemon):
                         "launch_scanner: write-through save failed")
             # Miss-catch rebuild (2026-10-09): the milestone watch is too
             # big for the blob write-through (6MB) but too important to
-            # lose between throttled saves — persist membership changes
+            # lose between throttled saves, persist membership changes
             # to the small watch_store JSON immediately. Same-cycle
             # durability; the top-of-cycle restore() merges it back.
             try:
@@ -599,7 +597,7 @@ class LaunchScanner(Daemon):
         """True when the spam-guard digest queue already holds this mint.
 
         The smart-buy fast-track queues WITHOUT setting early_alerted
-        (so the coin stays eligible for a full instant card later) — this
+        (so the coin stays eligible for a full instant card later), this
         guard keeps the two queue sites from stacking duplicate items for
         the same mint.
         """
@@ -611,14 +609,14 @@ class LaunchScanner(Daemon):
     def _smart_fasttrack(self, config, state: Dict[str, Any],
                          fresh: Dict[str, List[str]]) -> None:
         """Smart-buy fast-track (#4a): a tracked wallet's FIRST buy of a
-        brand-new mint skips the rising-poll wait — the instant safety
+        brand-new mint skips the rising-poll wait, the instant safety
         gate (``_instant_verdict``) runs immediately, and on pass the
         trigger is ranked by the sniper tier: tier-1 stages a
         ``launch.early`` card for the end-of-cycle flush
         (highest-rank-first through the 4/hr instant cap, exactly like a
-        normal instant card — never published directly). Sub-tier joins
+        normal instant card, never published directly). Sub-tier joins
         the SAME digest queue as normal instant cards (never dropped
-        silently); ``early_alerted`` is NOT set on that path — the digest
+        silently); ``early_alerted`` is NOT set on that path, the digest
         flush handles first-card latency and the tiered card.
 
         Cross-dedup: a mint evaluated here (pass OR hold) is recorded in
@@ -626,14 +624,14 @@ class LaunchScanner(Daemon):
         never evaluated twice; a published card sets
         ``seen[mint]["early_alerted"]`` so the normal pipeline never
         re-cards it. The deployer trigger (``_deployer_card_line``)
-        skips any mint in ``smart_fasttracked`` — one mint, one
+        skips any mint in ``smart_fasttracked``, one mint, one
         fast-track card, both orderings defended.
         """
         degen = config.degen
         now = time.time()
         # Wallet grading (#4b): ledger every fresh buy (deduped per
         # wallet+mint). Outcomes join via ``smartgrade.reconcile`` every
-        # ~10 scan cycles (see _scan) — no explicit outcome hook needed.
+        # ~10 scan cycles (see _scan), no explicit outcome hook needed.
         try:
             smartgrade.record_wallet_buys(fresh, degen)
         except Exception:
@@ -656,7 +654,7 @@ class LaunchScanner(Daemon):
             sm_line = ("⚡ fast-track: %s bought first seen"
                        % ", ".join(labels))
             # Sniper tier: a smart buy materially boosts the rank but
-            # does NOT bypass the threshold — the computed score decides
+            # does NOT bypass the threshold, the computed score decides
             # the lane. Tier-1 stages for the end-of-cycle flush
             # (highest-rank-first through the standing 4/hour cap);
             # sub-tier joins the digest queue, cap-independent, keeping
@@ -684,7 +682,7 @@ class LaunchScanner(Daemon):
                     report_ft, res, now, extra=extra)
                 continue
             # Tier-1: create the seen entry (no KeyError, no re-card)
-            # and set early_alerted NOW — the normal pipeline must never
+            # and set early_alerted NOW, the normal pipeline must never
             # re-card this mint (cross-dedup contract). The sub-tier
             # digest path above deliberately creates NO seen entry, so
             # the coin stays eligible for a full instant card later.
@@ -712,16 +710,15 @@ class LaunchScanner(Daemon):
         ``allow=True``), off the hot per-candidate scan loop. Resolves
         the deployer via ``deployers.cached_deployer`` (pump.fun creators
         resolve free from the source dict; pool launches cost 1–2 Helius
-        calls, cached 6h) and records the launch — then, for a hot
+        calls, cached 6h) and records the launch, then, for a hot
         deployer on a new-to-us mint, returns the fast-track payload
         (``deployer_line`` = "🏭 deployer 4/10 hit 2x"). The safety
-        verdict ran FIRST and is passed in as ``safety_passed`` — history
+        verdict ran FIRST and is passed in as ``safety_passed``, history
         never overrides hard fails.
 
         Cross-dedup: returns None when the smart-buy fast-track already
         evaluated this mint (``smart_fasttracked``). The
-        ``early_alerted`` half of the dedup is enforced structurally —
-        the only call sites sit inside ``if not entry.get("early_alerted")``
+        ``early_alerted`` half of the dedup is enforced structurally, the only call sites sit inside ``if not entry.get("early_alerted")``
         gates, so a previously carded mint never reaches this trigger.
         """
         degen = config.degen
@@ -740,7 +737,7 @@ class LaunchScanner(Daemon):
                                    exc_info=True)
             if mint in (state.get("smart_fasttracked") or {}):
                 # Smart-buy fast-track already evaluated this mint (pass
-                # or hold) — never a second fast-track card.
+                # or hold), never a second fast-track card.
                 return None
             return deployers.evaluate_deployer_fasttrack(
                 state, degen, mint, deployer, safety_passed=allow)
@@ -755,7 +752,7 @@ class LaunchScanner(Daemon):
                                   c: Dict[str, Any]) -> Optional[str]:
         """Phase 6: quiet deployer-reputation line for the card.
 
-        Measurement only — informational, never gates. Resolves via
+        Measurement only, informational, never gates. Resolves via
         ``cached_deployer`` (the earlier ``_deployer_card_line`` call
         already warmed the 6h cache, so this is free on the card path).
         """
@@ -797,7 +794,7 @@ class LaunchScanner(Daemon):
             except Exception:
                 logger.warning("safe-batch social line failed for %s",
                                mint_s, exc_info=True)
-            # Crowd tier reuses the radar's 10-min cache — heat() here
+            # Crowd tier reuses the radar's 10-min cache, heat() here
             # costs no extra HTTP beyond what the line above did.
             boosted: Optional[bool] = None
             try:
@@ -940,7 +937,7 @@ class LaunchScanner(Daemon):
     @staticmethod
     def _fresh_adapter():
         # Fresh (uncached) adapter so newly added watchlist mints are
-        # priced immediately — the cached adapter keeps its construction-
+        # priced immediately, the cached adapter keeps its construction-
         # time symbol registry.
         from agent.tools import backend  # noqa: PLC0415
         return backend._build_adapter()
@@ -970,7 +967,7 @@ class LaunchScanner(Daemon):
             return
         for item in ls.drain():
             if self._stop:
-                logger.warning("logstream drain stopping on SIGTERM — "
+                logger.warning("logstream drain stopping on SIGTERM, "
                                "remaining queued detections wait for the "
                                "next start")
                 break
@@ -997,7 +994,7 @@ class LaunchScanner(Daemon):
         """Start the PumpPortal WS discovery thread once per daemon life.
 
         Free streams only (new tokens + migrations). A failure here is
-        absorbed — the scanner's existing discovery keeps working.
+        absorbed, the scanner's existing discovery keeps working.
         """
         if not getattr(config.degen, "pumpportal_enabled", True):
             return
@@ -1020,7 +1017,7 @@ class LaunchScanner(Daemon):
         """Feed PumpPortal detections into the normal candidate pipeline.
 
         New tokens and migration events both enter ``_consider`` exactly
-        like every other source — same safety gates, same scoring. A
+        like every other source, same safety gates, same scoring. A
         dead feed yields nothing and the existing sources are
         untouched. Never raises.
         """
@@ -1029,7 +1026,7 @@ class LaunchScanner(Daemon):
             return
         for c in pp.drain():
             if self._stop:
-                logger.warning("pumpportal drain stopping on SIGTERM — "
+                logger.warning("pumpportal drain stopping on SIGTERM, "
                                "remaining queued detections wait for the "
                                "next start")
                 break
@@ -1038,7 +1035,7 @@ class LaunchScanner(Daemon):
                 continue
             # Degen first-sight: every new pumpportal coin evaluated
             # immediately, before any filtering. This is the high-recall
-            # lane — it fires on fresh launches.
+            # lane, it fires on fresh launches.
             try:
                 _degen_cfg = config.degen
                 if getattr(_degen_cfg, "degen_lane_enabled", False):
@@ -1051,7 +1048,7 @@ class LaunchScanner(Daemon):
             if c.get("source") == "pumpportal-migration":
                 # PumpSwap graduation coverage: annotate existing
                 # tracking so a coin that graduates keeps being
-                # tracked (price/milestones) after migration — and the
+                # tracked (price/milestones) after migration, and the
                 # venue is on the record. Never re-alerts: _consider
                 # skips already-seen/alerted mints on its own.
                 self._note_migration(state, mint, c.get("extra") or {})
@@ -1068,7 +1065,7 @@ class LaunchScanner(Daemon):
 
         Modern pump.fun graduations land on PumpSwap (not Raydium), so
         knowing the venue keeps post-graduation tracking honest. This
-        is annotation only — no card, no entry, no gate change.
+        is annotation only, no card, no entry, no gate change.
         """
         try:
             pool = (extra or {}).get("migration_pool")
@@ -1089,7 +1086,7 @@ class LaunchScanner(Daemon):
         """True when the current scan cycle has exceeded its wall-clock
         budget (set at the top of _scan), or when a SIGTERM/SIGINT stop
         was requested (Daemon._stop). Loops check this and skip
-        remaining work for the cycle — candidates stay in state for the
+        remaining work for the cycle, candidates stay in state for the
         next cycle, nothing is decided or dropped on a skipped pass.
         The stop flag is what makes SIGTERM actually stop the scanner:
         without it the flag was only honored BETWEEN cycles, so a
@@ -1110,7 +1107,7 @@ class LaunchScanner(Daemon):
         # individually timeout-bounded calls accumulate into multi-minute
         # cycles (observed: a degraded-egress night stalled full cycles,
         # delaying saves, re-scores and alerts). The deadline is checked
-        # in the candidate loops below — when it passes, remaining work
+        # in the candidate loops below, when it passes, remaining work
         # is SKIPPED for this cycle (candidates stay in state for the
         # next cycle). Nothing is decided, dropped, or alerted on a
         # skipped pass. Generous default: normal cycles take seconds.
@@ -1142,16 +1139,16 @@ class LaunchScanner(Daemon):
                 known.append(sym)
             state["hl_seeded"] = True
             logger.warning("hyperliquid baseline seeded silently (%d "
-                           "markets) — no alerts for the existing book",
+                           "markets), no alerts for the existing book",
                            len(known))
         for _ci, c in enumerate(cands):
             if self._stop:
-                logger.warning("scan cycle stopping on SIGTERM — "
+                logger.warning("scan cycle stopping on SIGTERM, "
                                "deferring %d remaining candidates to "
                                "next cycle", len(cands) - _ci)
                 break
             if self._cycle_over_budget():
-                logger.warning("scan cycle over budget — deferring %d "
+                logger.warning("scan cycle over budget, deferring %d "
                                "remaining candidates to next cycle",
                                len(cands) - _ci)
                 break
@@ -1162,9 +1159,9 @@ class LaunchScanner(Daemon):
         if self._stop:
             # SIGTERM/SIGINT mid-cycle: skip the rest of the scan phase
             # (sniper flush, momentum scan, judge, digest, recap,
-            # feedback) — the cycle's finally block still saves state,
+            # feedback), the cycle's finally block still saves state,
             # and run_forever then exits and releases the pidfile.
-            logger.warning("scan cycle stopping on SIGTERM — skipping "
+            logger.warning("scan cycle stopping on SIGTERM, skipping "
                            "remaining scan phase")
             return
         try:
@@ -1199,7 +1196,7 @@ class LaunchScanner(Daemon):
         try:
             # Feedback loop (idea #6, user decision 2026-09-28): once per
             # day, analyze real paper outcomes and store tuning
-            # PROPOSALS. Nothing is applied here — the user's explicit
+            # PROPOSALS. Nothing is applied here, the user's explicit
             # /tune apply is the only path to a config change. A card
             # goes out only when there is something new to decide on.
             from agent import events as event_bus  # noqa: PLC0415
@@ -1238,7 +1235,7 @@ class LaunchScanner(Daemon):
                          "mood": i.get("mood"), "detail": i.get("detail")}
                         for i in _insights
                     ],
-                    "note": ("Your approval needed — nothing changes "
+                    "note": ("Your approval needed, nothing changes "
                              "until you run /tune apply <id>."),
                 })
         except Exception:
@@ -1254,7 +1251,7 @@ class LaunchScanner(Daemon):
             # Smart-wallet auto-discovery (idea #2, user decision
             # 2026-10-01): once a day, mine early buyers of past 5x+
             # runners and store wallet proposals for review. Proposals
-            # ONLY — /smartadd is the only path to the tracked
+            # ONLY, /smartadd is the only path to the tracked
             # registry; nothing auto-adds. Throttled inside
             # run_discovery via state["wallet_discovery"].
             from daemon.launch_scanner import wallet_discovery  # noqa: PLC0415
@@ -1278,7 +1275,7 @@ class LaunchScanner(Daemon):
                 state, config.degen, runners, rpc=smartmoney._rpc,
                 registry=smartmoney.load_registry() or {})
             # Phase 6 deployer intel: funder clustering + blacklist
-            # PROPOSALS. Measurement only — nothing here gates, blocks,
+            # PROPOSALS. Measurement only, nothing here gates, blocks,
             # or auto-adds.
             try:
                 dep_intel = deployers.daily_intel(
@@ -1292,7 +1289,7 @@ class LaunchScanner(Daemon):
                         "clustered_deployers":
                             dep_intel.get("clustered_deployers"),
                         "note": ("New deployer-blacklist candidates "
-                                 "awaiting review — proposal only, "
+                                 "awaiting review, proposal only, "
                                  "nothing auto-blocked."),
                     })
             except Exception:
@@ -1302,7 +1299,7 @@ class LaunchScanner(Daemon):
                     "event": "discovery.proposals",
                     "count": disc["proposals"],
                     "runners_mined": disc.get("runners_mined"),
-                    "note": ("New smart-wallet candidates awaiting review — "
+                    "note": ("New smart-wallet candidates awaiting review, "
                              "see wallet_discovery_proposals.json; "
                              "/smartadd <wallet> to track. Nothing was "
                              "auto-added."),
@@ -1311,7 +1308,7 @@ class LaunchScanner(Daemon):
             logger.exception("wallet discovery failed")
         try:
             # Weekly learner review (user decision 2026-09-28): one card
-            # every Monday 08:00 WAT — new proposals, applied changes and
+            # every Monday 08:00 WAT, new proposals, applied changes and
             # their grades, the week's win rate. Informational only;
             # /review shows the same card on demand.
             feedback.maybe_weekly_review(config, state, time.time())
@@ -1321,7 +1318,7 @@ class LaunchScanner(Daemon):
             # Top Picks shortlist (user decision 2026-10-01): once a day
             # at toppicks_time (default 08:00 WAT), rank the last 24h of
             # confirmed runners by composite score and publish ONE card
-            # with the top N — the shortlist to gamble from instead of
+            # with the top N, the shortlist to gamble from instead of
             # 200+ alerts. Ranking only: gates, bar, and caps untouched;
             # picks are alert-only, never auto-traded.
             from daemon.launch_scanner import toppicks  # noqa: PLC0415
@@ -1332,7 +1329,7 @@ class LaunchScanner(Daemon):
             logger.exception("top picks failed")
         try:
             # Wallet grading (#4b): join the buy ledger with milestone
-            # outcomes every ~10 cycles — anchors fresh buys to card-time
+            # outcomes every ~10 cycles, anchors fresh buys to card-time
             # mcaps and refreshes 2x hits / peak multiples. Cheap; the
             # /smartgrade command also reconciles on demand.
             if int(state.get("cycle", 0)) % 10 == 1:
@@ -1347,7 +1344,7 @@ class LaunchScanner(Daemon):
             # card (safety re-gate + paper entry). This runs BEFORE
             # milestones.poll on purpose: a committed late runner marks
             # the milestone record so the measurement-only 2x celebration
-            # stays silent — exactly one 2x card per coin. If the safety
+            # stays silent, exactly one 2x card per coin. If the safety
             # re-check fails, nothing is marked and the milestone 2x
             # still fires as the consolation card.
             for leevt in slowcooker.poll(state, config.degen,
@@ -1417,7 +1414,7 @@ class LaunchScanner(Daemon):
           2. Still qualifying on a LATER scan -> paper entry, so we
              never buy a one-snapshot top.
 
-        The 6h cooldown suppresses duplicate alert CARDS only — the
+        The 6h cooldown suppresses duplicate alert CARDS only, the
         stage-2 confirmation pass re-evaluates tracked runners every
         scan with the cooldown bypassed, so entries can actually happen.
 
@@ -1456,7 +1453,7 @@ class LaunchScanner(Daemon):
             logger.warning("momentum scan: qualify failed", exc_info=True)
             return
         # Funnel line (2026-10-20): one per scan so a silent lane is
-        # diagnosable — pools fetched vs qualified vs why the rest died.
+        # diagnosable, pools fetched vs qualified vs why the rest died.
         # DACITY ran to ~$1.6M mcap and this lane left no trace at all;
         # without this line there was no way to tell "never saw it"
         # from "saw it and gated it".
@@ -1471,7 +1468,7 @@ class LaunchScanner(Daemon):
             pass
         from agent import events as event_bus  # noqa: PLC0415
         tracked = state.setdefault("momentum_seen", {})
-        # Prune tracked runners unseen for 48h — same hygiene as the
+        # Prune tracked runners unseen for 48h, same hygiene as the
         # fingerprint map; a runner that stopped running is forgotten.
         cutoff = now - 48 * 3600
         for m in [m for m, e in tracked.items()
@@ -1487,7 +1484,7 @@ class LaunchScanner(Daemon):
         # Stage-2 confirmation pass: runners that alerted on an EARLIER
         # scan but haven't paper-entered are re-evaluated WITHOUT the
         # Telegram cooldown. The 6h cooldown suppresses duplicate CARDS
-        # only — it must never block confirmation, or stage-2 entries
+        # only, it must never block confirmation, or stage-2 entries
         # could never happen (the pool would be suppressed on every
         # later scan). Runs even when no fresh runners qualify. Runners
         # first seen on THIS scan are skipped: two-stage means never
@@ -1501,7 +1498,7 @@ class LaunchScanner(Daemon):
             if not entry or entry.get("entered"):
                 continue
             if now - float(entry.get("first_ts") or 0) < interval:
-                continue  # alerted this scan — confirm on a LATER scan
+                continue  # alerted this scan, confirm on a LATER scan
             pool = pools_by_mint.get(mint)
             if pool is None:
                 continue
@@ -1654,7 +1651,7 @@ class LaunchScanner(Daemon):
         if not qualifies:
             return False
 
-        # Enrich with live mcap/price/vol from DexScreener — a card
+        # Enrich with live mcap/price/vol from DexScreener, a card
         # without mcap is useless. Skip if no market data (dead coin).
         live_mcap = 0.0
         live_price = 0.0
@@ -1716,7 +1713,7 @@ class LaunchScanner(Daemon):
         except Exception:
             logger.exception("degen launch alert publish failed for %s", mint)
             return False
-        # Direct Telegram delivery (bypasses event bus — more reliable).
+        # Direct Telegram delivery (bypasses event bus, more reliable).
         # The event bus -> telegram daemon pipeline has been flaky.
         try:
             from daemon.telegram import alerts as _alerts  # noqa: PLC0415
@@ -1747,7 +1744,7 @@ class LaunchScanner(Daemon):
         `door` is "launch" or "momentum". `trigger` names why this held
         coin still deserves a warning (None = no warning). Starts insider
         tracking, then publishes one clearly-labeled UNCONFIRMED warning
-        through earlywarn.maybe_warn — which enforces the score floor,
+        through earlywarn.maybe_warn, which enforces the score floor,
         the can't-exit exclusion, the per-coin cooldown and the hourly
         rate limit. Never raises; never trades; never touches the main
         alert stream or its cooldowns.
@@ -1837,7 +1834,7 @@ class LaunchScanner(Daemon):
 
         Mirrors the degen paper engine's real exit knobs so the plan
         printed on a card is the plan the engine would enforce on entry.
-        Read from config at publish time — never hardcoded twice.
+        Read from config at publish time, never hardcoded twice.
         """
         try:
             return {
@@ -1846,8 +1843,7 @@ class LaunchScanner(Daemon):
                 "max_hold_h": float(getattr(degen, "max_hold_hours", 4.0) or 4.0),
                 "trail_trigger_pct": float(getattr(degen, "trail_trigger_pct", 50.0) or 50.0),
                 "trail_drawdown_pct": float(getattr(degen, "trail_drawdown_pct", 30.0) or 30.0),
-                # Leg A profit lock (v2 exits): bank profit early —
-                # once the peak hits leg_a_trail_trigger_pct, a
+                # Leg A profit lock (v2 exits): bank profit early, # once the peak hits leg_a_trail_trigger_pct, a
                 # leg_a_trail_drawdown_pct pullback exits ("profit_lock").
                 "leg_a_trail_trigger_pct": float(
                     getattr(degen, "leg_a_trail_trigger_pct", 20.0) or 20.0),
@@ -1878,7 +1874,7 @@ class LaunchScanner(Daemon):
             return
         entry = tracked.get(mint)
         if entry is not None:
-            entry["last_ts"] = now  # still running — don't prune
+            entry["last_ts"] = now  # still running, don't prune
         # Intel layer: narrative tags + heat, sentiment (best effort).
         try:
             ntags = narratives.classify_narrative(
@@ -1895,7 +1891,7 @@ class LaunchScanner(Daemon):
             sc = None
         # THE gate: known safety report, no hard fails,
         # score >= early_min_score. Unknown/failing/low coins are held
-        # silently — they never alert, never enter, never burn cooldown.
+        # silently, they never alert, never enter, never burn cooldown.
         allow, reason, report = self._instant_verdict(degen, r)
         if not allow:
             logger.warning("MOMENTUM HELD (quality) %s %s: %s",
@@ -1913,7 +1909,7 @@ class LaunchScanner(Daemon):
                               mint, r.get("chain"),
                               r.get("usd_market_cap"), reason)
             # Early-warning lane: this runner is held by the safety gate
-            # but qualified on momentum — one UNCONFIRMED warning so the
+            # but qualified on momentum, one UNCONFIRMED warning so the
             # user sees it start running instead of hearing about it late.
             self._early_warn_held(
                 config, state, "momentum", r, report,
@@ -1922,7 +1918,7 @@ class LaunchScanner(Daemon):
                  "chg_24h_pct": r.get("chg_24h_pct"),
                  "url": r.get("url")})
             # Digest lane (user decision 2026-09-28): safety-unknown
-            # momentum runners join the hourly digest UNVETTED — never
+            # momentum runners join the hourly digest UNVETTED, never
             # instant, never paper. Hard fails stay held silently.
             self._maybe_digest_unvetted(
                 config, state, degen, r, entry,
@@ -1948,11 +1944,11 @@ class LaunchScanner(Daemon):
             lane = r.get("lane") or "established"
             if lane == "lowcap":
                 note = ("Lowcap runner +%.1f%%/24h (%+.1f%%/1h), "
-                        "safety %s/100. UNCONFIRMED — watching for "
+                        "safety %s/100. UNCONFIRMED, watching for "
                         "paper entry." % (chg24, chg1, score))
             else:
                 note = ("Established runner +%.1f%%/24h (%+.1f%%/1h), "
-                        "safety %s/100. UNCONFIRMED — watching for "
+                        "safety %s/100. UNCONFIRMED, watching for "
                         "paper entry." % (chg24, chg1, score))
             evt = {
                 "event": "momentum.alert",
@@ -2040,7 +2036,7 @@ class LaunchScanner(Daemon):
             logger.warning("MOMENTUM ENTERED %s %s", r.get("symbol"),
                            mint)
         # A failed entry (no quote yet etc.) stays un-entered and retries
-        # on the next qualifying scan — same as the launch pipeline.
+        # on the next qualifying scan, same as the launch pipeline.
 
     def _consider(self, config, adapter, state: Dict[str, Any],
                   c: Dict[str, Any]) -> None:
@@ -2072,7 +2068,7 @@ class LaunchScanner(Daemon):
             }
             seen[key] = entry
             # Entry timing (measurement only): first observation of this
-            # mint/pool — the latency baseline. Idempotent per mint.
+            # mint/pool, the latency baseline. Idempotent per mint.
             if mint:
                 latency.record_first_seen(state, degen, mint, now,
                                           symbol=c.get("symbol"))
@@ -2086,7 +2082,7 @@ class LaunchScanner(Daemon):
 
         if entry["alerted"]:
             return
-        # Already a live candidate? The judge owns it from here — skip
+        # Already a live candidate? The judge owns it from here, skip
         # re-qualification. Re-qualifying every scan burns one DexScreener
         # HTTP call per boost candidate per scan (self-inflicted rate
         # limiting) and changes nothing: tier assignment only matters at
@@ -2101,16 +2097,16 @@ class LaunchScanner(Daemon):
         # whether this ever becomes an alerted runner.
         #
         # Tier 1 alert: the CA goes out IMMEDIATELY on detection, clearly
-        # marked UNCONFIRMED — speed for the user, honesty about the risk.
+        # marked UNCONFIRMED, speed for the user, honesty about the risk.
         # Confirmation (tier 2) still requires the full multi-poll proof.
-        # (key is not in candidates here — checked above before _qualify.)
+        # (key is not in candidates here, checked above before _qualify.)
         candidates[key] = runner.new_candidate(
             key, mint, c.get("symbol") or "", c.get("name") or "",
             c.get("chain") or "", c.get("source") or "", tier,
             c.get("url") or "", now)
         # AI narrative picker: classify once at candidate creation so
         # every card and the heat tracker carry the tags. Soft signal
-        # only — never a gate, never a CA trigger.
+        # only, never a gate, never a CA trigger.
         try:
             ntags = narratives.classify_narrative(
                 c.get("symbol"), c.get("name"),
@@ -2131,14 +2127,14 @@ class LaunchScanner(Daemon):
         if not entry.get("early_alerted"):
             entry["early_alerted"] = True
             if tier == "listing" and not mint:
-                # CEX listings carry no contract address — there is no
+                # CEX listings carry no contract address, there is no
                 # CA to drop instantly, so skip the tier-1 card. The
                 # single confirmed listing card is the whole signal.
                 logger.warning("EARLY SKIP (listing, no CA) %s",
                                c.get("symbol"))
             else:
                 # Sniper tier ("monitor wide, alert narrow"): the safety
-                # verdict runs FIRST and is unchanged — hard fails still
+                # verdict runs FIRST and is unchanged, hard fails still
                 # fail-closed, the 1/100 bar intact. Quality-passed
                 # candidates are then ranked 0-100 by runner probability
                 # (sniper.py): score >= threshold stages a tier-1
@@ -2148,7 +2144,7 @@ class LaunchScanner(Daemon):
                         not self._flash_pregate_pass(degen, c):
                     # Traction pre-gate (RPC-burn fix, Lever 1): this
                     # birth shows no traction in the stream data, so
-                    # the flash screen does not run at all — zero
+                    # the flash screen does not run at all, zero
                     # Helius calls. Routed exactly like a
                     # safety-unknown hold (hourly UNVETTED digest,
                     # never instant, never paper); the confirm path
@@ -2174,7 +2170,7 @@ class LaunchScanner(Daemon):
                     # Degen lane: held by the safe gate, but may still
                     # qualify for a high-risk card (honeypot/cannot-sell
                     # still block). This is the lane that catches what
-                    # the 1/100 bar rejects — like today's 24x with
+                    # the 1/100 bar rejects, like today's 24x with
                     # safety score 0.
                     try:
                         from agent import events as _eb  # noqa: PLC0415
@@ -2186,7 +2182,7 @@ class LaunchScanner(Daemon):
                     shadow.maybe_open(state, degen, "launch",
                                       c.get("symbol"), mint,
                                       c.get("chain"), mcap, reason)
-                    # Early-warning lane: held by the gate — warn only if
+                    # Early-warning lane: held by the gate, warn only if
                     # it's actually showing run signals (hot fingerprint
                     # or strong first-sight momentum).
                     fp_verdict = None
@@ -2201,7 +2197,7 @@ class LaunchScanner(Daemon):
                         earlywarn.launch_trigger(degen, c, fp_verdict),
                         {"tier": tier, "url": c.get("url")})
                     # Digest lane (user decision 2026-09-28): safety-unknown
-                    # coins join the hourly digest UNVETTED — never instant,
+                    # coins join the hourly digest UNVETTED, never instant,
                     # never paper. Hard fails stay held silently.
                     self._maybe_digest_unvetted(
                         config, state, degen, c, entry, new_cand, mcap,
@@ -2210,7 +2206,7 @@ class LaunchScanner(Daemon):
                     # Stash a compact copy of the live safety verdict for
                     # measurement-only lanes (breakout trigger) so they
                     # can enforce the same floor without a second safety
-                    # HTTP call. Data only — gates unchanged.
+                    # HTTP call. Data only, gates unchanged.
                     try:
                         new_cand["instant_safety"] = {
                             "score": float((report or {}).get("score") or 0),
@@ -2225,14 +2221,14 @@ class LaunchScanner(Daemon):
                         # Tier-1: stage for the end-of-cycle flush, which
                         # emits staged cards highest-rank-first through
                         # the standing 4/hour cap (cap-tripped cards join
-                        # the digest queue — never dropped).
+                        # the digest queue, never dropped).
                         self._sniper_stage(config, state, degen, c,
                                            new_cand, entry, mcap, tier,
                                            reason, report, res, now)
                     else:
                         # Sub-threshold at birth: the sniper rank ran on
                         # ~zero signals (no fingerprint, no smart buys,
-                        # no velocity yet) — 0.0 is guaranteed, not
+                        # no velocity yet), 0.0 is guaranteed, not
                         # informative. Register for re-score at +5/+15
                         # min (rescore.py) instead of the digest queue:
                         # same bar, fairer trial. The re-score routes to
@@ -2255,8 +2251,7 @@ class LaunchScanner(Daemon):
                                 "rescore register failed for %s", mint)
                             _registered = False
                         if not _registered:
-                            # Re-score disabled or registration refused —
-                            # the old digest path is the fallback. A
+                            # Re-score disabled or registration refused, # the old digest path is the fallback. A
                             # quality-passed coin is never silent.
                             self._enqueue_early_digest(
                                 config, state, degen, c, new_cand, mcap,
@@ -2270,7 +2265,7 @@ class LaunchScanner(Daemon):
 
         RugCheck insider fields (Solana) and the EVM sell simulation
         read their limits from here. Missing attributes fall back to
-        the strict defaults — a coin is never screened with a looser
+        the strict defaults, a coin is never screened with a looser
         gate than intended.
         """
         def _num(name, default, cast):
@@ -2317,7 +2312,7 @@ class LaunchScanner(Daemon):
         """Rank one quality-passed candidate 0-100 (sniper.py).
 
         Never raises and never blocks: on any trouble it fails OPEN to
-        the tier-1 lane (pre-sniper behavior) and logs — ranking is an
+        the tier-1 lane (pre-sniper behavior) and logs, ranking is an
         optimization, not a gate. The safety verdict already ran.
 
         ``tape_stats``: a live DexScreener stats snapshot for the
@@ -2344,7 +2339,7 @@ class LaunchScanner(Daemon):
                 signals["narrative_heat"] = 1.0
             return sniper.rank_candidate(degen, signals)
         except Exception:
-            logger.exception("sniper rank failed for %s — instant lane",
+            logger.exception("sniper rank failed for %s, instant lane",
                              c.get("mint"))
             return {"score": 100.0, "tier": "sniper",
                     "reasons": ["rank-error"], "threshold": 0.0,
@@ -2361,11 +2356,11 @@ class LaunchScanner(Daemon):
 
         Publishing is deferred to ``_flush_sniper_pending`` so staged
         cards emit highest-rank-first. The deployer trigger is computed
-        ONCE here and returned — the digest fallback must reuse it, never
+        ONCE here and returned, the digest fallback must reuse it, never
         re-resolve (``record_launch`` is not idempotent).
         """
         mint = c.get("mint")
-        note = ("Fast analysis passed (%s) — UNCONFIRMED, "
+        note = ("Fast analysis passed (%s), UNCONFIRMED, "
                 "no confirmation yet. High risk." % reason)
         evt = {
             "event": "launch.early",
@@ -2380,16 +2375,16 @@ class LaunchScanner(Daemon):
             "url": c.get("url") or "",
             "usd_market_cap": mcap,
             "safety_score": ((report or {}).get("score")),
-            # Sniper tier: the card shows its work — score + one-line
+            # Sniper tier: the card shows its work, score + one-line
             # reason, so the user sees why it made the tier.
             "sniper": res.get("score"),
             "sniper_line": sniper.sniper_line(res),
-            # Entry-signal snapshot for the #6 entry learner — which
+            # Entry-signal snapshot for the #6 entry learner, which
             # signals picked this coin, recorded so closed trades can
             # be attributed back to them. Small dict of numbers.
             "sniper_signals": res.get("signals_snapshot"),
             # Intel fields live on the CANDIDATE (classified and
-            # heat-scored above), not on the raw source object — read
+            # heat-scored above), not on the raw source object, read
             # them from new_cand so the card actually carries them.
             "narratives": new_cand.get("narratives") or ["other"],
             "narrative_heat": new_cand.get("narrative_heat") or 1.0,
@@ -2398,7 +2393,7 @@ class LaunchScanner(Daemon):
             "note": note,
         }
         # Deployer fast-track (#2): hot-deployer line on the card. The
-        # safety verdict (allow) ran FIRST above — history never
+        # safety verdict (allow) ran FIRST above, history never
         # overrides hard fails. Cross-dedup: mints already evaluated by
         # the smart-buy fast-track get no second fast-track card.
         dtrig = self._deployer_card_line(
@@ -2460,7 +2455,7 @@ class LaunchScanner(Daemon):
         """Queue a quality-passed coin into the early digest.
 
         The sub-tier lane AND the cap-tripped tier-1 fallback share this
-        path — nothing queued is ever silently discarded. ``dtrig`` is
+        path, nothing queued is ever silently discarded. ``dtrig`` is
         the precomputed deployer trigger when the caller already ran it
         (staged tier-1 cards); otherwise it resolves here. ``extra``
         injects caller-specific item fields (e.g. fast-track markers).
@@ -2523,14 +2518,14 @@ class LaunchScanner(Daemon):
 
         Runs at the end of each scan cycle. Each staged card goes
         through the standing instant cap (``_early_allowed``); when the
-        cap trips, the card joins the SAME digest queue as ever — never
+        cap trips, the card joins the SAME digest queue as ever, never
         dropped. Cap is consumed at publish time, so the counter counts
         cards actually sent.
 
         ``adapter`` is threaded through for the scout engine: scouts
         only fire after a card is actually published, so they compose
         with (never bypass) the 4/hour instant cap. May be None in
-        tests — then no scouts fire.
+        tests, then no scouts fire.
         """
         pending = state.pop("sniper_pending", None) or []
         if not pending:
@@ -2549,7 +2544,7 @@ class LaunchScanner(Daemon):
                 try:
                     milestones.track_signal(state, degen, evt)
                     # Entry timing (measurement only): first user-visible
-                    # card — idempotent, the first card wins.
+                    # card, idempotent, the first card wins.
                     evt["latency_min"] = latency.record_first_card(
                         state, degen, mint, now, symbol=evt.get("symbol"),
                         source="launch.early")
@@ -2557,8 +2552,7 @@ class LaunchScanner(Daemon):
                 except Exception:
                     # Publish failed AFTER the cap slot was consumed: roll
                     # the slot back (no card was sent) and route the
-                    # already safety-passed card to the digest queue —
-                    # never silently lost, never double-sent.
+                    # already safety-passed card to the digest queue, # never silently lost, never double-sent.
                     logger.exception(
                         "SNIPER publish failed for %s -> digest queue",
                         mint)
@@ -2625,7 +2619,7 @@ class LaunchScanner(Daemon):
             return
         if not getattr(degen, "auto_enter", True):
             return
-        # Idempotency: never stack a second scout on an open one — the
+        # Idempotency: never stack a second scout on an open one, the
         # per-coin cooldown covers the normal case, this covers restarts.
         try:
             for key, pos in (state.get("degen_positions") or {}).items():
@@ -2678,7 +2672,7 @@ class LaunchScanner(Daemon):
                            symbol, mint, size,
                            scouts.proof_snapshot(proof_rec))
         # A refused entry (kill switch, no quote, broker error) simply
-        # doesn't record — the next published early card retries after
+        # doesn't record, the next published early card retries after
         # the per-coin cooldown only if one was recorded, so a refused
         # scout does NOT burn the cooldown.
 
@@ -2688,26 +2682,25 @@ class LaunchScanner(Daemon):
         RPC-burn fix, Lever 1).
 
         The flash screen used to run on EVERY birth (~4,600/day), and
-        each screen costs up to 3 Helius calls — the screen was the
+        each screen costs up to 3 Helius calls, the screen was the
         fleet's #1 quota burner while feeding no entries at all. This
         gate runs FIRST, on data already in hand (zero RPC): a birth
         is screened only if it already shows traction. Everything
         else skips the screen and is routed as safety-unknown (hourly
-        UNVETTED digest, never instant, never paper) — and can still
+        UNVETTED digest, never instant, never paper), and can still
         be screened later by the confirm path if it runs.
 
         Pass when ANY clause holds (all knobs on `degen`, getattr
         defaults so no config change is needed):
-        * migrations always pass — a graduation IS post-traction.
+        * migrations always pass, a graduation IS post-traction.
         * creator bought >= flash_pregate_min_initial_buy_sol (1.0)
-          at birth — skin in the game, straight from the stream.
+          at birth, skin in the game, straight from the stream.
           (Real SOL since the 2026-11-16 units fix: initialBuy
           arrives in lamports and is divided by 1e9 at parse. A
-          1 SOL dev buy is rare — max observed in a 31-create probe
-          was 0.27 SOL — so this clause fires only on a genuine
+          1 SOL dev buy is rare, max observed in a 31-create probe
+          was 0.27 SOL, so this clause fires only on a genuine
           whale-dev birth.)
-        * curve mcap >= flash_pregate_min_market_cap_sol (40.0) —
-          the pump.fun curve starts near 28 SOL, so 40 means the
+        * curve mcap >= flash_pregate_min_market_cap_sol (40.0), the pump.fun curve starts near 28 SOL, so 40 means the
           coin already ran ~40% off the floor on dev + early-sniper
           buying. Calibrated 2026-11-16 from a live 31-create probe
           (marketCapSol median 30.2, p75 31.8, p90 37.9; >=35 passes
@@ -2715,17 +2708,16 @@ class LaunchScanner(Daemon):
           births live, far above the low-hundreds-screens/day
           target; at 40 the pass rate is ~3% (~165 screens/day).
           The confirm path is untouched, so slow-starting runners
-          are still screened when they confirm — the gate only
+          are still screened when they confirm, the gate only
           thins the instant screen, never the entry path.
-        * USD mcap >= flash_pregate_min_usd_market_cap (25,000) —
-          the standing runner-only bar, for sources whose mcap is
+        * USD mcap >= flash_pregate_min_usd_market_cap (25,000), the standing runner-only bar, for sources whose mcap is
           already priced when the candidate arrives.
         * the whole gate off (flash_pregate_enabled False) passes
-          everything — the pre-fix behavior, one knob away.
+          everything, the pre-fix behavior, one knob away.
 
-        Deliberately NOT used: age — every birth is ~0 seconds old at
+        Deliberately NOT used: age, every birth is ~0 seconds old at
         first sight, so age cannot discriminate here; and deployer
-        history — that would make the screen depend on a reputation
+        history, that would make the screen depend on a reputation
         lookup instead of the coin's own traction.
         """
         def _num(name, default):
@@ -2768,18 +2760,18 @@ class LaunchScanner(Daemon):
         fast analysis marks the coin a good candidate: a known safety
         report, no hard fails (incl. insider-cluster / serial-deployer /
         sell-simulation gates), and score >= early_min_score. Unknown or
-        unanalyzed coins are held silently — they stay candidates and can
+        unanalyzed coins are held silently, they stay candidates and can
         still reach the confirmed stage. Never raw CA spam.
 
         Fail-closed throughout: if the flash safety screen is disabled,
-        NO instant CA drops — an instant alert requires a live screen to
+        NO instant CA drops, an instant alert requires a live screen to
         have actually run (same rule as the low-cap hunter).
         """
         mint = c.get("mint")
         if not mint:
             return True, "no-mint", None
         if not getattr(degen, "early_safety_flash", True):
-            return False, ("flash-disabled (safety screen off — instant CA "
+            return False, ("flash-disabled (safety screen off, instant CA "
                            "needs a live screen)"), None
         try:
             timeout = float(getattr(degen, "early_flash_timeout_s", 4.0)
@@ -2814,13 +2806,13 @@ class LaunchScanner(Daemon):
         2026-09-28).
 
         ONLY the ``safety-unknown`` reason qualifies: the screen ran
-        but produced no report — or, since the 2026-11-16 traction
+        but produced no report, or, since the 2026-11-16 traction
         pre-gate, no screen ran at all (``safety-unknown (pre-gate
         hold)``), which is the same unknown-report case: no report
         exists, so the coin is unvetted either way. Hard fails
         (honeypot / can't-sell / high sell tax / insider clusters),
         safety errors, flash-disabled, and below-bar scores NEVER take
-        this path — they stay held silently.
+        this path, they stay held silently.
 
         The coin is ranked (best-effort, never raises) so the digest item
         carries its runner-probability score, but the tier is IGNORED:
@@ -2848,7 +2840,7 @@ class LaunchScanner(Daemon):
         """Chart-confirmed + no safety report + knob on => alert with label.
 
         Hard fails (known bad: honeypot / can't-sell / high sell tax /
-        insider clusters) NEVER take this path — only the unknown-report
+        insider clusters) NEVER take this path, only the unknown-report
         case does.
         """
         return bool((report or {}).get("unknown")
@@ -2931,11 +2923,11 @@ class LaunchScanner(Daemon):
         from agent import events as event_bus  # noqa: PLC0415
         # Tiers (FIX A): the old single top-20-by-score cut silently
         # dropped most of the queue. Now two non-overlapping lists:
-        #   items_safe  — top 15 by safety score (existing behavior).
-        #   items_fresh — up to 15 more by MOST RECENTLY QUEUED. The
+        #   items_safe, top 15 by safety score (existing behavior).
+        #   items_fresh, up to 15 more by MOST RECENTLY QUEUED. The
         #     queue-time ``ts`` (not the score) picks these: the freshest
         #     arrivals are exactly what the old score cut dropped first,
-        #     so this tier is the coverage fix — nothing queued is
+        #     so this tier is the coverage fix, nothing queued is
         #     invisible on the card, and /digestfull exposes the rest.
         by_score = sorted(
             digest, key=lambda d: float(d.get("safety_score") or 0),
@@ -2949,7 +2941,7 @@ class LaunchScanner(Daemon):
         items_fresh = [d for d in by_fresh
                        if (d.get("mint") or id(d)) not in seen][:15]
         # Entry timing (measurement only): the digest reaches the user NOW
-        # — this is the first card for every queued coin that never had an
+        #, this is the first card for every queued coin that never had an
         # instant one. Idempotent: an earlier instant card keeps its time.
         flush_ts = time.time()
         for d in digest:
@@ -2961,7 +2953,7 @@ class LaunchScanner(Daemon):
                          if isinstance(d, dict) and d.get("unvetted"))
         if n_unvetted:
             note = ("spam guard: %d instant alerts collapsed into one "
-                    "digest card; ⚠️ %d of them are UNVETTED — no safety "
+                    "digest card; ⚠️ %d of them are UNVETTED, no safety "
                     "report exists, browse only, never vetted picks"
                     % (len(digest), n_unvetted))
         else:
@@ -2992,7 +2984,7 @@ class LaunchScanner(Daemon):
         """Strict quality verdict for the low-cap hunter.
 
         Same choke point as the instant CA, but fail-closed: when the
-        flash safety screen is disabled the CA must NOT drop — a low-cap
+        flash safety screen is disabled the CA must NOT drop, a low-cap
         runner alert requires a live safety screen to have actually run.
         """
         allow, reason, report = LaunchScanner._instant_verdict(degen, c)
@@ -3009,7 +3001,7 @@ class LaunchScanner(Daemon):
         """Feed one candidate's stats into the low-cap runner hunter.
 
         Fires at most one UNCONFIRMED ``launch.lowcap_runner`` alert per
-        mint — only inside the 70–100% running band, at/below the low-mcap
+        mint, only inside the 70–100% running band, at/below the low-mcap
         ceiling, with the quality gate passed. Alert-only; the confirmed
         pipeline below is untouched and remains the only paper-entry path.
         """
@@ -3048,12 +3040,12 @@ class LaunchScanner(Daemon):
         if not event:
             return
         # Intel layer rides on the card: narrative tags + heat, sentiment
-        # verdict. Soft signals only — the quality gate already decided.
+        # verdict. Soft signals only, the quality gate already decided.
         event["narratives"] = cand.get("narratives") or ["other"]
         event["narrative_heat"] = cand.get("narrative_heat") or 1.0
         event["sentiment"] = (cand.get("sentiment") or {}).get("verdict")
         # Winner-likeness ranker (idea #5, user decision 2026-10-01):
-        # same scoring as the confirmed lane — the score rides on the
+        # same scoring as the confirmed lane, the score rides on the
         # card, and winner_min_score (default 0 = OFF) can hold
         # low-scoring lowcap runners once the user approves a threshold
         # via /tune. The safety verdict above is never affected.
@@ -3067,7 +3059,7 @@ class LaunchScanner(Daemon):
                                    "lowcap", now):
             return
         # Holder-quality ranker (idea #1, user decision 2026-10-01):
-        # same display-only scoring as the confirmed lane — the score
+        # same display-only scoring as the confirmed lane, the score
         # rides on the card, never gates the alert.
         hscore, hfactors = self._holder_score(
             state, cand, mint or "", event.get("run_pct"))
@@ -3086,7 +3078,7 @@ class LaunchScanner(Daemon):
                            event["symbol"], mint, event["run_pct"],
                            event["usd_market_cap"])
         else:
-            # Spam guard tripped — queue into the digest. The quality gate
+            # Spam guard tripped, queue into the digest. The quality gate
             # already passed, so this item may enter the digest; anything
             # else never reaches a CA-bearing alert.
             state.setdefault("early_digest", []).append({
@@ -3179,7 +3171,7 @@ class LaunchScanner(Daemon):
             self._fp_tracker = tracker
         tracker.prune(now)
         fstate = state.setdefault("fingerprints", {})
-        # Prune entries for mints that left the pipeline — otherwise
+        # Prune entries for mints that left the pipeline, otherwise
         # this dict grows without bound as candidates churn. (Candidate
         # dict keys are usually the mint but can fall back to
         # chain:symbol, so compare against candidate mints, not keys.)
@@ -3245,7 +3237,7 @@ class LaunchScanner(Daemon):
         Runs after the fingerprint observation each judge cycle. A coin
         that sat quiet (low volume/buys for several polls) and suddenly
         accelerates in volume AND holder count raises a ``degen.warning``
-        (door="breakout") through the EXISTING warn lane — the lane's
+        (door="breakout") through the EXISTING warn lane, the lane's
         own per-coin cooldown and 4/hour global cap apply unchanged,
         plus a breakout-specific per-coin cooldown. The card additionally
         requires the same known-score floor as the warn lane
@@ -3311,7 +3303,7 @@ class LaunchScanner(Daemon):
         """Lazy narrative-heat tracker, loaded from disk once.
 
         ``NarrativeHeat.load`` is a classmethod that RETURNS the loaded
-        tracker — the return value must be kept, otherwise saved heat
+        tracker, the return value must be kept, otherwise saved heat
         is silently discarded and restarts begin empty.
         """
         tr = getattr(self, "_narr_heat", None)
@@ -3366,7 +3358,7 @@ class LaunchScanner(Daemon):
 
         Keyless DexScreener profile fetch, at most
         sentiment_per_cycle fresh HTTP calls per judge cycle and one
-        refresh per mint every 10 minutes. Soft boost only — it scores,
+        refresh per mint every 10 minutes. Soft boost only, it scores,
         it never allows/blocks/drops.
         """
         degen = config.degen
@@ -3512,7 +3504,7 @@ class LaunchScanner(Daemon):
             peak = float(pos.get("peak_price_sol") or entry_px or close_px)
             realized_mult = (close_px / entry_px) if entry_px > 0 else 1.0
             peak_mult = (peak / entry_px) if entry_px > 0 else 1.0
-            rug = realized_mult <= 0.10  # lost 90%+ — liquidity-pull shape
+            rug = realized_mult <= 0.10  # lost 90%+, liquidity-pull shape
             snaps: List[Dict[str, Any]] = []
             tr = getattr(self, "_fp_tracker", None)
             series = getattr(tr, "_series", {}).get(mint) if tr else None
@@ -3558,10 +3550,10 @@ class LaunchScanner(Daemon):
                                or (state.get("narrative_tags") or {}).get(
                                    mint) or ["other"]),
                 "narrative_heat": pos.get("narrative_heat") or 1.0,
-                # Sniper score at entry — the #6 feedback loop's raw
+                # Sniper score at entry, the #6 feedback loop's raw
                 # material for threshold analysis. None = unscored lane.
                 "sniper_score": pos.get("sniper_score"),
-                # Entry-signal breakdown + hold time — the #6 entry and
+                # Entry-signal breakdown + hold time, the #6 entry and
                 # exit learners' raw material. None = unscored lane.
                 "entry_signals": pos.get("entry_signals"),
                 "hold_min": round(max(0.0, (now - float(
@@ -3602,10 +3594,10 @@ class LaunchScanner(Daemon):
         for key in list(candidates):
             if self._stop:
                 logger.warning("scan cycle stopping on SIGTERM in judge "
-                               "— deferring remaining candidates")
+                               ", deferring remaining candidates")
                 break
             if self._cycle_over_budget():
-                logger.warning("scan cycle over budget in judge — "
+                logger.warning("scan cycle over budget in judge, "
                                "deferring remaining candidates")
                 break
             cand = candidates[key]
@@ -3619,7 +3611,7 @@ class LaunchScanner(Daemon):
                 j = runner.RunnerJudge(degen)
                 j.rising_polls = boost_polls
                 logger.warning("SMART-MONEY boost %s: %d tracked wallets "
-                               "bought — confirming on %d rising polls",
+                               "bought, confirming on %d rising polls",
                                cand.get("symbol"), smart_buys, boost_polls)
             try:
                 verdict, stats = self._verdict(j, cand, now, batch)
@@ -3660,7 +3652,7 @@ class LaunchScanner(Daemon):
                                cand.get("symbol"), cand.get("mint"))
                 self._backtest_record(config, state, cand, "reject", now)
                 continue
-            # CONFIRMED — final safety gate before any alert or entry.
+            # CONFIRMED, final safety gate before any alert or entry.
             tier = cand.get("tier") or "runner"
             if getattr(degen, "safety_gate", True) and cand.get("mint"):
                 ok, reason, report = self._confirm_safety_ok(degen, cand)
@@ -3672,7 +3664,7 @@ class LaunchScanner(Daemon):
                         # (known honeypot / can't-sell / high sell tax /
                         # insider clusters) still drop below.
                         logger.warning(
-                            "CONFIRMED UNVETTED %s %s — alerting without "
+                            "CONFIRMED UNVETTED %s %s, alerting without "
                             "safety report", cand.get("symbol"),
                             cand.get("mint"))
                         cand["safety"] = None
@@ -3682,7 +3674,7 @@ class LaunchScanner(Daemon):
                                        cand.get("symbol"), cand.get("mint"))
                         # Early-warning lane: this coin PROVED itself a
                         # runner (multi-poll confirmation) but failed the
-                        # final safety gate — the strongest possible warning
+                        # final safety gate, the strongest possible warning
                         # trigger. One UNCONFIRMED card, never a trade.
                         self._early_warn_held(
                             config, state, "launch", cand, report,
@@ -3691,8 +3683,8 @@ class LaunchScanner(Daemon):
                             {"tier": cand.get("tier") or "runner",
                              "url": (stats or {}).get("url")
                                     or cand.get("url")})
-                        continue  # rug risk — drop silently from main flow
-                # Deep scan: only meaningful on a KNOWN report — the cheap
+                        continue  # rug risk, drop silently from main flow
+                # Deep scan: only meaningful on a KNOWN report, the cheap
                 # gate raised insider/concentration flags, so walk the
                 # funding graph before letting it through. Unvetted coins
                 # have no flags to follow up on.
@@ -3706,7 +3698,7 @@ class LaunchScanner(Daemon):
                         max_cluster_pct=float(
                             getattr(degen, "bundle_max_cluster_pct", 30.0)))
                     # 2026-10-20 (user-approved research change): a bundle
-                    # cluster EXISTING is not a block — in the 23.9M-launch
+                    # cluster EXISTING is not a block, in the 23.9M-launch
                     # dataset, bundled launches were ~2x MORE likely to
                     # become large tokens. Drop only on extreme share
                     # (>=50%) or a cluster actively distributing; otherwise
@@ -3732,7 +3724,7 @@ class LaunchScanner(Daemon):
                         logger.warning("BLOCKED (bundle) %s %s: %s",
                                        cand.get("symbol"), cand.get("mint"),
                                        bundle_block)
-                        continue  # extreme/distributing cluster — drop
+                        continue  # extreme/distributing cluster, drop
                     report["flags"].extend(deep.get("flags", []))
                     cand["bundle"] = deep
                 if not cand.get("unvetted_confirmed"):
@@ -3821,7 +3813,7 @@ class LaunchScanner(Daemon):
     def _verdict(self, judge, cand: Dict[str, Any], now: float,
                  batch: Optional[Dict[str, Dict[str, Any]]] = None):
         """Return (verdict, stats). Hyperliquid spot listings have no mint
-        to analyze — a fresh exchange listing is itself the confirmation."""
+        to analyze, a fresh exchange listing is itself the confirmation."""
         mint = cand.get("mint")
         if not mint:
             if cand.get("source") == "hyperliquid-listing":
@@ -3849,8 +3841,7 @@ class LaunchScanner(Daemon):
             mcap = float(c.get("usd_market_cap") or 0)
             if extra.get("complete"):
                 # Graduated coins bypass the "fresh launch" age gate, but
-                # they must still clear an absolute market-cap floor —
-                # otherwise dust graduates become candidates.
+                # they must still clear an absolute market-cap floor, # otherwise dust graduates become candidates.
                 if mcap >= float(degen.min_usd_market_cap):
                     return "graduated"
                 return None
@@ -3886,7 +3877,7 @@ class LaunchScanner(Daemon):
             return "logstream"
         if src == "pumpportal-new":
             # PumpPortal WebSocket new-token stream (free): same
-            # sub-second detection shape as the program log — the WS
+            # sub-second detection shape as the program log, the WS
             # carries no USD market cap, so the instant verdict is the
             # whole point; the judge confirms from DexScreener pair
             # stats. Nothing bypasses the safety gates or the 1/100 bar.
@@ -3894,7 +3885,7 @@ class LaunchScanner(Daemon):
         if src == "pumpportal-migration":
             # PumpPortal WebSocket migration stream (free): the coin
             # graduated the pump.fun bonding curve and now trades on a
-            # real venue — modern graduations land on PumpSwap, not
+            # real venue, modern graduations land on PumpSwap, not
             # Raydium. Enters like any other sub-second detection: the
             # judge prices it from DexScreener stats of the new pool.
             # Already-seen/alerted coins just get their migration
@@ -3923,7 +3914,7 @@ class LaunchScanner(Daemon):
             if state is None:
                 return "listing"  # no baseline tracking available
             known = state_hl(state)
-            # First sighting seeds the baseline silently — pre-existing
+            # First sighting seeds the baseline silently, pre-existing
             # listings are not "new" and must not alert on startup.
             if not state.get("hl_seeded"):
                 if sym not in known:
@@ -3942,8 +3933,7 @@ class LaunchScanner(Daemon):
         """Unique, registry-safe symbol for a mint.
 
         Falls back to DGEN<mint-prefix> for unusable tickers, and suffixes
-        (PIXEL2, ...) when a different mint already owns the ticker —
-        duplicate tickers are the norm on pump.fun.
+        (PIXEL2, ...) when a different mint already owns the ticker, duplicate tickers are the norm on pump.fun.
         """
         from daemon.telegram import watchlist  # noqa: PLC0415
         clean = watchlist.sanitize_symbol(raw_symbol)
@@ -3970,7 +3960,7 @@ class LaunchScanner(Daemon):
         Trains (once per day, cached) on real paper-close records and
         scores the candidate 0-100 against past 10x+ runners. Returns
         ``(score, top_factor_lines, model_ready)``. Never raises; on any
-        failure returns (0.0, [], False) — fail-neutral, never a gate by
+        failure returns (0.0, [], False), fail-neutral, never a gate by
         itself. The ``winner_min_score`` knob (default 0 = off) decides
         whether a low score holds the alert.
         """
@@ -4095,7 +4085,7 @@ class LaunchScanner(Daemon):
         card["safety_score"] = ((saf or {}).get("score")
                                if isinstance(saf, dict) else None)
         # Unvetted confirmed lane (user decision 2026-09-28): the chart
-        # proof triggered this alert with no safety report — the renderer
+        # proof triggered this alert with no safety report, the renderer
         # must show the UNVETTED label, never imply a score exists.
         card["unvetted"] = bool(c.get("unvetted_confirmed"))
         card["narratives"] = c.get("narratives") or ["other"]
@@ -4109,7 +4099,7 @@ class LaunchScanner(Daemon):
         # every confirmed runner is scored 0-100 against the bot's own
         # 10x+ history and the score rides on the card. The
         # winner_min_score knob (default 0 = OFF) can hold low-scoring
-        # runners out of the top tier — but only after the user
+        # runners out of the top tier, but only after the user
         # approves a threshold via /tune. Hard safety gates above are
         # never affected.
         wscore, wfactors, wok = self._winner_score(
@@ -4123,7 +4113,7 @@ class LaunchScanner(Daemon):
         # Holder-quality ranker (idea #1, user decision 2026-10-01):
         # scores whether holder distribution broadens with the price
         # or the mcap is sprinting while holders stall (distribution
-        # into exits). Display-only — the score rides on the card and
+        # into exits). Display-only, the score rides on the card and
         # never gates the alert. Unknown data scores neutral 50.
         try:
             _mg = float((ev or {}).get("gain_mult") or 0)
@@ -4155,7 +4145,7 @@ class LaunchScanner(Daemon):
             logger.exception("toppicks record failed for %s", mint)
         # Proof-of-demand checks (user decision 2026-10-02): measure the
         # 3 checks (LP lock, holder concentration, distribution) for
-        # every scored runner. MEASUREMENT ONLY — the results are
+        # every scored runner. MEASUREMENT ONLY, the results are
         # recorded in state["proof_checks"] and never gate anything.
         # After ~1 week the ledger answers whether any check becomes a
         # real gate; nothing self-activates. Skipped under unit tests
@@ -4176,7 +4166,7 @@ class LaunchScanner(Daemon):
         # Footprint signals (user decision 2026-10-02): measure holder
         # velocity (crowd arriving?) and accumulation (volume spiking
         # while price flat?) for every scored runner, from the
-        # fingerprint time series. MEASUREMENT ONLY — recorded in
+        # fingerprint time series. MEASUREMENT ONLY, recorded in
         # state["footprint_signals"], never gates anything. Skipped
         # under unit tests (hermetic: no live state from the suite).
         try:
@@ -4204,14 +4194,14 @@ class LaunchScanner(Daemon):
             except Exception:
                 logger.exception("watchlist add failed for %s", symbol)
             if count_base_positions(state["degen_positions"]) >= int(degen.max_positions):
-                card["note"] = "max degen positions reached — alert only"
+                card["note"] = "max degen positions reached, alert only"
             else:
                 entered = self._paper_enter(
                     config, adapter, state, card, degen, mint, symbol,
                     intel={"sentiment": c.get("sentiment"),
                            "safety": c.get("safety")})
                 if not entered and "no live quote" in (card.get("note") or ""):
-                    # Quote not indexed yet — retry on later cycles while
+                    # Quote not indexed yet, retry on later cycles while
                     # the launch is still fresh.
                     state.setdefault("pending_entry", {})[mint] = {
                         "symbol": symbol, "qualify_ts": time.time(),
@@ -4220,12 +4210,12 @@ class LaunchScanner(Daemon):
 
         if not entered and not card["note"]:
             if chain != "solana":
-                card["note"] = "alert only — paper engine prices Solana"
+                card["note"] = "alert only, paper engine prices Solana"
             elif not getattr(degen, "auto_enter", True):
-                card["note"] = "auto_enter off — alert only"
+                card["note"] = "auto_enter off, alert only"
 
         milestones.track_signal(state, degen, card)
-        # Entry timing (measurement only): confirmed card — the first card
+        # Entry timing (measurement only): confirmed card, the first card
         # wins, so an earlier instant/digest card keeps its latency.
         card["latency_min"] = latency.record_first_card(
             state, degen, mint, symbol=symbol, source="launch.detected")
@@ -4236,7 +4226,7 @@ class LaunchScanner(Daemon):
         # event-driven single-coin pick card the moment a confirmed
         # runner passes all gates. Placed AFTER the confirmed card it
         # derives from. ~5/day max, per-coin 6h cooldown, zero forced
-        # picks. Alert-only — never opens positions.
+        # picks. Alert-only, never opens positions.
         try:
             from daemon.launch_scanner import intraday_top3  # noqa: PLC0415
             fp = (state.get("fingerprints") or {}).get(mint or "") or {}
@@ -4277,11 +4267,11 @@ class LaunchScanner(Daemon):
 
         For each coin seeded at alert time whose delay has elapsed:
         hold-vs-peak comes from the milestone record (anchor x
-        peak_mult vs mcap_now — the true peak, not a short window);
+        peak_mult vs mcap_now, the true peak, not a short window);
         the recent trend comes from the fingerprint series. The coin is
         classified via sustained.classify and marked checked (fires
         once). SUSTAINED publishes one ``launch.sustained`` top-tier
-        card; FADING/DEAD are logged only — never spam. Never raises.
+        card; FADING/DEAD are logged only, never spam. Never raises.
         """
         from agent import events as event_bus  # noqa: PLC0415
         from daemon.launch_scanner import sustained  # noqa: PLC0415
@@ -4313,7 +4303,7 @@ class LaunchScanner(Daemon):
             symbol = (rec.get("symbol") or mrec.get("symbol")
                       or (mint or "")[:8])
             if anchor <= 0 or peak_mult <= 0 or mcap_now <= 0:
-                # No milestone data (e.g. milestones disabled) — mark
+                # No milestone data (e.g. milestones disabled), mark
                 # checked so it never retries; nothing to classify.
                 sustained.mark_checked(state, mint)
                 logger.warning("SUSTAINED-SKIP %s: no milestone data",
@@ -4340,10 +4330,10 @@ class LaunchScanner(Daemon):
             verdict, reason = sustained.classify(
                 hold_pct, trend_pct, drawdown_pct, peak_hold, max_dd)
             sustained.mark_checked(state, mint)
-            logger.warning("SUSTAINED-CHECK %s %s: %s — %s",
+            logger.warning("SUSTAINED-CHECK %s %s: %s, %s",
                            symbol, mint, verdict, reason)
             if verdict != "SUSTAINED":
-                continue  # FADING/DEAD stay silent — measurement only
+                continue  # FADING/DEAD stay silent, measurement only
             mins = int((now - float(rec.get("confirm_ts") or now)) / 60.0)
             event_bus.publish({
                 "event": "launch.sustained",
@@ -4362,7 +4352,7 @@ class LaunchScanner(Daemon):
                     (now - float(rec.get("confirm_ts") or now)) / 60.0, 1),
                 "plan": self._trade_plan(degen),
                 "note": ("Still holding %.0f%% of its peak %d min after "
-                         "the alert — top-tier runner." % (hold_pct, mins)),
+                         "the alert, top-tier runner." % (hold_pct, mins)),
             })
 
     @staticmethod
@@ -4371,8 +4361,7 @@ class LaunchScanner(Daemon):
 
         Feeds the #6 feedback loop: every paper close is journaled with
         these features so the next review can grade which entry
-        features actually predicted runners. Fail-soft by design —
-        missing keys become None, never an exception, never a blocked
+        features actually predicted runners. Fail-soft by design, missing keys become None, never an exception, never a blocked
         entry.
         """
         def _f(v):
@@ -4443,27 +4432,27 @@ class LaunchScanner(Daemon):
             "tp": tp,
             "volume_sol": float(volume_sol),
             "max_hold_hours": float(max_hold_hours),
-            # Intel at entry — for the real-outcome backtest record.
+            # Intel at entry, for the real-outcome backtest record.
             "source": card.get("source") or "",
             "narratives": card.get("narratives") or ["other"],
             "narrative_heat": card.get("narrative_heat") or 1.0,
             "sentiment": intel.get("sentiment"),
             "sentiment_verdict": card.get("sentiment"),
-            # Sniper score at entry — feeds the #6 feedback loop's
+            # Sniper score at entry, feeds the #6 feedback loop's
             # threshold analysis. None for non-sniper lanes.
             "sniper_score": card.get("sniper"),
-            # Entry-signal breakdown — feeds the #6 entry learner
+            # Entry-signal breakdown, feeds the #6 entry learner
             # (which signals actually predicted runners). None for
             # lanes that never ran the sniper ranker.
             "entry_signals": card.get("sniper_signals"),
             # Proof-check snapshot at entry (scout lane sets this; None
-            # elsewhere) — lets the verdict join entries with the
+            # elsewhere), lets the verdict join entries with the
             # checks that qualified them.
             "proof_snapshot": card.get("proof_snapshot"),
             "safety_score": saf.get("score"),
             "safety_fails": saf.get("fails") or [],
             "deployer": deployer,
-            # Entry-time feature snapshot — journaled to the backtest
+            # Entry-time feature snapshot, journaled to the backtest
             # dataset on close; the #6 feedback loop's raw material.
             "entry_features": entry_features,
         }
@@ -4503,7 +4492,7 @@ class LaunchScanner(Daemon):
         # still fire.
         try:
             # P1-1 (2026-11-22): package-qualified import first, bare
-            # fallback — the bare `import killswitch` alone raises
+            # fallback, the bare `import killswitch` alone raises
             # ModuleNotFoundError when the daemon runs as
             # `python3 -m daemon.launch_scanner` (launch_scanner/ is
             # not on sys.path), which fail-closed EVERY degen paper
@@ -4513,13 +4502,13 @@ class LaunchScanner(Daemon):
             except Exception:
                 import killswitch  # noqa: PLC0415
             if not killswitch.gate("main"):
-                card["note"] = ("killswitch: main lane halted — "
+                card["note"] = ("killswitch: main lane halted, "
                                 "alert only, no paper entry")
                 logger.warning("KILLSWITCH HELD %s %s (main lane halted)",
                                symbol, mint)
                 return False
         except Exception as exc:  # fail-closed on any gate error
-            card["note"] = ("killswitch gate error — "
+            card["note"] = ("killswitch gate error, "
                             "alert only, no paper entry")
             logger.warning("KILLSWITCH GATE ERROR %s %s: %r",
                            symbol, mint, exc)
@@ -4541,7 +4530,7 @@ class LaunchScanner(Daemon):
             )
             if not v["passed"]:
                 card["note"] = ("veto: " + "; ".join(v["vetoes"]) +
-                                " — alert only, no paper entry")
+                                ", alert only, no paper entry")
                 logger.warning("VETO HELD %s %s: %s", symbol, mint,
                                "; ".join(v["vetoes"]))
                 return False
@@ -4552,7 +4541,7 @@ class LaunchScanner(Daemon):
                            symbol, mint, exc)
 
         # Speed-game gate (2026-10-15 forensics): sub-30min tokens lost
-        # -4.51 of -5.61 SOL at 12.6% WR — the launch-snipe window is
+        # -4.51 of -5.61 SOL at 12.6% WR, the launch-snipe window is
         # insider-dominated. Block paper entries on tokens younger than
         # speed_game_min_age_min; alerts/cards still fire (watch-only).
         # Fails OPEN when age is unknown (existing behavior preserved).
@@ -4569,7 +4558,7 @@ class LaunchScanner(Daemon):
                 age_min = None
             if age_min is not None and age_min < min_age:
                 card["note"] = ("speed-game gate: token %.0fmin old < "
-                                "%.0fmin min — alert only, no paper entry"
+                                "%.0fmin min, alert only, no paper entry"
                                 % (age_min, min_age))
                 logger.warning("SPEED-GATE HELD %s %s (age %.1fmin)",
                                symbol, mint, age_min)
@@ -4578,7 +4567,7 @@ class LaunchScanner(Daemon):
         price_fn = getattr(adapter, "_price_sol_quiet", None)
         entry_price = price_fn(symbol) if price_fn else None
         if not entry_price or entry_price <= 0:
-            card["note"] = "no live quote yet — alert only, will retry"
+            card["note"] = "no live quote yet, alert only, will retry"
             return False
         # Daily loss breaker: pause NEW entries when today's realized
         # degen P&L is worse than -daily_max_loss_sol. Alerts still fire;
@@ -4614,7 +4603,7 @@ class LaunchScanner(Daemon):
                 state, degen, mint, card, tag,
                 _live_dex=None if _testing() else "sentinel")
             if not g_ok:
-                card["note"] = ("graduation filter held: %s — alert only"
+                card["note"] = ("graduation filter held: %s, alert only"
                                 % g_why)
                 logger.warning("GRADUATION HELD %s %s (%s)",
                                symbol, mint, g_why)
@@ -4634,7 +4623,7 @@ class LaunchScanner(Daemon):
         two_tier = bool(getattr(degen, "two_tier_enabled", True))
         # Scouts (Phase 3) pass an explicit tiny size; everyone else
         # uses the standard entry size. The override flows into both
-        # legs untouched — exits stay the proven two-tier machinery.
+        # legs untouched, exits stay the proven two-tier machinery.
         full_vol = float(volume_sol) if volume_sol else float(degen.entry_sol)
         leg_vol = full_vol / 2.0 if two_tier else full_vol
         req = OrderRequest(
@@ -4655,7 +4644,7 @@ class LaunchScanner(Daemon):
         intel = intel or {}
         saf = intel.get("safety") or {}
         pos_key = mint if tag == "launch" else "%s:%s" % (tag, mint)
-        # Deployer (#2): resolved lazily at the early-card stage — ride it
+        # Deployer (#2): resolved lazily at the early-card stage, ride it
         # along on the position so paper closes can grade the deployer
         # registry without any RPC at close time.
         try:
@@ -4673,7 +4662,7 @@ class LaunchScanner(Daemon):
             max_hold_hours=float(degen.max_hold_hours),
             leg="A" if two_tier else None, **_leg_kw)
         # Leg B is written to state right after leg A, so a crash between
-        # the two can only strand leg A — which then behaves exactly like
+        # the two can only strand leg A, which then behaves exactly like
         # the old single-position code. If leg B's submit fails, leg A
         # keeps running alone (graceful degradation, same as before).
         ticket_b = None
@@ -4705,7 +4694,7 @@ class LaunchScanner(Daemon):
                 logger.warning("degen leg-B entry failed for %s "
                                "(leg A live): %s", symbol, exc)
                 card["note"] = ((card.get("note") or "")
-                                + " runner leg failed — single leg active"
+                                + " runner leg failed, single leg active"
                                 ).strip()
         card["entry"] = {
             "ticket": result.ticket,
@@ -4722,7 +4711,7 @@ class LaunchScanner(Daemon):
     def _retry_pending(self, config, adapter,
                        state: Dict[str, Any]) -> None:
         """Retry paper entry for qualified launches whose quote wasn't
-        indexed yet. Gives up after 30 min — no longer an early entry."""
+        indexed yet. Gives up after 30 min, no longer an early entry."""
         from agent import events as event_bus  # noqa: PLC0415
 
         degen = config.degen
@@ -4771,7 +4760,7 @@ class LaunchScanner(Daemon):
         """Grade one closed paper position into the deployer registry.
 
         Outcome: ``"rug"`` when the realized multiple is <= 0.10
-        (liquidity-pull shape — same cutoff as the backtest recorder),
+        (liquidity-pull shape, same cutoff as the backtest recorder),
         ``"hit_2x"`` when the peak multiple of entry reached 2.0, else
         ``"dead"``. Runs once per mint (guarded by
         ``state["deployer_outcome_recorded"]``) so the milestone-expiry
@@ -4784,7 +4773,7 @@ class LaunchScanner(Daemon):
                 return
             recorded = state.setdefault("deployer_outcome_recorded", {})
             if recorded.get(mint):
-                return  # already graded (close or expiry) — no double count
+                return  # already graded (close or expiry), no double count
             deployer = (pos or {}).get("deployer") or (
                 (state.get("deployer_cache") or {}).get(mint) or {}
             ).get("deployer")
@@ -4817,7 +4806,7 @@ class LaunchScanner(Daemon):
         now = time.time()
         # Price pre-pass: quotes for the exit checks below. A position
         # with no quote is only a dead pool (as opposed to a market-data
-        # outage) when the feed is otherwise healthy — that distinction
+        # outage) when the feed is otherwise healthy, that distinction
         # gates the pool-gone time stop below.
         prices: Dict[str, Any] = {}
         for mint in list(positions):
@@ -4829,8 +4818,7 @@ class LaunchScanner(Daemon):
                 prices[mint] = None
         market_alive = any(p and p > 0 for p in prices.values())
         # Feed health (2026-10-09, phase 1b): market_alive alone cannot
-        # tell "all my tracked pools are dead" from "the feed is down" —
-        # either way no tracked position prices. SOL is always registered
+        # tell "all my tracked pools are dead" from "the feed is down", # either way no tracked position prices. SOL is always registered
         # on a fresh adapter, so its quote is an independent feed check.
         # Feed down => outage => never mass-close positions at ~0.
         feed_healthy = market_alive
@@ -4852,11 +4840,11 @@ class LaunchScanner(Daemon):
             max_hold_h = float(
                 pos.get("max_hold_hours") or float(degen.max_hold_hours))
             # TIME EXITS FIRST (2026-10-09, phase 1b): a position past
-            # its time stop closes even when its own quote is gone — the
+            # its time stop closes even when its own quote is gone, the
             # price pre-pass can no longer gate the time stop. No usable
             # quote while the feed is otherwise healthy means the pool
             # is specifically dead: honor the time stop at ~0
-            # ("pool_gone"). On a feed outage the position waits — an
+            # ("pool_gone"). On a feed outage the position waits, an
             # outage must never mass-close the book at ~0.
             time_exit_due = age_h >= max_hold_h
             pool_gone_close = False
@@ -4875,8 +4863,7 @@ class LaunchScanner(Daemon):
                 peak = price
                 pos["peak_price_sol"] = peak
             # Safe batch: exit-liquidity clock observes the open
-            # position's price for time-to-peak (pure observation —
-            # this line cannot change any exit decision).
+            # position's price for time-to-peak (pure observation, # this line cannot change any exit decision).
             try:
                 exit_liquidity_clock.note_price(real_mint, price, now)
             except Exception:
@@ -4894,13 +4881,13 @@ class LaunchScanner(Daemon):
                 reason = "max_hold"
             else:
                 # Two-stage trailing stop (trail_exit_reason): Leg A
-                # banks profit early — once the peak hits
+                # banks profit early, once the peak hits
                 # leg_a_trail_trigger_pct (+20%) a
                 # leg_a_trail_drawdown_pct (15%) pullback locks the
                 # profit in ("profit_lock") instead of round-tripping
                 # to the stop. Past +50% the pre-existing 30% trail
                 # governs ("trail_stop"), unchanged. Leg B keeps the
-                # single pre-existing stage — the moon bag keeps full
+                # single pre-existing stage, the moon bag keeps full
                 # room to run.
                 reason = trail_exit_reason(
                     degen, pos.get("leg"), entry_px, peak, price)
@@ -4910,14 +4897,14 @@ class LaunchScanner(Daemon):
             try:
                 with execution_scope():
                     if pool_gone_close:
-                        # No pool to sell into — confirmed worthless.
+                        # No pool to sell into, confirmed worthless.
                         close_px = adapter.close_position_at(
                             ticket, 0.0, reason="pool_gone")
                     else:
                         close_px = adapter.close_position(ticket)
             except Exception as exc:
                 logger.warning("degen close failed ticket %s: %s", ticket, exc)
-                # Position may already be gone — drop it so we don't spin.
+                # Position may already be gone, drop it so we don't spin.
                 if "no open paper position" in str(exc):
                     positions.pop(mint, None)
                 continue
@@ -4934,7 +4921,7 @@ class LaunchScanner(Daemon):
             except Exception:
                 logger.warning("smart-money scoring failed", exc_info=True)
             # Deployer grading (#2): "rug" when the realized multiple is
-            # <= 0.10 (liquidity-pull shape — same cutoff as the backtest
+            # <= 0.10 (liquidity-pull shape, same cutoff as the backtest
             # recorder), "hit_2x" when the peak multiple reached 2.0, else
             # "dead". Once per mint (deployer_outcome_recorded) so the
             # milestone-expiry grade never double-counts the same launch.
@@ -4954,7 +4941,7 @@ class LaunchScanner(Daemon):
                 config, state, real_mint, symbol, pos, entry_px, close_px,
                 reason, pnl, time.time())
             # Safe batch (2026-10-09): exit-liquidity clock + exit-copy
-            # observations. Measurement only — these calls cannot
+            # observations. Measurement only, these calls cannot
             # change the close that just happened.
             try:
                 exit_liquidity_clock.record_close(
@@ -4987,7 +4974,7 @@ class LaunchScanner(Daemon):
                            symbol, ticket, reason, pnl)
 
         # Orphan reconciliation (2026-10-09, phase 1b): broker-held paper
-        # tickets the scanner no longer tracks could never close — the
+        # tickets the scanner no longer tracks could never close, the
         # loop above only iterates tracked positions. A stuck ticket
         # flatters the reported win rate because it never enters close
         # statistics. Runs even when degen_positions is empty.
@@ -5007,8 +4994,8 @@ class LaunchScanner(Daemon):
         in paper_state.json forever.
 
         Conservative by construction:
-          - a ticket referenced by ANY degen_positions entry — including
-            wave-suffixed keys like ``second_wave:<mint>`` — is never
+          - a ticket referenced by ANY degen_positions entry, including
+            wave-suffixed keys like ``second_wave:<mint>``, is never
             touched;
           - an orphan closes only when it is past its time stop (using
             the longest configured hold, since the orphan's tier is
@@ -5076,7 +5063,7 @@ class LaunchScanner(Daemon):
                 # Feed outage: wait, never mass-close.
                 continue
             if no_quote and age_h >= _ORPHAN_POOL_GONE_MIN_AGE_H:
-                # Pool gone while the feed is healthy — worthless. The
+                # Pool gone while the feed is healthy, worthless. The
                 # minimum-age grace protects a just-opened orphan whose
                 # pair simply isn't indexed yet.
                 reason = "pool_gone"

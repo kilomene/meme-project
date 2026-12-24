@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 """Armed-position push watcher (2026-10-23, P1 + P7 + P9a).
 
-Positions whose peak is >= 1.5x entry ("armed" — they have profit to
+Positions whose peak is >= 1.5x entry ("armed", they have profit to
 lose) get PER-SLOT push pricing instead of polled quotes: one Helius
 standard-WSS connection (free tier; subscriptions verified live
 2026-10-23) holds accountSubscribe on the two PumpSwap VAULT token
 accounts of every armed Solana position. Every swap moves a vault
 balance, so every swap pushes a notification; the price is recomputed
 from the two vault amounts the moment either side moves and handed
-to the caller's on_price callback — exits then evaluate on the event,
+to the caller's on_price callback, exits then evaluate on the event,
 not on a clock.
 
 Freshness state machine (P7): the watcher is LIVE while connected,
 STALE when the socket is down / silent past STALE_S, and RECONCILING
-on reconnect — during which it re-reads every armed position's
+on reconnect, during which it re-reads every armed position's
 reserves directly (account reads), re-emits prices, and reports via
 on_reconcile(moved, gap_s) any position whose price moved more than
 MOVE_JOURNAL_PCT while the stream was dark, so the caller can
 journal the gap before the state returns to LIVE.
 
 Scope: Solana PumpSwap positions (pair = pool address). Anything
-else (Raydium pairs, EVM, HL) is simply not watched here — the
+else (Raydium pairs, EVM, HL) is simply not watched here, the
 existing tape/daemon paths keep pricing those, unchanged.
 
 One connection, consolidated subscriptions (free-tier WSS allows
@@ -65,9 +65,9 @@ def armed_positions(positions):
 class ArmedWatcher:
     """Background accountSubscribe watcher over armed positions.
 
-    on_price(mint, price_usd, ts) — called from the watcher thread
+    on_price(mint, price_usd, ts), called from the watcher thread
     on every vault move (and once per position after reconciliation).
-    on_state(state, info) — state transitions; info carries gap_s
+    on_state(state, info), state transitions; info carries gap_s
     and moved=[{mint, from_px, to_px, pct}] on RECONCILING->LIVE.
     Thread-safe set_positions(); never raises.
     """
@@ -111,7 +111,7 @@ class ArmedWatcher:
             return self._state
 
     def price(self, mint, max_age_s=15.0, now=None):
-        """Last pushed price for a mint when fresh, else 0.0 — the
+        """Last pushed price for a mint when fresh, else 0.0, the
         price_fn contract lanes already understand."""
         now = time.time() if now is None else now
         with self._lock:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 6 tests — Chainstack historical + recovery workload
+"""Phase 6 tests, Chainstack historical + recovery workload
 (chainstack_workload.py) + event_backfill.py Phase 6 extensions.
 
 Plain script, no network: HTTP is driven through an injected fake
@@ -14,7 +14,7 @@ providers -> one record); independent transaction verification on a
 sampled set (match / conflict / unverified); measured backfill
 performance (mocked transport timing, labelled as such); historical
 dataset completeness stated only where the provider makes that data
-available; Yellowstone gRPC investigation (paid on all three — no
+available; Yellowstone gRPC investigation (paid on all three, no
 client built). Live Alchemy/Chainstack verification is DEFERRED to
 AGT; nothing here claims a live result.
 """
@@ -118,7 +118,7 @@ class MethodTransport:
             or self.handlers.get((None, method))
         if items is None:
             # Fail closed in tests: an unmocked call is an error,
-            # never a silent empty success — the router's failover
+            # never a silent empty success, the router's failover
             # must not "succeed" on a None result.
             return FakeResp({"jsonrpc": "2.0", "id": 1,
                              "error": {"code": -32601,
@@ -241,7 +241,7 @@ check("fetch_block recent: Chainstack first",
       t3.calls[0][0] == "chainstack.example")
 
 # getSignaturesForAddress: Chainstack is NEVER sent it, even with
-# recent=True — the capability gate drops it and Alchemy serves.
+# recent=True, the capability gate drops it and Alchemy serves.
 t4 = MethodTransport({
     ("g.alchemy.com", "getSignaturesForAddress"):
         [ok(SIGS_FIXTURE["result"])],
@@ -279,12 +279,12 @@ check("reconstruct: completeness statement attached",
 
 # One tx fetch fails: the signature is listed, no event is invented.
 # (Rows arrive newest-first and are fetched in that order, so the
-# FIRST fetch — sigR2 — is the failing one.)
+# FIRST fetch, sigR2, is the failing one.)
 t6 = MethodTransport({
     (None, "getSignaturesForAddress"): [ok(rows)],
     (None, "getTransaction"): [rpc_err(-32002, "archive not available"),
                                ok(fake_tx("sigR1", 199))],
-    # The public fallback must fail too — otherwise it would
+    # The public fallback must fail too, otherwise it would
     # "succeed" the failed fetch with a replayed body.
     ("api.mainnet-beta", "getTransaction"):
         [rpc_err(-32601, "method not mocked for this host")],
@@ -423,7 +423,7 @@ check("verify_account_state conflict: lamports flagged",
       va11["status"] == "conflict" and va11["differences"] == ["lamports"])
 
 # verify_sample end to end: only the risky events are verified.
-# (Two DISTINCT signatures — identical params would hit the
+# (Two DISTINCT signatures, identical params would hit the
 # router's response cache and make only one transport call.)
 t12 = MethodTransport({
     ("chainstack.example", "getTransaction"): [ok(TX_FIXTURE["result"]),

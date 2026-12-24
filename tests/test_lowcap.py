@@ -5,7 +5,7 @@ The hunter drops a CA only when ALL of these hold:
   * run from the sub-ceiling baseline inside [70, 100] %,
   * demand evidence (rising polls, 5m volume, liquidity, buys),
   * the fast quality gate passes (known safety report, no hard fails,
-    min score) — unknown/failed coins NEVER drop.
+    min score), unknown/failed coins NEVER drop.
 """
 
 import unittest
@@ -344,7 +344,7 @@ class LowcapProbeTests(unittest.TestCase):
         self.assertEqual(probe["blocked_by"], "no_stats")
 
     def test_probe_optional_backwards_compatible(self):
-        # Old callers pass no probe — behavior unchanged.
+        # Old callers pass no probe, behavior unchanged.
         h = lowcap.LowcapHunter(_cfg())
         tracked: dict = {}
         ev = h.update(tracked, mint="MINT", symbol="TST", name="Test",

@@ -1,13 +1,13 @@
 """Card visual-language redesign (2026-10-09, user-approved).
 
 Every card announces its lane on the FIRST line:
-  🎯 PICK   — the ONLY "here's what I'd buy" card (intraday Top 3, daily Top 5)
-  👀 WATCH  — interesting, not actionable
-  ⚠️ AVOID  — danger, stay away
-  📰 DIGEST — context, read when you want
+  🎯 PICK, the ONLY "here's what I'd buy" card (intraday Top 3, daily Top 5)
+  👀 WATCH, interesting, not actionable
+  ⚠️ AVOID, danger, stay away
+  📰 DIGEST, context, read when you want
 
 DISPLAY-LAYER ONLY: these tests assert rendering. Events, hooks,
-scoring, entries, exits, gates and caps are untouched — a source scan
+scoring, entries, exits, gates and caps are untouched, a source scan
 at the bottom proves no behavior symbols are reachable from the
 renderers.
 """
@@ -152,7 +152,7 @@ class PickAnatomyTests(unittest.TestCase):
         self.assertIn("👥 low", text)
         self.assertIn("🧂 clean", text)
         # unknown values never reach the signals row (the WATCH OUT
-        # section may honestly say "unknown" — that is not spam)
+        # section may honestly say "unknown", that is not spam)
         sig_line = [ln for ln in text.splitlines()
                     if ln.startswith("signals")]
         self.assertEqual(len(sig_line), 1)
@@ -186,7 +186,7 @@ class WatchCardTests(unittest.TestCase):
 
     def test_render_does_not_mutate_event(self):
         """Composure: the scout hook reads the published event AFTER the
-        early card renders — rendering must never mutate it."""
+        early card renders, rendering must never mutate it."""
         e = {"event": "launch.early", "tier": "early", "symbol": "TKN",
              "mint": "MINT1", "safety_score": 55}
         before = copy.deepcopy(e)

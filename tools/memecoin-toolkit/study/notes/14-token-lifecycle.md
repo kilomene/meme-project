@@ -1,30 +1,29 @@
-# Token Lifecycle — study notes
+# Token Lifecycle, study notes
 
 ## Core ideas (teach-back)
 
 A memecoin is not one thing over its life; it passes through phases,
 and each phase deserves a different action. This toolkit names six:
-`BONDING → GRADUATED → RUNNER → FADING → DEAD`, plus `UNKNOWN` —
-and classifies one snapshot into exactly one phase using six
+`BONDING → GRADUATED → RUNNER → FADING → DEAD`, plus `UNKNOWN`, and classifies one snapshot into exactly one phase using six
 metrics: curve completion %, age, liquidity, market cap, momentum
 %, and holder trend % [S].
 
 The phases, in plain language:
 
-- **BONDING** — still on the bonding curve (completion < 100%).
+- **BONDING**, still on the bonding curve (completion < 100%).
   Unproven by construction, whatever its other numbers say.
-- **GRADUATED** — off the curve, alive, but not yet running and not
+- **GRADUATED**, off the curve, alive, but not yet running and not
   yet fading. Undecided.
-- **RUNNER** — graduated *and* actually running: momentum ≥ **15%**,
+- **RUNNER**, graduated *and* actually running: momentum ≥ **15%**,
   liquidity ≥ **$25,000**, mcap ≥ **$50,000**, holder trend ≥
   **−5%** (holders holding). This is the **only** huntable phase:
   `is_runner_phase()` is true only for `RUNNER` [S].
-- **FADING** — graduated but going the wrong way: momentum ≤
+- **FADING**, graduated but going the wrong way: momentum ≤
   **−10%**, *or* holder trend ≤ **−15%**, *or* liquidity <
   **$10,000** (any one suffices).
-- **DEAD** — collapsed: liquidity < **$1,000**, or the joint
+- **DEAD**, collapsed: liquidity < **$1,000**, or the joint
   collapse of momentum ≤ **−85%** *and* holder trend ≤ **−30%**.
-- **UNKNOWN** — any required metric missing or invalid. A feed gap,
+- **UNKNOWN**, any required metric missing or invalid. A feed gap,
   not a phase, and never an opportunity.
 
 Rules are applied **in a fixed order** (validation → collapse →
@@ -36,8 +35,7 @@ the curve is BONDING even with enormous momentum and liquidity).
 Timelines add a second layer: a **legal-transition table**. No phase
 returns to BONDING; RUNNER never returns to GRADUATED; BONDING may
 die without graduating; `FADING → RUNNER` is a normal revival
-("ok"); `DEAD → RUNNER` is legal but flagged **"suspicious"** —
-dormant revivals happen and deserve a second look. UNKNOWN may
+("ok"); `DEAD → RUNNER` is legal but flagged **"suspicious"**, dormant revivals happen and deserve a second look. UNKNOWN may
 appear before/after anything, because it is a feed state, not a
 token state [S]. Helpers measure time-in-phase, phase counts, and
 first-seen times over a timeline.
@@ -63,9 +61,9 @@ step for one snapshot [S]:
 
 Note the asymmetry, which is deliberate: RUNNER needs **all four**
 conditions (AND); FADING needs only **one** of three (OR); the
-price-and-holders collapse needs **both** legs (AND) — price alone
+price-and-holders collapse needs **both** legs (AND), price alone
 crashing is not death while holders stay, and holders leaving alone
-is not death while price holds — but the liquidity leg of DEAD
+is not death while price holds, but the liquidity leg of DEAD
 (< $1,000) stands alone, because with no liquidity there is no
 market left to argue about [R, from the rule structure in S].
 
@@ -92,20 +90,20 @@ ended final observation from silently accruing infinite duration
 
 The four synthetic fixture timelines, verbatim from the demo [S]:
 
-- **Fast rug** — BONDING at t+0 and t+2, DEAD at t+5 and t+9
+- **Fast rug**, BONDING at t+0 and t+2, DEAD at t+5 and t+9
   (liquidity $400 < $1,000, momentum −92%, holders −60%). Time:
   BONDING 5m, DEAD 4m. It never graduated; death-before-graduation
   is a normal legal path.
-- **DACITY-shape** — BONDING (0–38m) → GRADUATED at t+38 (curve
+- **DACITY-shape**, BONDING (0–38m) → GRADUATED at t+38 (curve
   100%, momentum only +8%, so not a runner) → RUNNER at t+55
   ($80k liq, $300k mcap, +80% momentum) → FADING at t+80
   (momentum −30%) → DEAD at t+105 (liquidity $500). Time: BONDING
-  38m, GRADUATED 17m, RUNNER 25m, FADING 25m — the whole arc in
+  38m, GRADUATED 17m, RUNNER 25m, FADING 25m, the whole arc in
   under 2 hours.
-- **Slow steady runner** — BONDING 30m, GRADUATED 30m, then RUNNER
+- **Slow steady runner**, BONDING 30m, GRADUATED 30m, then RUNNER
   from t+60 through t+360: **300 minutes** of runner phase with
   holders intact.
-- **Zombie** — GRADUATED 120m, then FADING for **2,760 minutes**
+- **Zombie**, GRADUATED 120m, then FADING for **2,760 minutes**
   (t+120 to t+2880) without ever dying: liquidity decays
   $12k → $4.5k, staying above the $1,000 dead floor. "Not dead yet"
   is a phase, not a buy signal.
@@ -119,7 +117,7 @@ classifies RUNNER. `DEAD → RUNNER` flags "suspicious";
 
 - T1. Treating a missing metric as zero or skipping it. Zero
   liquidity would shout DEAD; a skipped momentum check could invent
-  a RUNNER. Missing means UNKNOWN — no verdict at all.
+  a RUNNER. Missing means UNKNOWN, no verdict at all.
 - T2. Hunting BONDING tokens with runner-grade prints. The ordering
   (bonding before runner) exists because curve tokens are unproven
   no matter how hot the snapshot looks.
@@ -136,7 +134,7 @@ classifies RUNNER. `DEAD → RUNNER` flags "suspicious";
   evidence of leaving, not of value; the phase system gives it no
   path back except through an actual RUNNER print.
 - T7. Acting on UNKNOWN because "the other numbers looked fine".
-  UNKNOWN is never huntable — `is_runner_phase` is true for RUNNER
+  UNKNOWN is never huntable, `is_runner_phase` is true for RUNNER
   only.
 
 ## Source flags
@@ -157,7 +155,7 @@ defensible lifecycle phase with fail-closed handling of missing
 data, that rule *order* (death before bonding, bonding before
 runner) carries real meaning, and that phase histories can be
 audited for illegal or suspicious jumps. It does **not** prove the
-thresholds are the right ones for live trading — $25k/$50k/+15% is
-the runner bar as documented, not a validated optimum — and it
+thresholds are the right ones for live trading, $25k/$50k/+15% is
+the runner bar as documented, not a validated optimum, and it
 classifies snapshots, not intentions: a token can print RUNNER
 honestly and still rug on the next print.

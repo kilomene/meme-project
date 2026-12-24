@@ -3,7 +3,7 @@
 Why this exists: the five live trader loops all sleep POLL_SECS = 5
 nominally, but the loop body (scan_once + GT backfill + entry RPC +
 cards) stretches the real exit-eval gap to a measured median ~33s
-(p90 ~60-70s) for young positions — read off the per-eval
+(p90 ~60-70s) for young positions, read off the per-eval
 quote_journal timestamps in the last 500 closes of each grad-family
 ledger. In that gap a memecoin can fall from above the -50% stop to
 ~0.06x (median trigger-eval multiple on stop closes, prev eval
@@ -12,7 +12,7 @@ latency-only: evaluate exits on a dedicated thread at a fixed
 ~10s cadence while any position is young (first 15 min after
 entry, when dumps are fastest), then fall back to the main loop's
 own poll as backstop. No exit decision, threshold, price source,
-or fill changes — the thread calls the lane's existing poll_exits
+or fill changes, the thread calls the lane's existing poll_exits
 with the lane's existing price_fn, inside the pacer (exit pricing
 is unchanged: Jupiter v3 / DexScreener / paced-Helius order).
 
@@ -37,7 +37,7 @@ FAST_INTERVAL_S = 10.0
 # ... where "young" is the first 15 minutes after entry.
 FAST_WINDOW_S = 900.0
 # When no position is young, the thread only re-checks the ledger
-# this often (a ledger read, no quotes) — the main loop's own poll
+# this often (a ledger read, no quotes), the main loop's own poll
 # remains the backstop for older positions.
 IDLE_CHECK_S = 30.0
 
@@ -103,7 +103,7 @@ def quote_cost_estimate(n_open, interval_s):
     every interval_s with n_open positions open. One poll costs at
     most one quote per open position (grad._quote_detail: one
     DexScreener call per position, no cache; momentum's Jupiter
-    batch is cheaper — one batched call per 12s cache window — so
+    batch is cheaper, one batched call per 12s cache window, so
     this is a bound, not an exact count for momentum)."""
     try:
         n = max(0, int(n_open))
@@ -119,7 +119,7 @@ class ExitPoller:
     """Dedicated exit-poll thread for one trader loop.
 
     poll_fn: () -> closes, the lane's existing poll_exits call
-        (same price_fn the main loop uses — same pricing, same
+        (same price_fn the main loop uses, same pricing, same
         decisions, inside the pacer).
     positions_fn: () -> open positions mapping, used only to decide
         fast vs idle (a ledger read, no quotes).

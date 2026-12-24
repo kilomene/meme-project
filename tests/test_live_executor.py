@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 0 tests for the mainnet live executor (plain script — run
+"""Step 0 tests for the mainnet live executor (plain script, run
 with the repo venv python, never pytest):
 
     ~/workspace/Forex-agent/.venv/bin/python tests/test_live_executor.py
@@ -7,7 +7,7 @@ with the repo venv python, never pytest):
 Covers: MainnetRPC allowlist (Helius + public mainnet-beta only),
 MainnetExecutor construction rules, deployment-marker VM refusal,
 dry-run default + arming rules, token-balance missing-ATA handling.
-No real network calls anywhere — fake RPC + fake key provider only.
+No real network calls anywhere, fake RPC + fake key provider only.
 """
 
 import json

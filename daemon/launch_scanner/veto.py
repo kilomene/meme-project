@@ -13,7 +13,7 @@ This module unifies the existing fragmented checks into ONE hard-veto layer:
   1. bundle.analyze()          -> entity-adjusted concentration; vetoes
      only on extreme share (>= 50%) or on a mid-size cluster (>= 20%)
      that is actively DISTRIBUTING (2026-10-20: existence alone is not
-     a veto — bundled launches were ~2x more likely to become large
+     a veto, bundled launches were ~2x more likely to become large
      tokens in the largest launch dataset)
   2. holder_tracker.wash_detected() -> bump-bot wash pattern (HARD veto)
   3. deployer_tracker          -> repeat-rug / factory deployers (HARD veto)
@@ -62,8 +62,7 @@ def _veto_log_path() -> Path:
     """Resolve the veto log path at WRITE time, not import time.
 
     Root cause of the missing veto_log.jsonl (found 2026-10-20): the
-    write itself was fine, but _log_veto was effectively unreachable —
-    it only runs when veto_check returns passed=False, and every live
+    write itself was fine, but _log_veto was effectively unreachable, it only runs when veto_check returns passed=False, and every live
     caller either sat behind a halted killswitch gate (main lane,
     halted 2026-10-15, returns before the veto block), was structurally
     killed (degen_v2), or called veto_check in a degraded mode
@@ -109,14 +108,14 @@ def _log_veto(mint: str, symbol: str, chain: str, vetoes: List[str],
 
 # ---- veto-event journal (observability only, 2026-10-23) ----------------
 # veto_log.jsonl above records only FAILED checks, and in production
-# it was never written — so "vetoes never fire" and "veto path
+# it was never written, so "vetoes never fire" and "veto path
 # unreachable" were indistinguishable. This journal records EVERY
 # evaluation (pass and fail) to ~/.forex-agent/veto_events.jsonl so
 # reachability is provable from the file's existence and pass rate.
 # It NEVER influences a decision: fail-soft, single buffered append.
 # Volume: veto_check is called only at entry consideration (grad
 # _veto_ok, ceo _veto_ok, mirror _veto_ok, and the main/steady entry
-# paths — once per candidate/card, never in exit-polling or any hot
+# paths, once per candidate/card, never in exit-polling or any hot
 # loop), so full per-evaluation journaling is bounded by candidate
 # volume (hundreds/day worst case) and needs no sampling.
 # Rotation follows recorder.py's discipline: daily roll of the
@@ -326,7 +325,7 @@ def veto_check(mint: str, chain: str = "solana", symbol: str = "",
                lane: str = "unknown") -> Dict[str, Any]:
     """Run all hard vetoes. Returns dict(passed, vetoes, flags, details).
 
-    passed=False means DO NOT ENTER under any circumstances — no score,
+    passed=False means DO NOT ENTER under any circumstances, no score,
     no bonus, no lane can override a veto. `lane` names the calling
     entry path (main/steady/degen_v2/mirror/ceo) and is recorded in
     the veto log so counterfactuals can be attributed per lane.
@@ -359,7 +358,7 @@ def veto_check(mint: str, chain: str = "solana", symbol: str = "",
     elif det.get("unknown"):
         flags.append("deployer:unknown")
 
-    # 4. Bundle / entity-adjusted concentration (expensive RPC walk — last)
+    # 4. Bundle / entity-adjusted concentration (expensive RPC walk, last)
     if run_bundle and chain.lower() == "solana":
         ok, reason, det = _check_bundle(mint)
         details["bundle"] = {

@@ -91,7 +91,7 @@ s = L2.stats()
 check("stats n=1", s["n"] == 1)
 # TP half at 2x: gross = (2.05/1 - 1)*0.5 = 0.525, cost 0.625 → net -0.10
 # Trail rest at 1.79: gross = 0.79*0.5 = 0.395, cost 0.625 → net -0.23
-# Total ≈ -0.33 (costs dominate — honest math)
+# Total ≈ -0.33 (costs dominate, honest math)
 check("stats computed", "expectancy" in s)
 
 print("\n%d failures" % len(fails))

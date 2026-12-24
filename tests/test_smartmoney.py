@@ -1,5 +1,5 @@
 """Tests for the Helius smart-money tracker: registry, buy detection,
-boost wiring, and the Telegram card line. No network — Helius RPC is
+boost wiring, and the Telegram card line. No network, Helius RPC is
 mocked."""
 
 import json
@@ -156,7 +156,7 @@ class ApiKeyFallbackTest(unittest.TestCase):
     """2026-11-22 dead-key fix: when the main Helius key file is
     absent (quarantined after it started returning HTTP 401),
     api_key() falls back to the discovery key so the wallet poll
-    keeps working instead of going dark. No network — key files
+    keeps working instead of going dark. No network, key files
     only."""
 
     def setUp(self):

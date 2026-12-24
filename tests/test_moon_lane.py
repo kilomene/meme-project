@@ -3,7 +3,7 @@
 
 Covers moon_lane.py: killswitch registration, engine isolation
 (the gated grad module AND grad_raw are untouched by the moon
-engine's overrides), the pre-registered moon terms, and — the
+engine's overrides), the pre-registered moon terms, and, the
 experiment itself, behaviorally, not just by constant:
   * final-leg trail is 0.50, not 0.30 (a 35% drawdown from peak
     does NOT close leg C; a 55% drawdown DOES);
@@ -13,7 +13,7 @@ experiment itself, behaviorally, not just by constant:
     grad_raw (no safety gate/veto), dedupe-ever, no daily cap.
 No network: every feed is stubbed, migration rows carry no
 signature (so the FIRE-FIRST path falls back to the stubbed live
-quote, exactly as in test_grad_raw.py). Plain script — run
+quote, exactly as in test_grad_raw.py). Plain script, run
 directly, not via pytest.
 """
 import json
@@ -225,7 +225,7 @@ reng._safety = _ExplodingSafety()
 # pump.fun frontend API 403s), DexScreener has no pairs for the
 # fake "M3" ticker, and Helius is quota-spent. The filters fail
 # closed, so the control stubs the DATA layer the way it already
-# stubs the price layer — the exit behavior under test is
+# stubs the price layer, the exit behavior under test is
 # unchanged. Birth first (creator + creation time for the serial
 # and fast-curve checks), then the migration.
 _orig_curve_stats = GS._curve_stats

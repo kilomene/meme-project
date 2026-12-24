@@ -1,6 +1,6 @@
 """Tests for the devnet execution path (broker/memecoin/execution/).
 
-All network interaction is mocked — these tests never touch devnet.
+All network interaction is mocked, these tests never touch devnet.
 The one live check (scripts/devnet-smoke) is manual, documented, and
 requires devnet RPC egress.
 """
@@ -33,7 +33,7 @@ def _b58encode(raw: bytes) -> str:
 
 
 def _fake_blockhash() -> str:
-    # Valid base58 of 32 bytes — parses as a solders Hash.
+    # Valid base58 of 32 bytes, parses as a solders Hash.
     return _b58encode(bytes(range(32)))
 class _StaticProvider:
     """WalletKeyProvider stub returning a fixed secret."""
@@ -226,7 +226,7 @@ class TestDevnetExecutor:
         ex.connect()
         sig = ex.transfer_sol(str(kp.pubkey()), 0.001)
         # The executor returns the REAL transaction signature computed
-        # locally (not the mock RPC's echo) — assert it looks like one.
+        # locally (not the mock RPC's echo), assert it looks like one.
         assert len(sig) > 40
         assert len(ex._rpc.sent) == 1
         sent_sig, b64 = ex._rpc.sent[0]

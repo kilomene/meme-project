@@ -5,7 +5,7 @@ Regression for the 15:03 UTC herd: after the quiet clear, 6 armed_watch
 handshakes 429'd in one second on the discovery-key bucket while the
 shared bucket held ~2 tokens. Cause: SharedPacer._transact gave up on
 the flock after 5 x 10ms, and acquire() then fell back to a
-per-process bucket — every contender granted ITSELF a full 2 tokens,
+per-process bucket, every contender granted ITSELF a full 2 tokens,
 so the herd fired at once. The pacer serialized only when there was
 no contention, which is exactly when serialization is not needed.
 
@@ -15,13 +15,13 @@ pacer / guard files are never read):
   * acquire() fails CLOSED (False) while another holder owns the
     pacer lock, instead of granting a token from a private bucket.
   * a 16-thread herd on one fresh bucket (capacity 2) is granted at
-    most 2 tokens — no over-issue.
+    most 2 tokens, no over-issue.
   * the longer lock wait lets a contender through once a brief
     holder releases the lock (serialization, not failure).
   * the first-run case (no shared state file yet) still falls back
     to the local bucket instead of blocking forever.
 
-No network. No live files are edited. Plain script — run directly
+No network. No live files are edited. Plain script, run directly
 with the venv python, not via pytest.
 """
 

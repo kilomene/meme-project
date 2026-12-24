@@ -1,7 +1,7 @@
 """Event recovery: checkpoints, retry queues, reprocessing and
 backfill after disconnects (Phase 8, 2026-11-22).
 
-Recovery coordinates with the acquisition layer — it CALLS
+Recovery coordinates with the acquisition layer, it CALLS
 ``daemon.intelligence.acquisition.event_backfill`` (GapDetector +
 backfill_signatures) and never duplicates that logic. Backfill is
 detection-only (Rule 1): recovered events flow through the same
@@ -126,7 +126,7 @@ def backfill_after_disconnect(processor, stream_key, address,
 
     Gap detection uses the acquisition layer's GapDetector and
     ``slot_range_for_gap``; signature recovery uses its
-    ``backfill_signatures`` — this module adds only the
+    ``backfill_signatures``, this module adds only the
     process-through-the-pipeline step.
     """
     detector = GapDetector()

@@ -1,6 +1,6 @@
 """Read-only smart-wallet PnL grading command.
 
-This module only DEFINES the handler — it is NOT registered here.
+This module only DEFINES the handler, it is NOT registered here.
 The integration step registers it in the telegram daemon's command map
 as ``"smartgrade"`` with a thin wrapper::
 
@@ -8,7 +8,7 @@ as ``"smartgrade"`` with a thin wrapper::
         from daemon.telegram import commands_smart
         ctx.send(chat_id, commands_smart.cmd_smartgrade(ctx, args), None)
 
-plus a help line ``/smartgrade — smart-wallet PnL grades (trailing 30d)``.
+plus a help line ``/smartgrade, smart-wallet PnL grades (trailing 30d)``.
 
 ``cmd_smartgrade(ctx, args) -> str`` returns the reply text (never sends).
 ``build_grade_text`` is the pure, easily-testable builder underneath.
@@ -36,7 +36,7 @@ def build_grade_text(registry: Dict[str, Dict[str, Any]],
 
 
 def cmd_smartgrade(ctx, args) -> str:
-    """``/smartgrade`` — per-wallet outcome grades, trailing 30d.
+    """``/smartgrade``, per-wallet outcome grades, trailing 30d.
 
     Read-only: reconcile refreshes the grading ledger from the
     milestone tracker, but never adds/removes wallets or touches gates.

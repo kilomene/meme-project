@@ -1,11 +1,11 @@
-"""Account decoding — pure stdlib.
+"""Account decoding, pure stdlib.
 
 Decodes a getAccountInfo value: owner, lamports, data layout,
 rent-exempt state. Data may arrive base64, base58 or jsonParsed
 encoded. When the owner is a token program the bytes are further
 decoded by token_decoder; when the owner is the address lookup
 table program the stored addresses are parsed (56-byte
-LookupTableMeta header + 32-byte addresses — the same on-chain
+LookupTableMeta header + 32-byte addresses, the same on-chain
 format broker/memecoin/execution/tx.py parses, verified there
 against solders' AddressLookupTable.deserialize on a live Jupiter
 swap tx).
@@ -17,7 +17,7 @@ lamports_per_byte is a MOVING network parameter, not a constant:
 SIMD-0437 cut it from 6,960 to 5,080 in steps (step 2 live on
 mainnet since 2026-09-11, epoch 1033; further steps to 696 were
 still pending as of 2026-11-02). The default here is the verified
-live rate at capture time, 5,080 — confirmed twice: by the
+live rate at capture time, 5,080, confirmed twice: by the
 published step-2 rate and by five accounts in the real NOTAI
 creation transaction, each funded at exactly (128 + space) * 5080
 (mint 234B -> 1,838,960; curve 166B -> 1,493,520; token accounts
@@ -36,7 +36,7 @@ from daemon import solana_ids as _solana_ids
 
 DECODER_VERSION = "1.0.0"
 
-# Canonical program IDs live in daemon/solana_ids.py — never
+# Canonical program IDs live in daemon/solana_ids.py, never
 # redefine the literals here (Phase 2, D-01/D-04/D-05).
 SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
 TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
@@ -140,7 +140,7 @@ def decode_account_data(data, owner):
                 owner == TOKEN_2022_PROGRAM_ID:
             # Token-2022 mint or account with extensions. Length
             # alone cannot tell them apart once a mint passes 165
-            # bytes (NOTAI is 404, PYUSD 866) — that is exactly
+            # bytes (NOTAI is 404, PYUSD 866), that is exactly
             # what the AccountType byte at offset 165 is for
             # (0x01 mint, 0x02 account; see token_decoder). Length
             # decides only below 165, where an account base

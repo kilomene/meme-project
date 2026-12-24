@@ -4,7 +4,7 @@ from rigor import (PreRegistration, deflated_expectancy, lookahead_experiment,
 
 
 def main() -> None:
-    print("Backtesting Rigor — five defences against fooling yourself")
+    print("Backtesting Rigor, five defences against fooling yourself")
     reg = PreRegistration(
         gate="momentum lane: WR >= 35% and expectancy > 0 over 200 closes",
         thresholds={"min_wr": 0.35, "min_expectancy": 0.0, "min_closes": 200},

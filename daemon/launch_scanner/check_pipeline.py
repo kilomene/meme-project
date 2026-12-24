@@ -2,7 +2,7 @@
 """Two-phase pre-buy check pipeline (2026-11-17).
 
 Adapted from the pumpfun-bonkfun-bot reference
-(src/trading/checks/pipeline.py, base.py — read fully): one class
+(src/trading/checks/pipeline.py, base.py, read fully): one class
 per gate, check() -> str | None (None = pass, string = skip
 reason); split by reads_chain; first skip wins; per-check budget;
 required vs best-effort on unreadable data.
@@ -10,7 +10,7 @@ required vs best-effort on unreadable data.
 Differences from the reference, all deliberate:
 - Sync, not async: this bot's entry path is sync. The per-check
   budget is enforced by running the check in a daemon thread and
-  joining with a timeout — a hung check (e.g. an RPC that never
+  joining with a timeout, a hung check (e.g. an RPC that never
   returns) cannot stall the entry loop past its budget. The
   abandoned thread is a daemon: it dies with the process, and its
   result is discarded. A check that returns AFTER its budget is
@@ -29,7 +29,7 @@ run at detection and never wait on RPC; chain checks
 wait. A check that reads no chain itself but depends on
 chain-produced values (or must only see filter-passing
 candidates) is ordered in the chain phase and says so in its
-docstring. ``run_phases`` runs free first, then chain — the
+docstring. ``run_phases`` runs free first, then chain, the
 first skip across both phases wins.
 
 ``required`` (default True) decides what happens when a check
@@ -211,17 +211,17 @@ class CheckPipeline:
     def _failure(self, configured, kind):
         """A check that could not decide: refuse or proceed.
 
-        ``kind`` is a failure KIND only — never exception text.
+        ``kind`` is a failure KIND only, never exception text.
         Required refuses with a stable reason; best-effort logs
         and lets the coin through."""
         check = configured.check
         if configured.required:
             logger.warning("check_pipeline: %s could not decide "
-                           "(%s) — refusing (required)",
+                           "(%s), refusing (required)",
                            check.name, kind)
             return check.unavailable_reason or \
                 "unknown_%s" % (check.name,)
         logger.warning("check_pipeline: %s could not decide (%s) "
-                       "— proceeding (best-effort)",
+                       ", proceeding (best-effort)",
                        check.name, kind)
         return None

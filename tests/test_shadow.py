@@ -272,7 +272,7 @@ class SummaryTest(unittest.TestCase):
 
 
 class ShadowHookTest(unittest.TestCase):
-    """A held runner opens a shadow position — and nothing else."""
+    """A held runner opens a shadow position, and nothing else."""
 
     def test_momentum_hold_opens_shadow_no_publish(self):
         from daemon.launch_scanner import LaunchScanner, momentum

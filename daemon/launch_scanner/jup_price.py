@@ -30,7 +30,7 @@ Contract:
     not on Jupiter, so v3 returns no entry for it and the caller
     keeps its Helius curve path. This module never invents a price
     (0.0 / absent means "unknown", never a fabricated quote).
-  * The v2 price URL is DEAD (404) — v3 only, never v2.
+  * The v2 price URL is DEAD (404), v3 only, never v2.
 
 Paper only. Nothing here touches real money, keys, or wallets.
 """
@@ -103,7 +103,7 @@ def get_prices(mints, now=None):
     Fresh cache entries (<= CACHE_TTL_S old) are served without HTTP;
     only stale/missing mints are fetched, in MAX_BATCH chunks. A mint
     the API has no entry for (e.g. a pre-graduation curve token) is
-    simply absent — the caller falls back to its existing source.
+    simply absent, the caller falls back to its existing source.
     """
     now = time.time() if now is None else now
     out = {}

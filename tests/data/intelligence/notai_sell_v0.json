@@ -13,7 +13,7 @@
   "block_time": 1795275586,
   "transaction_version": 0,
   "captured_at_utc": "2026-11-22T08:47:42Z",
-  "provider": "daemon/launch_scanner/reserves.py rpc() \u2014 Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (provider for this call was not recorded)",
+  "provider": "daemon/launch_scanner/reserves.py rpc(),  Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (provider for this call was not recorded)",
   "mint": "8bGA7uQRGURruJLacPopiTSJtzS49VvLL7C5yDBpump",
   "kind": "sell",
   "evidence": "Signer Fg6oxcQVj7BfqZhHyej1 token balance for NOTAI fell by 50,465,743,747 (to zero, account closed) to the PumpSwap pool vault. Versioned v0 transaction (empty addressTableLookups)."

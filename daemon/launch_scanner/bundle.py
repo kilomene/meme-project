@@ -21,7 +21,7 @@ Hard wall-clock budget per call: a slow deep scan reports partial
 results with unknown=True instead of stalling the scanner cycle.
 
 Only runs as a DEEP scan when the cheap RugCheck gate already raised
-insider/concentration flags — the full RPC walk is too slow to run on
+insider/concentration flags, the full RPC walk is too slow to run on
 every candidate. Never raises; unknown -> pass with a flag.
 """
 
@@ -109,7 +109,7 @@ def _oldest_signature(holder: str) -> Optional[str]:
     if not sigs:
         return None
     # Newest-first; last entry is the oldest we could see. If the wallet
-    # has >= _SIG_LIMIT txs it is not a fresh bundle wallet — skip it.
+    # has >= _SIG_LIMIT txs it is not a fresh bundle wallet, skip it.
     if len(sigs) >= _SIG_LIMIT:
         return None
     return (sigs[-1] or {}).get("signature")
@@ -146,7 +146,7 @@ def analyze(mint: str, max_cluster_pct: float = 30.0,
     """Deep bundle scan for one mint. Returns verdict dict.
 
     Hard wall-clock budget (default 45s): when the budget is spent the
-    scan stops and reports what it found with ``unknown=True`` — a slow
+    scan stops and reports what it found with ``unknown=True``, a slow
     deep scan must never stall the scanner cycle.
     """
     out = {"passed": True, "cluster_pct": 0.0, "clusters": [],
@@ -239,13 +239,13 @@ def analyze(mint: str, max_cluster_pct: float = 30.0,
 
 # ------------------------------------------------------- cluster behavior
 # Distribution-behavior check (user-approved change, 2026-10-20): a
-# funding cluster's mere EXISTENCE is not a veto signal — in the
+# funding cluster's mere EXISTENCE is not a veto signal, in the
 # largest launch dataset, bundled tokens were ~2x MORE likely to
 # become large tokens. The signal is whether the cluster is DUMPING.
 # cluster_distribution() samples the largest cluster wallets' recent
 # activity for this token and reports net-selling vs holding.
 # Fail-open doctrine: any data gap yields "unknown", never a
-# veto-grade verdict — vetoes fire only on positive evidence.
+# veto-grade verdict, vetoes fire only on positive evidence.
 
 _BEHAVIOR_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _BEHAVIOR_TTL_S = 120.0
@@ -270,7 +270,7 @@ def _wallet_token_flow(wallet: str, mint: str,
                        deadline: float) -> Optional[Tuple[float, float]]:
     """(inflow, outflow) in raw token units for one wallet across its
     last ~25 token-related transactions, from pre/post token-balance
-    deltas in parsed txs (exact direction — no DEX-program guessing).
+    deltas in parsed txs (exact direction, no DEX-program guessing).
     None when the wallet shows no activity in this token (or the data
     could not be fetched)."""
     sigs = _behavior_rpc("getSignaturesForAddress",
@@ -331,7 +331,7 @@ def cluster_distribution(mint: str,
     ~25 token-related transactions; the cluster is distributing when
     >= half of the sampled wallets WITH any token activity are
     distributing. Returns {"verdict": "distributing"|"holding"|
-    "unknown", "sampled", "distributing"} — "unknown" (RPC down, no
+    "unknown", "sampled", "distributing"}, "unknown" (RPC down, no
     activity) must fail open to a flag, never a veto. Cached 120s per
     mint. Never raises.
     """

@@ -3,23 +3,23 @@
 The main alert stream stays strict (score >= 50, no hard fails). This lane
 is separate and honest: when a coin the quality gate HOLDS is still
 showing real run signals, the user gets one clearly-labeled warning card
-so they can watch/decide early — instead of hearing about the run after
+so they can watch/decide early, instead of hearing about the run after
 it's over.
 
 Two doors:
-  launch   — a held launch candidate with hot first-sight momentum or a
+  launch, a held launch candidate with hot first-sight momentum or a
              HOT/WARMING fingerprint.
-  momentum — a held momentum qualifier (it already passed the momentum
-             gates: 20-300% 24h, volume/liquidity floors — that IS the
+  momentum, a held momentum qualifier (it already passed the momentum
+             gates: 20-300% 24h, volume/liquidity floors, that IS the
              run signal).
 
 Rules:
   * Floor: known safety score >= degen.warn_min_score (default 1.0).
-    Unknown/unscored coins stay silent — same as everywhere else.
+    Unknown/unscored coins stay silent, same as everywhere else.
   * Never warns on can't-exit coins (honeypot / cannot-sell / sell tax):
     alerting a coin you literally cannot exit helps nobody.
   * Other hard fails (insider clusters, concentration, mint authority…)
-    are SHOWN on the card, not hidden — the exact danger is printed.
+    are SHOWN on the card, not hidden, the exact danger is printed.
   * Per-coin cooldown (default 6h) + global rate limit (default 4/hour)
     so the lane can never become a firehose.
   * Publishes {"event": "degen.warning"} only. Never paper-trades,
@@ -165,7 +165,7 @@ def maybe_warn(state: Dict[str, Any], degen: Any, door: str, symbol: str,
             "safety_score": score,
             "dangers": list(danger_list or [])[:6],
             "trigger": trigger,
-            "note": ("UNCONFIRMED early warning — held by the safety "
+            "note": ("UNCONFIRMED early warning, held by the safety "
                      "gate, but showing run signals. Not vetted."),
         }
         for key in ("chg_24h_pct", "lane", "tier", "url", "name"):

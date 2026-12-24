@@ -10,7 +10,7 @@
 ## Failure
 - Every send attempt from this VM's shell reaches `api.telegram.org` with the
   RAW SURROGATE in the URL path. Telegram responds with its own
-  `{"ok":false,"error_code":404,"description":"Not Found"}` — i.e. no exchange happened.
+  `{"ok":false,"error_code":404,"description":"Not Found"}`, i.e. no exchange happened.
 - Verified in both URL-encoded (`hsurr%3A…`) and raw (`hsurr:…`) forms, via
   `sendMessage` (exact placement template) and `getMe`.
 
@@ -18,13 +18,13 @@
 - The helper docstring promises: "Sentinel/authd replace those surrogates with
   real credentials on approved outbound requests."
 - This VM's egress is MITM'd ("Hatch Sandbox Egress CA" signs the cert for
-  api.telegram.org), so the proxy sees the plaintext surrogate — but never swaps it.
+  api.telegram.org), so the proxy sees the plaintext surrogate, but never swaps it.
 - The Sentinel sockets referenced in the environment
   (`/run/hatch/sentinel/*`) DO NOT EXIST on this VM. Direct egress is blocked.
 - Conclusion: the surrogate-exchange component is absent from this VM's egress
   path. Requests from the interactive shell are not "approved" in the Sentinel
   sense, so they pass through unexchanged. This is runtime infrastructure, not
-  skill code — no CLI change can fix it.
+  skill code, no CLI change can fix it.
 
 ## What was tried
 - Correct helper usage (path-segment placement), both encodings, getMe + sendMessage.
@@ -40,6 +40,6 @@
 - The exchange is unavailable from every agent execution context on this VM.
 - Keep the skill staged (it is correct and will work if the infra appears).
 - Do NOT ask the user to paste the token (credential rules); do NOT use
-  `request_api_access(reconnect)` — the credential was never attached, so the
+  `request_api_access(reconnect)`, the credential was never attached, so the
   stored token is not proven wrong.
 - Offer to file feedback to the Muse team via the muse_feedback skill.

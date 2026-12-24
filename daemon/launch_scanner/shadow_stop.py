@@ -1,6 +1,6 @@
 """Shadow tighter early stop (2026-11-20, faster-exits item 1c).
 
-SHADOW ONLY — this module never closes, exits, or gates any
+SHADOW ONLY, this module never closes, exits, or gates any
 position. It answers one question per eval: "would a tighter stop
 have fired here?" A tighter stop (-30% within the first 15 min
 after entry) is recorded, with price / multiple / timestamp, into
@@ -12,7 +12,7 @@ far below the -50% stop's promise (last 500 closes per lane:
 grad_select stop-close median 0.29x, 206/297 below 0.6x; grad_raw
 0.25x, 225/309; tranche 0.50x; tranche_protect 0.45x) because the
 price crashes from above the stop to ~0.06x inside a single
-~33s eval gap. A tighter stop might catch the fall earlier — or
+~33s eval gap. A tighter stop might catch the fall earlier, or
 it might cut winners that later recover. The ledger cannot settle
 that from closes alone (closes keep only the last 10 journal
 entries), so the shadow journals the counterfactual live and
@@ -51,7 +51,7 @@ def would_fire(entry_price, px, age_s,
 
     Fires only inside the window and only at or below the stop
     multiple. Invalid inputs (no entry price, no price, unknown
-    age) never fire — a shadow must not invent exits.
+    age) never fire, a shadow must not invent exits.
     """
     try:
         entry = float(entry_price)
@@ -74,7 +74,7 @@ def note_quote(pos, px, now=None, stop_mult=SHADOW_STOP_MULT,
     shadow stop would have fired and no crossing is recorded yet,
     sets pos["shadow_stop"] = {"ts", "price", "mult", "age_s",
     "stop_mult"} and returns it. Otherwise returns the existing
-    record (or None). First crossing only — later evals never
+    record (or None). First crossing only, later evals never
     overwrite it. Never raises; a bad position/price is a no-op.
     """
     now = time.time() if now is None else now
@@ -106,10 +106,10 @@ def first_crossing(entry_price, entry_ts, quote_journal,
     """First shadow-stop crossing recomputed from a quote journal.
 
     quote_journal is a list of {"ts", "px"} evals (any order is
-    tolerated — sorted by ts). Returns the crossing record in the
+    tolerated, sorted by ts). Returns the crossing record in the
     same shape as note_quote, or None. A journal that starts after
     the window (closes keep only the last 10 entries) simply yields
-    None — callers must treat that as "no coverage", not as "no
+    None, callers must treat that as "no coverage", not as "no
     crossing". Never raises.
     """
     try:
@@ -152,17 +152,17 @@ def shadow_outcome(close, stop_mult=SHADOW_STOP_MULT,
        "saved_usd": float|None}   # shadow - live (>0: shadow saved money)
 
     Leg-aware: legs that banked at their target (exit multiple >=
-    BANKED_MULT — leg A at 2x, leg B at 3x) keep their live
+    BANKED_MULT, leg A at 2x, leg B at 3x) keep their live
     realized_usd; they banked on the way up, before any fall. Only
     unbanked legs are re-priced at the shadow exit price, scaled
     from their live exit (realized_usd * shadow_px / leg_exit_px).
     TWAP closes (legs == {}) and closes without leg prices fall
     back to a whole-position scaling: live_usd * shadow_mult /
-    realized_mult. Fills/fees are NOT re-modeled — both sides use
+    realized_mult. Fills/fees are NOT re-modeled, both sides use
     the live close's realized dollars as the base, so the
     comparison is gross of the same fill treatment. A close whose
     journal does not cover the early window and has no shadow_stop
-    field is "covered": False and yields no saved_usd — never a
+    field is "covered": False and yields no saved_usd, never a
     guessed crossing.
     """
     try:

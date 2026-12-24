@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Desc-walk a wallet's signatures via getTransactionsForAddress.
 Usage: walk_wallet.py <wallet> <tag> <max_sigs> [days]
-Direction: DESC (newest first) — the task bound is 'last 30 days OR first
+Direction: DESC (newest first), the task bound is 'last 30 days OR first
 10,000 signatures'; desc reaches the recent window immediately and stops at
 the time cutoff, whereas asc from account creation could burn the whole
 budget on ancient history before touching the last 30 days.

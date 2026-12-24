@@ -25,7 +25,7 @@ discriminator used here was checked against the IDL's explicit
 arrays and/or fixture bytes. The one exception is the Anchor
 event-emission self-CPI prefix ``EMIT_DISC`` below: it is NOT
 ``sha256("global:emit")`` and is not derivable from the IDL. It is
-an observed constant — in every fixture the bytes after it are a
+an observed constant, in every fixture the bytes after it are a
 known event discriminator followed by that event's exact body, so
 it is treated structurally (prefix + event), never assumed.
 
@@ -58,7 +58,7 @@ Every decoded event carries: signature, slot, block time (when
 available), program id, instruction info, relevant account
 addresses, decoded event type, raw or referenced transaction data,
 decoder version, validation status. Where a transaction cannot be
-decoded confidently it is marked unknown/unverified — an event is
+decoded confidently it is marked unknown/unverified, an event is
 never invented. Assets are identified by mint address and canonical
 account relationships, never by ticker symbol or token name.
 """
@@ -99,7 +99,7 @@ DECODER_VERSION = "1.0.0"
 DECODER_NAME = "pumpfun_decoder"
 
 # Canonical Solana program IDs / mints (Phase 2, D-04): the single
-# source of truth is daemon/solana_ids.py — never redefine these
+# source of truth is daemon/solana_ids.py, never redefine these
 # literals here. WSOL_MINT in this file used to be the USDC mint
 # (``EPjFWdd5...``); the correct wSOL mint is ``So111...1112``.
 try:
@@ -114,7 +114,7 @@ except ImportError:  # bare-file import without the repo root on path
 
 PUMP_PROGRAM_ID = _solana_ids.PUMP_PROGRAM_ID
 # Newer bonding-curve program (pumpdocs.fun, 2026-11-22): recognised
-# but NOT decoded by this module — out of scope for Phase 3b.
+# but NOT decoded by this module, out of scope for Phase 3b.
 PUMP_PROGRAM_ID_V2 = "BQFtMNSBKP3qLsoyocazbKA7fB8313jizRCSs1R6hBma"
 PUMPSWAP_PROGRAM_ID = _solana_ids.PUMPSWAP_PROGRAM_ID
 
@@ -363,7 +363,7 @@ def decode_bonding_curve(data):
     "verified" when the discriminator matches and all 166 bytes are
     consumed exactly, "unverified" when the length differs but the
     discriminator matches, "unknown" otherwise. Never raises on bad
-    input — bad input yields "unknown".
+    input, bad input yields "unknown".
     """
     out = {"account_type": "BondingCurve",
            "program_id": PUMP_PROGRAM_ID,
@@ -408,7 +408,7 @@ def decode_bonding_curve(data):
     })
     # Legacy SOL-reserve aliases (the curve stores quote reserves;
     # for a WSOL quote the legacy SOL fields are 0 and the quote
-    # fields carry the amounts — see TradeEvent notes).
+    # fields carry the amounts, see TradeEvent notes).
     out["virtual_sol_reserves"] = out["virtual_quote_reserves"]
     out["real_sol_reserves"] = out["real_quote_reserves"]
     out["validation"] = "verified" if r.left() == 0 else "unverified"
@@ -474,7 +474,7 @@ def _decode_args(layout, reader):
     """Decode instruction args per a layout list.
 
     Returns (fields, notes, truncated). A short read at an Option*
-    field (or later) is EOF-tolerant per the IDL docs — the missing
+    field (or later) is EOF-tolerant per the IDL docs, the missing
     trailing option fields default to None and truncated stays
     False. A short read at a required field sets truncated True.
     """
@@ -527,7 +527,7 @@ def decode_instruction(data, accounts=None):
     attached verbatim when supplied. Returns a dict with
     ``instruction_name``, ``args``, ``validation`` and ``notes``.
     Unknown discriminators yield instruction_name "unknown" and
-    validation "unknown" — never an invented instruction.
+    validation "unknown", never an invented instruction.
     """
     out = {"program_id": PUMP_PROGRAM_ID,
            "decoder_version": DECODER_VERSION}
@@ -846,7 +846,7 @@ def decode_transaction(tx, signature=None):
     """Decode a getTransaction (jsonParsed) result for the pump program.
 
     `tx` is the RPC result dict (or the ``transaction`` value inside
-    a fixture wrapper — both accepted). Returns a list of event
+    a fixture wrapper, both accepted). Returns a list of event
     dicts, each carrying signature, slot, block time, program id,
     instruction info, event type, fields, raw data, decoder version
     and validation status.

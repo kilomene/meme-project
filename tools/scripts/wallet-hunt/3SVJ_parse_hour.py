@@ -50,8 +50,8 @@ def main():
     done = {e["sig"] for e in events}
     todo = [s for s in hour if s["sig"] not in done]
     # Oldest-first: if the run stops early, the covered region is the
-    # early hour (+300s forward) — the highest-value region for the
-    # suffix test — instead of the late hour.
+    # early hour (+300s forward), the highest-value region for the
+    # suffix test, instead of the late hour.
     todo.reverse()
     print(f"seeded {len(events)} events, remaining {len(todo)}", flush=True)
     bt_of = {s["sig"]: s["blockTime"] for s in todo}

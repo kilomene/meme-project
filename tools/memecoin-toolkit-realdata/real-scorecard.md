@@ -1,18 +1,18 @@
-# Real-data scorecard — live paper bot (LOCAL ONLY, not for the repo)
+# Real-data scorecard, live paper bot (LOCAL ONLY, not for the repo)
 
 Generated 2026-10-20 from read-only runs of the real-data adapters in
 toolkits 08 / 12 / 13 against the live bot's recorded data. Sources:
 `backtest_dataset.jsonl` (paper + judge records), `degen_mirror_ledger.json`,
 `ceo_ledger.json`, `steady_ledger.json`, `stacker_ledger.json`,
 `degen_outcomes.json`, `killswitch/state.json`. (`veto_log.jsonl` does not
-exist at the assigned path or anywhere under `~/.forex-agent/` — see
+exist at the assigned path or anywhere under `~/.forex-agent/`, see
 "could not compute".)
 
 ## Conventions
 
 - **Expectancy** = mean(realized multiple) − 1, per $1 staked (statslab
   convention). Paper-dataset rows are journaled close rows (two-tier
-  positions journal one row per leg) — counted as recorded.
+  positions journal one row per leg), counted as recorded.
 - **Win** = realized ≥ 1.5x (toolkit 13's fixed definition). Also reported:
   share > 1.0x (toolkit 08's win_rate: breakeven is not a win) and ≥ 1.0x.
 - **Rug** = the recorded `rug` flag where the source records one (paper
@@ -34,10 +34,10 @@ exist at the assigned path or anywhere under `~/.forex-agent/` — see
 | WR (realized ≥ 1.5x) | **9.3%** (42/450; Wilson 95% CI 7.0%–12.4%) |
 | WR (realized > 1.0x, statslab) | 18.9% |
 | share ≥ 1.0x | 19.6% |
-| rug rate | **32.2%** mixed basis — paper recorded-flag rate **34.5%** (132/383) |
+| rug rate | **32.2%** mixed basis, paper recorded-flag rate **34.5%** (132/383) |
 | round-trippers (peak ≥2x, closed <1x) | **22**, avg realized 0.191x (peak-known closes only) |
 | total P/L at $1/shot | −$145.14 |
-| required_n vs 30% null | **not applicable anywhere** — no lane's observed WR exceeds the 30% null, so `statslab.required_n` (which requires p1 > p0) has no edge to power for |
+| required_n vs 30% null | **not applicable anywhere**, no lane's observed WR exceeds the 30% null, so `statslab.required_n` (which requires p1 > p0) has no edge to power for |
 
 ## Per-lane table
 
@@ -68,11 +68,11 @@ Judge records classified: **305,799**
 | never-met-bar | 298,846 | 97.73% |
 | safety-unknown-lag | 6,549 | 2.14% |
 | caught-or-other | 404 | 0.13% |
-| gate-correctly-blocked-rug | 0 | — no evidence recorded (see below) |
-| invented-ceiling-block | 0 | — unreachable from recorded data |
-| burned-one-shot-convergence | 0 | — unreachable from recorded data |
+| gate-correctly-blocked-rug | 0 |, no evidence recorded (see below) |
+| invented-ceiling-block | 0 |, unreachable from recorded data |
+| burned-one-shot-convergence | 0 |, unreachable from recorded data |
 
-Paper closes: **383 of 383 unclassifiable** by the funnel classifier — they
+Paper closes: **383 of 383 unclassifiable** by the funnel classifier, they
 record no snapshots (empty on every close) and no gate log. Supplementary
 outcome-pattern tallies (NOT funnel classes; precedence round-tripper →
 rug-flagged → winner → plain-loss → breakeven-band): round-tripper 22,
@@ -82,7 +82,7 @@ count under that pattern first), winner 39, plain-loss 169, breakeven-band 35.
 Why three classes are zero: the journal records **no gate-log reasons at
 all** (ceiling and convergence classes are structurally unobservable), and
 judge records **never** set `outcome.rug` (0 of 305,799) and **never**
-record safety `fails` (0 of 305,799) — so the rug-block class has no
+record safety `fails` (0 of 305,799), so the rug-block class has no
 supporting evidence in judge records either. Zeros here are absence of
 evidence, not evidence of absence. Derivations used: momentum proxied as
 buys5m > sells5m (no per-snapshot momentum flag is recorded); safety is
@@ -95,26 +95,26 @@ Not halted: nadir, spark, steady, hl_mirror, ceo.
 
 ## What could NOT be honestly computed
 
-- **Veto statistics** — `veto_log.jsonl` does not exist at
+- **Veto statistics**, `veto_log.jsonl` does not exist at
   `/home/hatch/.forex-agent/veto_log.jsonl` or anywhere under
   `~/.forex-agent/` (verified by filesystem search). No veto counts reported.
-- **Degen card outcome rates** — `degen_outcomes.json` holds 366 alert
+- **Degen card outcome rates**, `degen_outcomes.json` holds 366 alert
   records with alert-time fields only (alert_price / alert_mcap / score /
   components); it records no peak or final outcome per card, so no card
   win/rug rate can be computed from it. (A separate `degen_peaks.json`
   with per-mint peak multiples exists but was outside the assigned source
   list and was not used.)
-- **Round-trippers / leakage for mirror + CEO lanes** — those ledgers
+- **Round-trippers / leakage for mirror + CEO lanes**, those ledgers
   record no peak multiple (42 closes). Excluded and counted, not zeroed.
-- **Per-lane breakdown of the paper dataset beyond `source`** — the dataset
+- **Per-lane breakdown of the paper dataset beyond `source`**, the dataset
   records no lane field for paper closes (verdict is uniformly "confirm";
   `leg` A/B and `label` exist but are not lanes). Paper is reported as one
   lane plus a per-source split.
-- **`entry_features` analysis** — only 6 paper records carry the key and
+- **`entry_features` analysis**, only 6 paper records carry the key and
   all 6 values are null in the dataset as recorded (the CEO ledger's single
   close does carry a real entry_features dict). No feature-level analysis
   is possible yet.
-- **required_n** — undefined (not zero) for every group: all observed WRs
+- **required_n**, undefined (not zero) for every group: all observed WRs
   sit below the 30% null the toolkit tests against.
 
 Raw run outputs alongside this file: `toolkit08-real-report.json`,

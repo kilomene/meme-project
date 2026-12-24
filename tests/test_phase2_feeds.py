@@ -38,7 +38,7 @@ def txw(buys=0, sells=0, buyers=0, sellers=0):
 
 def pool(**kw):
     # default: 6.0x breakout (h1 60k vs h24-hourly-avg 10k), green h1,
-    # deep buyers — should clear every gate and score >= 55.
+    # deep buyers, should clear every gate and score >= 55.
     p = {"mint": MINT, "name": "ETHBRK", "age_min": 4000.0,
          "dex": "uniswap_v3", "pair": "0x" + "c" * 40,
          "mcap": 5_000_000.0, "fdv": 5_000_000.0, "liq": 800_000.0,

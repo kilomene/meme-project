@@ -1,25 +1,25 @@
-# Cross-Chain Costs — study notes
+# Cross-Chain Costs, study notes
 
 ## Core ideas (teach-back)
 
 Before asking "can this trade win?", ask a cheaper question: "can this trade survive its own transaction
-costs?" On some chains, at some sizes, the answer is no — before any market risk is taken at all.
+costs?" On some chains, at some sizes, the answer is no, before any market risk is taken at all.
 
 This lab models transaction costs per chain and builds a single pre-registered gate on top of the model.
 
 There are two structurally different fee shapes:
 
-- **Flat fees** — a fixed dollar cost per transaction, independent of trade size:
+- **Flat fees**, a fixed dollar cost per transaction, independent of trade size:
 - solana: $0.001 per
   tx
 - base: $0.03 per tx
 - ethereum: $1.00 per tx
-- **Percentage fees** — a fixed fraction of notional:
+- **Percentage fees**, a fixed fraction of notional:
  
 - hyperliquid: 0.035% of notional per tx (`0.00035`)
 
-A position's cost is not one transaction. The exit ladder can fire in pieces — partial exits at several
-rungs — so the worst-case round trip is modelled as `ROUND_TRIP_TXS = 4` transactions: 1 entry + up to 3
+A position's cost is not one transaction. The exit ladder can fire in pieces, partial exits at several
+rungs, so the worst-case round trip is modelled as `ROUND_TRIP_TXS = 4` transactions: 1 entry + up to 3
 exit legs. Modelling only the happy-path 2 transactions (1 in, 1 out) would understate the cost of
 exactly the trades the ladder manages hardest.
 
@@ -30,13 +30,13 @@ The gate is a single rule, fixed in advance:
 `GATE_LIMIT_PCT = 25.0`. "Pre-registered" is the point: the limit is a model constant chosen before any
 particular trade is judged, so it cannot be bent after the fact to let a favoured trade through. When
 the gate blocks, it blocks *before entry*, and `GateResult.reason` states the chain, the dollar cost,
-the percentage, and the limit — for both verdicts.
+the percentage, and the limit, for both verdicts.
 
 Everything is fail-closed: an unknown chain (including case-sensitive lookalikes), a non-positive or
 non-numeric notional, or a bad transaction count raises `ValueError`. An unmodelled chain must never
 default to a plausible-looking zero cost.
 
-The headline consequence: at a $1 notional, Ethereum's round trip costs $4.00 — **400%** of the trade.
+The headline consequence: at a $1 notional, Ethereum's round trip costs $4.00, **400%** of the trade.
 No $1 Ethereum strategy can survive its own gas. That is not a market opinion; it is arithmetic, and the
 gate says it before the money is committed.
 
@@ -64,9 +64,7 @@ Step by step for a flat chain, this simplifies:
 
 ```text
 round_trip_cost_pct = (fee * txs) / notional * 100
-```
-
-— a hyperbola in `notional`: double the size, halve the cost percentage. The dollar cost never moves.
+```, a hyperbola in `notional`: double the size, halve the cost percentage. The dollar cost never moves.
 
 For the percentage chain the notional cancels:
 
@@ -74,10 +72,8 @@ For the percentage chain the notional cancels:
 round_trip_cost_pct = rate * txs * 100
                     = 0.00035 * 4 * 100
                     = 0.14%
-```
-
-— a constant at *every* notional, from $0.01 to $1,000,000. That single algebraic difference — fee fixed
-in dollars vs fee proportional to size — is why flat chains have a minimum viable size and Hyperliquid
+```, a constant at *every* notional, from $0.01 to $1,000,000. That single algebraic difference, fee fixed
+in dollars vs fee proportional to size, is why flat chains have a minimum viable size and Hyperliquid
 does not.
 
 ### The gate
@@ -104,15 +100,15 @@ With `txs = 4` and `limit_pct = 25`:
 - solana: `0.004 / 0.25 = $0.016`
 - base: `0.12 / 0.25 = $0.48`
 - ethereum: `4.00 / 0.25 = $16.00`
-- hyperliquid: `0.0` — the constant 0.14% passes at any size.
+- hyperliquid: `0.0`, the constant 0.14% passes at any size.
 
 The implementation's general form: if a percentage chain's constant pct ever *exceeded* the limit, its
-minimum would be infinity — never viable at any size. Tests verify the boundary property directly: each
+minimum would be infinity, never viable at any size. Tests verify the boundary property directly: each
 minimum passes the gate, and 99% of it fails.
 
 ## Worked example
 
-The demo's cost table — $1 / $5 / $25 across four chains:
+The demo's cost table, $1 / $5 / $25 across four chains:
 
 | notional | chain | round-trip | cost % | verdict |
 |----------|-------|-----------|--------|---------|
@@ -134,7 +130,7 @@ Read the Ethereum column vertically: the dollar cost is pinned at $4.00 while th
 allowed); just below $16 it is blocked.
 
 Base shows the same shape lower down: blocked below $0.48, allowed at $0.48. Solana passes even a $0.10
-notional. Hyperliquid at $1000 costs $1.40 — still 0.14%, still allowed.
+notional. Hyperliquid at $1000 costs $1.40, still 0.14%, still allowed.
 
 And the fail-closed case: `cost_gate(1.0, "dogechain")` raises `ValueError: unknown chain 'dogechain';
 ...`.
@@ -153,12 +149,11 @@ And the fail-closed case: `cost_gate(1.0, "dogechain")` raises `ValueError: unkn
   after seeing a trade's cost is not a gate, it is a rationalisation. The 25% figure must be registered
   before the trade exists.
 - T5. **A fuzzy boundary.** "Around 25% is risky" cannot be applied
-  consistently by code or audited later. A sharp line — exactly 25% allowed, above blocked — can.
+  consistently by code or audited later. A sharp line, exactly 25% allowed, above blocked, can.
 - T6. **Unknown chain = zero cost.** Defaulting an unmodelled chain to $0 fees makes the least-understood
   chain look the cheapest. Fail closed instead.
 - T7. **Reading the minimum as a recommendation.**
-  Solana's $0.016 minimum only says *this model* permits a 2-cent trade. Costs outside the model —
-  slippage, spread, failed transactions — would still eat it.
+  Solana's $0.016 minimum only says *this model* permits a 2-cent trade. Costs outside the model, slippage, spread, failed transactions, would still eat it.
 - T8. **Forgetting what the gate cannot
   see.** Passing the cost gate says nothing about whether the trade has positive expectancy. It is a
   necessary screen, not a sufficient one.
@@ -167,9 +162,8 @@ And the fail-closed case: `cost_gate(1.0, "dogechain")` raises `ValueError: unkn
 
 - All fee constants, the 4-transaction round trip, and the 25% limit are from `chaincosts.py`
   (`FLAT_COST_USD`, `PCT_COST_RATE`, `ROUND_TRIP_TXS`, `GATE_LIMIT_PCT`). [S]
-- The pinned results —
-  Ethereum $1 blocked at 400%, Ethereum $25 allowed at 16%, the $16.00/$0.48/$0.016 minimums,
-  Hyperliquid's constant 0.14% — are locked in by the toolkit's 38 tests per the README. [S]
+- The pinned results, Ethereum $1 blocked at 400%, Ethereum $25 allowed at 16%, the $16.00/$0.48/$0.016 minimums,
+  Hyperliquid's constant 0.14%, are locked in by the toolkit's 38 tests per the README. [S]
 - Note on
   display: the demo prints Solana's minimum as `$0.02` because it formats to two decimals; the precise
   computed value is $0.016. That is print rounding, not a different number. [S]
@@ -181,4 +175,4 @@ And the fail-closed case: `cost_gate(1.0, "dogechain")` raises `ValueError: unkn
 
 ## One-paragraph verdict
 
-This toolkit proves a narrow, complete piece of arithmetic: given documented per-chain fee constants, a 4-transaction worst-case round trip, and a pre-registered 25% limit, the gate's every verdict — including Ethereum blocked at 400% on $1 and allowed at 16% on $25, and Hyperliquid's size-independent 0.14% — follows by hand-checkable algebra, with exact boundary behaviour at 25%. It does not prove the fee constants match live network conditions at any given moment, and passing the gate says nothing about a trade's expectancy; it proves only that cost alone does not destroy the trade, which is precisely the question it was built to answer first.
+This toolkit proves a narrow, complete piece of arithmetic: given documented per-chain fee constants, a 4-transaction worst-case round trip, and a pre-registered 25% limit, the gate's every verdict, including Ethereum blocked at 400% on $1 and allowed at 16% on $25, and Hyperliquid's size-independent 0.14%, follows by hand-checkable algebra, with exact boundary behaviour at 25%. It does not prove the fee constants match live network conditions at any given moment, and passing the gate says nothing about a trade's expectancy; it proves only that cost alone does not destroy the trade, which is precisely the question it was built to answer first.

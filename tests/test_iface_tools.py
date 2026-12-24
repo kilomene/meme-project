@@ -13,7 +13,7 @@ any direct broker call from a trading tool fails the suite loudly.
 
 Invariants: trading tools route ONLY through the gateway; dry-run blocks
 by default; kill-switch state reads from the local storage latch; no
-third-party broker SDK is ever imported — the memecoin provider is
+third-party broker SDK is ever imported, the memecoin provider is
 self-contained and keyless (stdlib urllib only).
 """
 
@@ -329,7 +329,7 @@ class TestTrading(BaseToolTest):
 
     def test_close_and_modify_route_through_gateway(self):
         """forex.close_position / forex.modify_position route through the
-        execution gateway — never the broker adapter directly (the fake
+        execution gateway, never the broker adapter directly (the fake
         broker raises AssertionError on any direct call)."""
         close = tool("forex.close_position")(12345)
         self.assertTrue(close.get("ok"), close)
@@ -371,7 +371,7 @@ class TestTrading(BaseToolTest):
         self.assertIn("kill_switch.cleared", names)
 
     def test_trading_py_imports_no_broker(self):
-        """AST check: the gateway boundary — trading.py must not import the
+        """AST check: the gateway boundary, trading.py must not import the
         broker package at all, so a trading tool can never reach the adapter."""
         path = os.path.join(os.path.dirname(trading.__file__), "trading.py")
         tree = ast.parse(open(path).read())
@@ -412,7 +412,7 @@ class TestNoBrokerSdk(unittest.TestCase):
         scripts/grad-trader, tests/test_killswitch.py, ...). Those
         names are first-party code in this repo, not third-party
         imports, but the static FIRST_PARTY package list above cannot
-        see them — as the scanner grew, every new sibling module
+        see them, as the scanner grew, every new sibling module
         (44 by 2026-10-23) failed this check. A name qualifies ONLY
         when a same-named .py file exists in daemon/launch_scanner,
         so a genuine third-party SDK import (ccxt, requests, a broker

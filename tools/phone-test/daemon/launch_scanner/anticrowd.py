@@ -1,4 +1,4 @@
-"""Anti-crowd filter — DISPLAY ONLY (safe batch 2026-10-09).
+"""Anti-crowd filter, DISPLAY ONLY (safe batch 2026-10-09).
 
 Crowd score from two honest inputs:
   - boost status (from social_radar's cache: boosted / not / unknown)
@@ -6,14 +6,14 @@ Crowd score from two honest inputs:
     fed by note_card() at the card-assembly hook)
 
 Tiers:
-  high    — score >= 3  (boosted AND repeatedly carded)
-  med     — score >= 1
-  low     — score 0 with real data (not boosted, rarely carded)
-  unknown — no data at all
+  high, score >= 3  (boosted AND repeatedly carded)
+  med, score >= 1
+  low, score 0 with real data (not boosted, rarely carded)
+  unknown, no data at all
 
 The name is aspirational: today this NEVER gates or filters anything.
 It only renders the "👥 crowd: <tier>" line on cards so a human can
-see when a coin is crowded — crowded coins are where *you* are the
+see when a coin is crowded, crowded coins are where *you* are the
 exit liquidity.
 
 Card counts live in runtime state (``<home>/launch_scanner/
@@ -190,8 +190,7 @@ def card_line(degen: Any, mint: str,
               boosted: Optional[bool] = None) -> Optional[str]:
     """One-line card fragment, e.g. '👥 crowd: high'.
 
-    Returns None when disabled or on error. 'unknown' is rendered —
-    the card says what it doesn't know.
+    Returns None when disabled or on error. 'unknown' is rendered, the card says what it doesn't know.
     """
     try:
         if not getattr(degen, "anticrowd_enabled", True):

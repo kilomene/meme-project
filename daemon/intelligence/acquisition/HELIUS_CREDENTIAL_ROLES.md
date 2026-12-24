@@ -1,7 +1,6 @@
 # Helius Credential Roles (Phase 3)
 
-**No key values appear in this file, in any report, log, or commit —
-ever.** Key material lives only in its existing files / the vault
+**No key values appear in this file, in any report, log, or commit, ever.** Key material lives only in its existing files / the vault
 connector. This file records ROLES (which source serves which
 workload), so a reader can audit attribution without touching a key.
 
@@ -23,7 +22,7 @@ live via getSlot).
 `reserves.rpc()` rotates across the three sources internally and the
 router/adapters cannot see which key served a given call. Usage is
 therefore recorded against the single `helius_main` account with a
-rotation caveat in the journal — per-key attribution is NOT visible
+rotation caveat in the journal, per-key attribution is NOT visible
 from the router layer, and **no second allowance is assumed**: the
 two disk keys may belong to ONE Helius account (1M credits/month),
 so budgets are enforced against the single `helius_main` account.
@@ -32,13 +31,13 @@ so budgets are enforced against the single `helius_main` account.
 
 - NEVER rotate keys / accounts to evade rate limits, quotas,
   billing, or terms. A rate-limited account is backed off, quieted,
-  or failed over — never replaced by a fresh key.
+  or failed over, never replaced by a fresh key.
 - A monthly-quota 429 disables the account until the allowance
   renews (operator re-enable); a throughput 429 never does.
-- Do NOT rotate keys to evade limits (Phase 3 task 8 — restated,
+- Do NOT rotate keys to evade limits (Phase 3 task 8, restated,
   not changed).
 
-## OPEN — not resolved in Phase 3
+## OPEN, not resolved in Phase 3
 
 **Whether the vault and discovery keys are the same underlying
 Helius key.** The discovery-only-leg experiment that would establish

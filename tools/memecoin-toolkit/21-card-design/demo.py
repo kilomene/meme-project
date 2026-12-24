@@ -15,7 +15,7 @@ def full_card():
         "safety_line": "🛡 Safety: PASS · score 42/100 · no hard fails",
         "supply_line": "Supply 1.0B",
         "provenance_line": "⛓ Solana runner feed",
-        "exit_hint": "Exit: Solana ladder, sell on Raydium — 50% at 2x",
+        "exit_hint": "Exit: Solana ladder, sell on Raydium, 50% at 2x",
         "buttons": ["📋 Copy CA", "📍 I bought this"],
         "is_pick": True,
     }

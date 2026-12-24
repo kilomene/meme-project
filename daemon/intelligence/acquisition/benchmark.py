@@ -12,7 +12,7 @@ once they land (live shadow runs are blocked on the keys today):
 ``run_benchmark(provider, methods, calls, rpc_call)`` drives the
 calls through an injected ``rpc_call(provider, method, params)``
 so the same code benchmarks live providers and fakes in tests.
-Results are plain dicts — no numbers are invented: a provider with
+Results are plain dicts, no numbers are invented: a provider with
 no key reports "blocked", never a fabricated latency.
 """
 
@@ -94,8 +94,7 @@ def event_latency_report(received_ts, decided_ts):
     """Split event latency into provider latency (creation ->
     receipt) and processing latency (receipt -> decision). Both
     inputs are epoch timestamps; creation_ts is the on-chain
-    creation time. Returns None fields when data is missing —
-    never a fabricated split."""
+    creation time. Returns None fields when data is missing, never a fabricated split."""
     if received_ts is None or decided_ts is None:
         return {"provider_latency_s": None, "processing_latency_s": None,
                 "total_s": None}
@@ -125,24 +124,24 @@ def event_latency_report(received_ts, decided_ts):
 #   transport, dual-import hazard) and Helius is the fleet's live
 #   leg. ``benchmark_helius_adapter`` returns an UNMEASURED entry
 #   instead of touching it. Helius *parsing* (pure functions over
-#   recorded/doc-shaped frames) IS benchmarked — no live leg there.
+#   recorded/doc-shaped frames) IS benchmarked, no live leg there.
 # ===========================================================================
 
 # Provenance labels. Every benchmark result carries one of these in
 # its "provenance" field; a result without one is a bug.
 PROVENANCE_MOCKED_TRANSPORT = (
-    "mocked transport (fake opener + recorded fixtures) — router / "
+    "mocked transport (fake opener + recorded fixtures), router / "
     "adapter / driver overhead only; NOT provider latency")
 PROVENANCE_FIXTURE = (
-    "recorded on-chain fixtures under tests/data/intelligence/ — "
+    "recorded on-chain fixtures under tests/data/intelligence/, "
     "local pipeline cost only; NOT provider latency")
 PROVENANCE_ROUTER_OVERHEAD = (
-    "router overhead only (mocked transport, token available) — "
+    "router overhead only (mocked transport, token available), "
     "NOT provider latency")
 PROVENANCE_FAKE_SOCKET = (
-    "fake WebSocket (in-process fake socket, no network) — local "
+    "fake WebSocket (in-process fake socket, no network), local "
     "dispatch / parsing cost only; NOT provider stream latency")
-PROVENANCE_UNMEASURED = "UNMEASURED — no run executed on this VM"
+PROVENANCE_UNMEASURED = "UNMEASURED, no run executed on this VM"
 
 # Canonical lifecycle order. A stage delta is only ever computed
 # between two stages that both have a recorded timestamp.
@@ -177,7 +176,7 @@ def stage_latencies(observations):
     ``observations`` is a list of dicts with ``observed_at`` (epoch
     seconds) and a stage key (see ``_stage_of``). Returns one entry
     per adjacent stage pair plus the total span, each None when
-    either endpoint stage has no recorded timestamp — stages are
+    either endpoint stage has no recorded timestamp, stages are
     never conflated and a missing stage is never estimated:
 
         {"stages_present": [...], "stage_timestamps": {...},
@@ -221,7 +220,7 @@ def summarise_samples(samples):
     """Full latency summary for a list of elapsed seconds.
 
     p50/p95/p99 + mean/min/max/n. Empty input yields n=0 and None
-    fields — never a fabricated zero."""
+    fields, never a fabricated zero."""
     if not samples:
         return {"n": 0, "mean_s": None, "min_s": None, "max_s": None,
                 "p50_s": None, "p95_s": None, "p99_s": None}
@@ -257,7 +256,7 @@ def benchmark_router_route(router, method, params=None, calls=200,
     No transport, no scheduler, no usage write: pure
     classification + candidate ordering (+ refusal) cost. The
     refusal path (preprocessed / Helius-only with Helius disabled)
-    is measured here too — a refusal is a decision, not a call."""
+    is measured here too, a refusal is a decision, not a call."""
     from .request_scheduler import PRIORITY_CARD
     latencies = []
     refused = 0
@@ -287,7 +286,7 @@ def benchmark_router_call(router_factory, method, params=None, calls=30,
     ``router_factory`` builds a fresh router (fresh temp home, full
     scheduler token bucket) per timed call, OUTSIDE the timed
     region: the token bucket is a rate limiter, and this benchmark
-    measures the per-call overhead with a token available — not the
+    measures the per-call overhead with a token available, not the
     wait for one. Scheduler-refusal behaviour is measured
     separately by ``benchmark_router_burst``. Latency stats cover
     only kind == "ok" calls; every other outcome is counted, never
@@ -323,7 +322,7 @@ def benchmark_router_burst(router, method, params=None, calls=30,
     No latency stats: with the token bucket drained, calls are
     refused (kind "rate_limited", elapsed ~0) and a latency number
     over refused calls would be meaningless. Reports granted vs
-    refused — the burst capacity / refill behaviour of the shared
+    refused, the burst capacity / refill behaviour of the shared
     quota, on mocked transport."""
     from .request_scheduler import PRIORITY_CARD
     results = []
@@ -345,10 +344,10 @@ def benchmark_router_burst(router, method, params=None, calls=30,
 def benchmark_adapter(adapter, method, params=None, calls=100):
     """Time one provider adapter's call path (``adapter.call()``).
 
-    Direct adapter call — no router, no scheduler. The transport
+    Direct adapter call, no router, no scheduler. The transport
     is whatever the adapter was built with (mocked in every Phase
     10 run). Helius MUST NOT be passed here: its adapter delegates
-    to the live reserves transport — use
+    to the live reserves transport, use
     ``unmeasured_helius_adapter`` instead."""
     if getattr(adapter, "name", None) == "helius":
         raise ValueError(
@@ -408,8 +407,7 @@ def benchmark_pipeline(process_fn, observations):
     ``process_fn(observation)`` returns an outcome string (the
     EventProcessor outcome: stored/duplicate/merged/held/applied/
     failed). ``observations`` are recorded-fixture observations.
-    Returns per-event latency stats, events/s, and outcome counts
-    — local pipeline cost only."""
+    Returns per-event latency stats, events/s, and outcome counts, local pipeline cost only."""
     latencies = []
     outcomes = {}
     t0 = time.monotonic()
@@ -436,7 +434,7 @@ def benchmark_wss_dispatch(handler, messages, repeat=1):
     ``handler(message)`` is the dispatch entry point (e.g.
     ``WebSocketManager._on_message`` or
     ``HeliusParsedStreamClient._on_message``) driven by an
-    in-process fake socket — no network, no live stream. Messages
+    in-process fake socket, no network, no live stream. Messages
     are replayed ``repeat`` times; per-message latency stats +
     messages/s are reported."""
     latencies = []
@@ -464,9 +462,9 @@ def benchmark_cache(router_factory, method, params_list, repeats=3):
     ``params_list`` is a list of distinct param sets (one cold call
     each); each is then re-called ``repeats`` times (warm calls).
     Reports cold vs warm latency stats, hit rate, and the ACTUAL
-    cache TTL from the router's config — read from code, never
+    cache TTL from the router's config, read from code, never
     assumed (the spec §13 brief says 300s for getTransaction; the
-    router ships 30s — the measured value is reported here)."""
+    router ships 30s, the measured value is reported here)."""
     from . import provider_router as router_mod
     cold, warm = [], []
     cold_cached = warm_cached = 0
@@ -502,7 +500,7 @@ def benchmark_backfill_driver(recover_fn, runs=5):
     BackfillDriver report dict. Delegates timing to
     ``measure_backfill_performance`` (chainstack_workload) and adds
     the Phase 10 provenance + repeat summary. The per-run rate is
-    events/s on mocked transport — driver + router overhead, NOT
+    events/s on mocked transport, driver + router overhead, NOT
     provider latency."""
     from .chainstack_workload import measure_backfill_performance
     runs_out = [measure_backfill_performance(recover_fn)
@@ -541,7 +539,7 @@ class MethodFixtureTransport:
     recorded fixture as a JSON-RPC result. ``sig_page_size`` (int)
     synthesises that many distinct signature rows for
     getSignaturesForAddress so backfill rate can be measured past
-    the 2-row recorded page — the rows are synthetic, the transport
+    the 2-row recorded page, the rows are synthetic, the transport
     is mocked, and both facts are labelled in the report. Every
     call is recorded (host + method) so a test can prove no live
     host was ever touched.
@@ -604,7 +602,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
     Returns a JSON-serialisable report: one table per benchmark
     (workload, p50, p95, p99, sample size, provenance, what it does
     and does not prove) plus the UNMEASURED list with AGT
-    procedures. Raises nothing for a missing fixture — a missing
+    procedures. Raises nothing for a missing fixture, a missing
     input is reported as an UNMEASURED entry, never a fabricated
     number."""
     import os
@@ -627,7 +625,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
     }
     transport = MethodFixtureTransport(fixtures)
     report = {"phase": 10, "spec": "§13",
-              "transport": "mocked only — no live provider calls",
+              "transport": "mocked only, no live provider calls",
               "tables": {}, "unmeasured": []}
 
     def fresh_router(helius_enabled=False):
@@ -689,7 +687,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
             calls=calls_router,
             hints={"workload": router_mod.PREPROCESSED_OBSERVATION}),
         "proves": "refusal-decision cost; the workload is never sent",
-        "does_not_prove": ("preprocessed stream latency — the "
+        "does_not_prove": ("preprocessed stream latency, the "
                            "product is paid-gated and refused"),
     }
     router_table["complex_parse_refusal_helius_disabled"] = {
@@ -766,7 +764,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
     # Stage processing cost: one event observed processed, then
     # confirmed, then finalized (different provider per stage so
     # each is a new observation that merges and advances the
-    # lifecycle — see event_normalizer.merge_into).
+    # lifecycle, see event_normalizer.merge_into).
     stage_obs = []
     for stage, provider in (("processed", "alchemy"),
                             ("confirmed", "chainstack"),
@@ -793,7 +791,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
             "provenance": PROVENANCE_FIXTURE,
             "proves": ("per-stage merge/store/gate cost when a "
                        "later lifecycle observation arrives"),
-            "does_not_prove": ("inter-stage PROVIDER latency — the "
+            "does_not_prove": ("inter-stage PROVIDER latency, the "
                                "0.4s stage gaps in stage_derived "
                                "are synthetic inputs, not measurements"),
         },
@@ -910,7 +908,7 @@ def run_phase10_suite(repo_root, calls_route=200, calls_router=30,
     cache["does_not_prove"] = "live cache value (provider data ages)"
     cache["ttl_note"] = (
         "getTransaction TTL shipped in provider_router.CACHE_TTL_S "
-        "is %ss (the §13 brief says 300s — the code value is what "
+        "is %ss (the §13 brief says 300s, the code value is what "
         "was measured)" % cache["cache_ttl_s"].get("getTransaction"))
     report["tables"]["router_cache"] = cache
 
@@ -1083,8 +1081,7 @@ def main(argv=None):
 
     Usage: python -m daemon.intelligence.acquisition.benchmark
                [--out PATH] [--calls N]
-    No live calls. Exits non-zero only on an internal error —
-    unmeasured items are reported, not fatal."""
+    No live calls. Exits non-zero only on an internal error, unmeasured items are reported, not fatal."""
     import argparse
     import json as _json
     import os

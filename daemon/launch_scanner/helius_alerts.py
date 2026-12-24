@@ -1,8 +1,7 @@
 """Helius 429-spike alert state (2026-11-18, resilience build).
 
-The pacer records every 429 with a timestamp. ``check_and_record``
-— called by scripts/helius-429-watch on a short cadence (recommend
-every 5 min via cron) — counts the 429s in the last 10 minutes:
+The pacer records every 429 with a timestamp. ``check_and_record``, called by scripts/helius-429-watch on a short cadence (recommend
+every 5 min via cron), counts the 429s in the last 10 minutes:
 more than 5 is a spike. It writes ``~/.forex-agent/helius_429_alert.json``
 (active + counts + window, atomically) and logs loudly; the
 self-audit reads the file and surfaces an active spike as a
@@ -11,7 +10,7 @@ as a two-day entry drought.
 
 Telegram: notify_telegram() pings the user through the existing
 legacy-telegram send.py CLI (subprocess, 20s timeout). It is
-best-effort ONLY — failures are logged and swallowed; the alert
+best-effort ONLY, failures are logged and swallowed; the alert
 file is the durable record and the self-audit is the backstop.
 The watch script notifies only on the transition into active, so
 an ongoing spike does not spam a message every 5 minutes.
@@ -93,7 +92,7 @@ def check_and_record(home: Optional[str] = None,
     if state["active"]:
         logger.warning(
             "HELIUS 429 SPIKE: %d 429s in the last %.0f min "
-            "(threshold %d) — background callers auto-shed, "
+            "(threshold %d), background callers auto-shed, "
             "entry-critical calls keep priority tokens",
             state["count_10m"], WINDOW_S / 60.0, THRESHOLD)
     return state
@@ -119,8 +118,8 @@ def _send_via_daemon_token(text: str, chat_id: str,
     $FOREX_AGENT_HOME/telegram/bot_token (0600) is the bot's
     working credential for this same bot and chat. Used only as
     a fallback when the vault send.py path fails, so a stale
-    vault token — or a path-segment surrogate the egress proxy
-    never swaps — can no longer silence spike alerts. The token
+    vault token, or a path-segment surrogate the egress proxy
+    never swaps, can no longer silence spike alerts. The token
     is never logged. Returns True on Telegram ok. Never raises.
     """
     try:
@@ -163,7 +162,7 @@ def notify_telegram(text: str, chat_id: Optional[str] = None) -> bool:
         logger.warning("helius alert telegram error: %s",
                        type(exc).__name__)
     # Fallback: the vault path 404s (stale token, or a
-    # path-segment surrogate the proxy never swaps — same
+    # path-segment surrogate the proxy never swaps, same
     # failure class as the Helius query-param 401). The
     # daemon's token file is the working credential.
     return _send_via_daemon_token(text, cid, _home())

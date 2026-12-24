@@ -7,18 +7,18 @@ TCP connect).
 
 Rules:
   * READ-ONLY. GET only; any other method gets 405. No endpoint can
-    trade, halt, resume, or change state. No auth of its own — the
+    trade, halt, resume, or change state. No auth of its own, the
     bind is 127.0.0.1 and AGT's tunnel is the access control; do not
     bind 0.0.0.0.
   * Every field is read from a verified live state file on each
     request (no caching, no invented values). Each section reports
     its source file and one of three statuses:
-      ok            — read and parsed from live state.
-      unavailable   — the source exists by design but is missing or
+      ok, read and parsed from live state.
+      unavailable, the source exists by design but is missing or
                       unreadable right now (file absent, corrupt, DB
                       locked); the reason is stated, the field is
                       empty, never estimated.
-      unimplemented — no source exists for this field yet (skeleton
+      unimplemented, no source exists for this field yet (skeleton
                       gap, listed for the finalize pass); the reason
                       is stated, the field is empty, never faked.
   * Paper only. Mainnet is disabled; the dashboard says so.
@@ -88,7 +88,7 @@ def _lagos_midnight_epoch(now=None):
 
 
 # ---------------------------------------------------------------------------
-# State readers — one per dashboard section. Each returns a section dict.
+# State readers, one per dashboard section. Each returns a section dict.
 # ---------------------------------------------------------------------------
 
 def read_supervisor(home):
@@ -171,14 +171,14 @@ def read_balances(home):
                 unmatched.append({
                     "mint": entry.get("mint"),
                     "lane": entry.get("lane"),
-                    "reason": "lane ledger unreadable — no "
+                    "reason": "lane ledger unreadable, no "
                               "adjustment applied"})
             elif not _VOID.entry_has_close(entry, closes):
                 unmatched.append({
                     "mint": entry.get("mint"),
                     "lane": entry.get("lane"),
                     "reason": "no matching close in the lane "
-                              "ledger — no adjustment applied"})
+                              "ledger, no adjustment applied"})
     lanes = {}
     for lane in LIVE10_LANES:
         entry = (data.get("lanes") or {}).get(lane)
@@ -233,7 +233,7 @@ def read_balances(home):
     return _section("ok", path, {
         # Headline total is void-excluded (the honest number). The
         # raw ledger total is shown alongside, labelled, so the
-        # exclusion is auditable — never silently rewritten.
+        # exclusion is auditable, never silently rewritten.
         "live10_total": total,
         "live10_total_raw": raw_total,
         "live10_total_basis": "void-excluded: raw Live10 ledger "
@@ -394,7 +394,7 @@ def read_killswitch(home):
         # Voided closes are excluded from the rolling window, read
         # at read time: window trades carry no mint, only (ts,
         # pnl), so the match is (lane, pnl to the cent, ts within
-        # 5s of the voided close_ts) — see
+        # 5s of the voided close_ts), see
         # voided_closes.find_void_by_pnl_ts. The raw window is
         # kept alongside, labelled. A phantom in the window
         # inflates the rolling net by ~$13k and would mask a
@@ -545,7 +545,7 @@ def read_versions(home):
     """Deployment version: written by start.sh preflight into
     $FOREX_AGENT_HOME/agt_version.json (git SHA when the checkout
     has one, else null with the reason). Strategy/model versions
-    still have no registry, so those fields stay None — the
+    still have no registry, so those fields stay None, the
     deployment commit is the only version this section reports."""
     path = os.path.join(home, "agt_version.json")
     data, err = _read_json(path)
@@ -637,27 +637,27 @@ def _html(status):
         st = sec.get("status", "?")
         extra = ""
         if name == "balances" and sec.get("data"):
-            extra = " — Live10 total $%s (raw ledger $%s, void-excluded)" % (
+            extra = ", Live10 total $%s (raw ledger $%s, void-excluded)" % (
                 sec["data"].get("live10_total"),
                 sec["data"].get("live10_total_raw"))
         if name == "voided_closes" and sec.get("data"):
-            extra = " — %s voided close(s) excluded from totals" % (
+            extra = ", %s voided close(s) excluded from totals" % (
                 sec["data"].get("count"))
         if name == "killswitch" and sec.get("data"):
             halted = sec["data"].get("halted_lanes") or []
-            extra = " — halted: %s" % (", ".join(halted) or "none")
+            extra = ", halted: %s" % (", ".join(halted) or "none")
         if name == "open_positions" and sec.get("data"):
-            extra = " — %s open" % sec["data"].get("total_open")
+            extra = ", %s open" % sec["data"].get("total_open")
         return ("<tr><td>%s</td><td>%s</td><td>%s%s</td></tr>"
                 % (name, st, sec.get("source", ""), extra))
     rows = "".join(row(k, v) for k, v in status.items()
                    if isinstance(v, dict) and "status" in v)
     return ("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-            "<title>Paper bot — AGT status</title></head><body>"
-            "<h1>Paper bot — AGT status (paper only, mainnet "
+            "<title>Paper bot, AGT status</title></head><body>"
+            "<h1>Paper bot, AGT status (paper only, mainnet "
             "disabled)</h1>"
             "<p>Generated %s. Full JSON: <a href='/status'>/status</a> "
-            "— <a href='/health'>/health</a></p>"
+            ", <a href='/health'>/health</a></p>"
             "<table border='1'><tr><th>section</th><th>status</th>"
             "<th>source</th></tr>%s</table>"
             "<p>Sections marked unimplemented have no live source yet; "

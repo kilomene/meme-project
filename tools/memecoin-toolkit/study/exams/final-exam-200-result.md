@@ -1,6 +1,6 @@
-# Final Exam — Memecoin Toolkit — Official Sitting Record
+# Final Exam, Memecoin Toolkit, Official Sitting Record
 
-- **Exam:** Final Exam — Memecoin Toolkit (cross-toolkit), 200 questions (`final-exam-200.md`)
+- **Exam:** Final Exam, Memecoin Toolkit (cross-toolkit), 200 questions (`final-exam-200.md`)
 - **Date of sitting record:** 2026-10-20
 - **Final score:** **199 / 200**
 - **Percentage:** **99.5%**
@@ -45,11 +45,11 @@
 
 Flag: toolkit [22] ledger-accounting at 5/6 (83.3%) is the only toolkit below 85% individually. Under the exam's own rubric, re-study is triggered only by ≥3 wrong in a toolkit block, so no toolkit triggers re-study and the pass carries no condition.
 
-## Missed questions (complete list — 1 question)
+## Missed questions (complete list, 1 question)
 
 | Q | Toolkit | Candidate's answer (brief) | Correct answer (from the key) |
 |---|---------|----------------------------|-------------------------------|
-| Q149 | [22] ledger-accounting | False (correct verdict) — construction does not start fresh and raises a corrupt-ledger error, named by the candidate as `LedgerCorruptError`. The rest of the justification (starting empty would erase the record / fake a clean slate; failing loud preserves it) matches the key. | **False** — Both-copies-corrupt (or corrupt main with no backup) raises **`CorruptLedgerError`**. Starting empty would fake a clean slate and destroy the record the verdict gates depend on; a torn main alone recovers from the backup with `recovered_from_backup=True`. |
+| Q149 | [22] ledger-accounting | False (correct verdict), construction does not start fresh and raises a corrupt-ledger error, named by the candidate as `LedgerCorruptError`. The rest of the justification (starting empty would erase the record / fake a clean slate; failing loud preserves it) matches the key. | **False**, Both-copies-corrupt (or corrupt main with no backup) raises **`CorruptLedgerError`**. Starting empty would fake a clean slate and destroy the record the verdict gates depend on; a torn main alone recovers from the backup with `recovered_from_backup=True`. |
 
 Scoring note on Q149: the question explicitly requires the justification to include the error raised, so the error name is part of the scored answer. The candidate's identifier is transposed and does not exist in the toolkit (`CorruptLedgerError` is the class defined in `22-ledger-accounting/ledger.py`). Under the rubric's True/False rule (verdict **and** a justification consistent with the key), the question scores 0, with no partial credit.
 

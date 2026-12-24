@@ -1,4 +1,4 @@
-"""Helius usage manager — runtime policy (Phases 3-4, §7).
+"""Helius usage manager, runtime policy (Phases 3-4, §7).
 
 Enforces the §7 usage rules on top of the ``provider_usage``
 store:
@@ -6,15 +6,14 @@ store:
 - Per-account usage: every serviced request is recorded against
   the account that serviced it (``provider_usage.UsageStore``).
 - Explicit budgets: from ``provider_capabilities`` (quotas as
-  config). An account with no known quota amount is UNENFORCED —
-  usage is recorded, no limit is invented.
+  config). An account with no known quota amount is UNENFORCED, usage is recorded, no limit is invented.
 - Warn before exhaustion: at ``WARN_PCT`` (80%) of the monthly
   budget the tracker emits ONE warning per month (``warned_at``)
   and reports it on every subsequent budget check until the month
   rolls over.
 - Stop nonessential requests at threshold: at
   ``STOP_NONESSENTIAL_PCT`` (95%) NONESSENTIAL priorities
-  (deployer + background — research, batch scans, dossiers) are
+  (deployer + background, research, batch scans, dossiers) are
   refused with reason ``budget_stop_nonessential``. ESSENTIAL
   priorities (critical entry/exit + card safety) are NEVER stopped
   by this manager: silently dropping an entry-critical read would
@@ -27,7 +26,7 @@ store:
 - Account-level disablement: a disabled account is never routed
   to (the router checks ``account_disabled``). Disablement is an
   operator action (``disable_account``) or a monthly-quota 429
-  (``record_monthly_quota``) — never automatic on a throughput 429.
+  (``record_monthly_quota``), never automatic on a throughput 429.
 - Record which account serviced each request: the journal line in
   ``provider_usage`` carries account + provider + method +
   workload + cost + kind for every request.
@@ -36,7 +35,7 @@ Compliance (§7): NEVER rotate accounts or distribute requests to
 evade rate limits, quotas, billing, or terms. This tracker enforces
 the opposite direction: one account per provider, usage tracked
 separately, and a rate-limited account is backed off / quieted /
-failed over — never replaced by a fresh key.
+failed over, never replaced by a fresh key.
 """
 
 from __future__ import annotations
@@ -71,7 +70,7 @@ NONESSENTIAL_PRIORITIES = (PRIORITY_DEPLOYER, PRIORITY_BACKGROUND)
 ESSENTIAL_PRIORITIES = (PRIORITY_CRITICAL, PRIORITY_CARD)
 
 # Emergency policy (Phase 3, explicit): when a budget is exhausted,
-# NONESSENTIAL traffic stops and ESSENTIAL traffic CONTINUES — an
+# NONESSENTIAL traffic stops and ESSENTIAL traffic CONTINUES, an
 # entry/exit-critical read or a safety screen is never silently
 # dropped by this manager. The over-budget essential spend is
 # visible in budget_status() (pct > 1.0, essential_over_budget True)
@@ -83,7 +82,7 @@ EMERGENCY_POLICY = (
     "budgets stop NONESSENTIAL traffic at 95% (monthly, daily, or "
     "per-feature). ESSENTIAL traffic (critical/card) is never "
     "stopped by this manager; over-budget essential spend is "
-    "reported (pct > 1.0) for an operator decision — disable the "
+    "reported (pct > 1.0) for an operator decision, disable the "
     "account or accept the spend. No silent provider substitution.")
 
 

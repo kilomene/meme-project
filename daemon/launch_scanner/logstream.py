@@ -6,7 +6,7 @@ the moment they are processed. A background daemon thread holds the
 websocket; each scan cycle the scanner drains freshly detected mints into
 the normal candidate pipeline (instant CA + confirmation judge).
 
-Stdlib only — a minimal RFC 6455 client with HTTP CONNECT proxy support,
+Stdlib only, a minimal RFC 6455 client with HTTP CONNECT proxy support,
 so no new dependency is needed on the VPS either. If the websocket is
 unreachable (proxy blocks it, no route, handshake fails) the thread backs
 off and the scanner keeps working on polling alone: detection degrades,
@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 
 # Transaction-outcome guards (2026-11-17, Batch 3): meta.err
 # gating (tx_guards.py). The logs-notification envelope already
-# gates on value.err; the fetched tx is gated here too — the tx
+# gates on value.err; the fetched tx is gated here too, the tx
 # itself is the authority, and a reverted create must never
 # yield a mint.
 try:
@@ -79,7 +79,7 @@ def _helius_bucket(url: str) -> str:
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.logstream")
 
 # Canonical Solana program IDs / mints (Phase 2): the single source
-# of truth is daemon/solana_ids.py — never redefine these literals.
+# of truth is daemon/solana_ids.py, never redefine these literals.
 try:
     from daemon import solana_ids as _solana_ids
 except ImportError:  # bare-file import without the repo root on path
@@ -476,7 +476,7 @@ class LogStream:
         except Exception:
             return
         if value.get("err"):
-            return  # failed transaction — ignore
+            return  # failed transaction, ignore
         sig = value.get("signature")
         if not sig or not isinstance(sig, str) or sig in self._seen_sigs:
             return
@@ -505,7 +505,7 @@ class LogStream:
             return None
         # meta.err gate (2026-11-17, Batch 3): the envelope
         # already refused failed txs, but the fetched tx is the
-        # authority — a reverted create names no mint.
+        # authority, a reverted create names no mint.
         if not _txg.tx_succeeded(tx):
             return None
         return extract_mint(tx)
@@ -546,7 +546,7 @@ class LogStream:
             bucket = _helius_bucket(url)
             if bucket and _helius_ratelimit is not None:
                 if not _helius_ratelimit.pacer_acquire(bucket):
-                    continue  # pacer: no token — fail over, no HTTP
+                    continue  # pacer: no token, fail over, no HTTP
             req = urllib.request.Request(
                 url, data=payload,
                 headers={"Content-Type": "application/json",

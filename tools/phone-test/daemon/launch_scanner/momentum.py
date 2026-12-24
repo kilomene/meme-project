@@ -1,18 +1,18 @@
 """Established-coin momentum scanner.
 
 The launch hunter watches NEW mints in their first minutes. This module
-watches ESTABLISHED coins that are running right now — the FWOG/NEET/
+watches ESTABLISHED coins that are running right now, the FWOG/NEET/
 ANTFUN-shaped moves the launch pipeline never sees because those coins
 are weeks old.
 
-Source: GeckoTerminal trending_pools (Solana) — pools people are
+Source: GeckoTerminal trending_pools (Solana), pools people are
 actually trading this hour. A pool qualifies when:
 
-  * 24h price change inside [min_24h_pct, max_24h_pct] — the upper cap
+  * 24h price change inside [min_24h_pct, max_24h_pct], the upper cap
     is the anti-top-buying guard: a coin already up 500%+ is someone
     else's exit, not our entry;
-  * 1h change not deeply negative — the run isn't already dumping;
-  * 24h volume and liquidity above floors — real market, not a
+  * 1h change not deeply negative, the run isn't already dumping;
+  * 24h volume and liquidity above floors, real market, not a
     wash-traded puddle;
   * not a stablecoin / SOL / wrapped leg.
 
@@ -24,14 +24,13 @@ Two lanes, one scan: pools with a KNOWN market cap inside
 ``(momentum_lowcap_min_mcap_usd, momentum_lowcap_max_mcap_usd]``
 (default $50K–$10M) are tagged lane "lowcap"; bigger (or unknown-mcap)
 pools are lane "established". A known market cap at or below the floor
-is the dust zone — excluded entirely, no alert and no lane. Both lanes
-share every gate above and the same safety bar — the lane only changes
+is the dust zone, excluded entirely, no alert and no lane. Both lanes
+share every gate above and the same safety bar, the lane only changes
 how the card is labeled, never what gets through.
 
 Alerts fire as ``momentum.alert`` events (own Telegram card) on first
 qualification. Paper entry happens only when the runner STILL qualifies
-on a later scan (two-stage, like the launch pipeline's multi-poll proof)
-— never on a one-snapshot top. Entries ride the normal paper pipeline,
+on a later scan (two-stage, like the launch pipeline's multi-poll proof), never on a one-snapshot top. Entries ride the normal paper pipeline,
 so exits are managed and the weekly review can attribute outcomes to
 this mode via ``source: gecko-trending``.
 """
@@ -85,7 +84,7 @@ class MomentumScanner:
 
         def _rej(reason: str) -> None:
             # Funnel accounting (2026-10-20): the scan used to be silent
-            # on rejects, so a missed runner was undiagnosable — there
+            # on rejects, so a missed runner was undiagnosable, there
             # was no way to tell "never saw it" from "saw it, gated it".
             if stats is not None:
                 stats[reason] = stats.get(reason, 0) + 1
@@ -104,7 +103,7 @@ class MomentumScanner:
             return _rej("gain24_low")
         # No 24h-gain ceiling (2026-10-19): the runner-only rule hunts
         # real runners with serious liquidity with no upper bound on
-        # the run — the old 300% cap was my invention, not the user's
+        # the run, the old 300% cap was my invention, not the user's
         # rule, and it blocked genuine runners (e.g. $91k-$325k-liq
         # coins at +500-2900% h24). Anti-top-buying is handled by the
         # 1h dump guard below plus the positive-momentum requirement.
@@ -128,7 +127,7 @@ class MomentumScanner:
         # Two lanes, one scan: "lowcap" for known caps inside
         # (floor, ceiling], "established" for everything bigger (or
         # unknown mcap, which keeps the pre-lane behavior). A KNOWN cap
-        # at/below the floor is the dust zone — excluded entirely, no
+        # at/below the floor is the dust zone, excluded entirely, no
         # alert, no lane. Both lanes share every other gate and the
         # same safety bar.
         if 0 < mcap <= floor:

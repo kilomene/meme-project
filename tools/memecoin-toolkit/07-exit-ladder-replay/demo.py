@@ -3,7 +3,7 @@ from replay import DEMO_PATHS, LADDERS, peaked_ge, replay, replay_batch, time_to
 
 
 def main() -> None:
-    print("Exit Ladder Replay — synthetic paths, p0 = 1.0, no look-ahead")
+    print("Exit Ladder Replay, synthetic paths, p0 = 1.0, no look-ahead")
     for name, path in DEMO_PATHS.items():
         print(f"\n{name}: peak {max(p for _, p in path):.2f}x "
               f"at t={time_to_peak(path):.0f} min, peaked>=2x: {peaked_ge(path, 2.0)}")

@@ -22,7 +22,7 @@ from types import SimpleNamespace
 #      refused with "killswitch gate error".
 #   2. Once importable, killswitch reads the LIVE state file under
 #      ~/.forex-agent/killswitch/ at import time, where the "main" lane
-#      is halted — entries were refused for a production reason.
+#      is halted, entries were refused for a production reason.
 # Fix (established suite style, cf. test_killswitch.py / test_steady.py):
 # put daemon/launch_scanner/ on sys.path and redirect FOREX_AGENT_HOME
 # to a fresh empty temp dir BEFORE any scanner/killswitch import, so the
@@ -100,12 +100,12 @@ class QualifyTests(unittest.TestCase):
         self.assertTrue(ok, reason)
 
     def test_lp_fail_ignored(self):
-        # LP check is dead (0% coverage) — never gates a scout.
+        # LP check is dead (0% coverage), never gates a scout.
         ok, reason, _ = _q(_degen(), proof_rec=_proof(lp="fail"))
         self.assertTrue(ok, reason)
 
     def test_distribution_fail_ignored(self):
-        # Distribution is WATCH-only — never gates a scout.
+        # Distribution is WATCH-only, never gates a scout.
         ok, reason, _ = _q(_degen(), proof_rec=_proof(dist="fail"))
         self.assertTrue(ok, reason)
 
@@ -347,7 +347,7 @@ class PaperEnterScoutTests(unittest.TestCase):
     def test_default_volume_unchanged(self):
         # Non-scout callers without the override keep entry_sol.
         # (Graduation evidence on the card so the Phase 5 filter lets
-        # the entry through — this test is about the volume default.)
+        # the entry through, this test is about the volume default.)
         d = _degen()
         state = {"degen_positions": {}}
         card = {"entry": None, "note": "", "extra": {"complete": True}}

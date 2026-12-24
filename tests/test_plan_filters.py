@@ -3,7 +3,7 @@
 Feature A: every signal card carries the standing trade plan
 (stop / TP / trailing / max hold + absolute mcap levels).
 Feature B: per-chat personal filters (min score, momentum lane,
-quiet hours) — tighten-only overlays; they never weaken global gates.
+quiet hours), tighten-only overlays; they never weaken global gates.
 """
 
 import os
@@ -32,7 +32,7 @@ def _early_event(**kw):
 
 
 # ----------------------------------------------------------------------
-# Feature A — plan line rendering
+# Feature A, plan line rendering
 # ----------------------------------------------------------------------
 class PlanLineTests(unittest.TestCase):
     def test_plan_line_with_mcap(self):
@@ -110,7 +110,7 @@ class PlanLineTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------
-# Feature B — filter logic
+# Feature B, filter logic
 # ----------------------------------------------------------------------
 class FilterLogicTests(unittest.TestCase):
     def test_defaults(self):
@@ -198,7 +198,7 @@ class FilterLogicTests(unittest.TestCase):
                      {"event": "launch.early_digest", "count": 3,
                       "symbol": "?", "mint": "", "safety_score": None})]
         text = tg_filters.format_quiet_digest(items)
-        self.assertIn("🌙 QUIET-HOURS DIGEST — 2 signals held", text)
+        self.assertIn("🌙 QUIET-HOURS DIGEST, 2 signals held", text)
         self.assertIn("CA: MINTAAA", text)
         self.assertIn("×3", text)
 
@@ -213,7 +213,7 @@ class FilterLogicTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------
-# Feature B — command handlers
+# Feature B, command handlers
 # ----------------------------------------------------------------------
 class FakeClient:
     def __init__(self):
@@ -291,7 +291,7 @@ class FilterCommandTests(unittest.TestCase):
         self.assertIn("quiet hours: off", text)
 
     def test_state_persists_in_live_dict(self):
-        # The handler mutates ctx.security.state — the same dict the
+        # The handler mutates ctx.security.state, the same dict the
         # daemon saves at cycle end. Prove no copy is involved.
         state = {}
         _, ctx = _ctx(state)
@@ -301,7 +301,7 @@ class FilterCommandTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------
-# Feature B — fan-out gating + quiet queue
+# Feature B, fan-out gating + quiet queue
 # ----------------------------------------------------------------------
 class FanOutFilterTests(unittest.TestCase):
     def _daemon(self, client):

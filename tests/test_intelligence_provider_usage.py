@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phases 3-4 tests — provider usage store + usage tracker (§7).
+"""Phases 3-4 tests, provider usage store + usage tracker (§7).
 
 Plain script, no network. Covers: per-account usage recording
 (calls/cost, per-feature, per-method), monthly-window rollover,

@@ -1,15 +1,15 @@
 """Keyless public market-data transport for the memecoin provider.
 
 Sources (all free, no API keys; curl preferred, stdlib urllib fallback):
-  * DexScreener — token -> top Solana pair lookup
+  * DexScreener, token -> top Solana pair lookup
     (https://api.dexscreener.com/latest/dex/tokens/{mint})
-  * GeckoTerminal — OHLCV candles per pool
+  * GeckoTerminal, OHLCV candles per pool
     (https://api.geckoterminal.com/api/v2/networks/solana/pools/{pool}/ohlcv/{agg})
 
 Graceful degradation: every method returns None / raises
 BrokerError(BROKER_UNAVAILABLE) with an honest message when the network
 or the upstream is unreachable. The adapter treats "no market data" as
-a hard stop for order placement — paper fills are never invented from
+a hard stop for order placement, paper fills are never invented from
 stale or missing prices.
 """
 
@@ -72,8 +72,7 @@ def _http_get_json(url: str) -> Optional[Any]:
                     return json.loads(out.stdout.decode("utf-8"))
                 except (ValueError, UnicodeDecodeError) as exc:
                     # Garbage 200 from curl: treat like a transport
-                    # failure and fall through to urllib (never raise —
-                    # contract is "None on any failure").
+                    # failure and fall through to urllib (never raise, # contract is "None on any failure").
                     logger.warning("market data curl bad payload for %s: %s",
                                    url, exc)
             logger.warning("market data curl failed for %s: %s",
@@ -136,7 +135,7 @@ class MemecoinMarketData:
         """Live price snapshot: {"price_usd", "price_sol", "pair", "ts"}.
 
         Returns None when the upstream is unreachable or the token has
-        no Solana pair — the adapter turns that into BROKER_UNAVAILABLE.
+        no Solana pair, the adapter turns that into BROKER_UNAVAILABLE.
         """
         mint = self.mint_for(symbol)
         if not mint:
@@ -167,7 +166,7 @@ class MemecoinMarketData:
     def get_token_stats(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Rich token stats for signal cards: price, FDV, liquidity,
         volumes, price changes, buy/sell txn counts, dex/chain, pair age,
-        chart URL and socials — straight from the top DexScreener pair.
+        chart URL and socials, straight from the top DexScreener pair.
 
         Returns None when the upstream is unreachable or the token has no
         Solana pair. Never raises; callers treat None as "stats unavailable"
@@ -243,8 +242,7 @@ class MemecoinMarketData:
         """CLOSED candles, oldest -> newest, via GeckoTerminal OHLCV.
 
         Raises BrokerError(BROKER_UNAVAILABLE) when the symbol is unknown,
-        the timeframe is unsupported, or market data is unreachable —
-        never returns invented candles.
+        the timeframe is unsupported, or market data is unreachable, never returns invented candles.
         """
         mint = self.mint_for(symbol)
         if not mint:
@@ -287,6 +285,6 @@ class MemecoinMarketData:
         if not candles:
             raise BrokerError(BROKER_UNAVAILABLE,
                               f"no usable candles for {symbol} {timeframe}")
-        # Drop the forming candle — same closed-candle contract as every
+        # Drop the forming candle, same closed-candle contract as every
         # other adapter.
         return candles[:-1][-count:]

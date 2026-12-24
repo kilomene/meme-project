@@ -43,7 +43,7 @@ class TelegramError(Exception):
 class TelegramFloodError(TelegramError):
     """Raised when the client is cooling down after a 429.
 
-    No HTTP call is made — this is the backoff itself. Callers should
+    No HTTP call is made, this is the backoff itself. Callers should
     treat it like a failed send (keep the alert queued, try later),
     not like a bug.
     """
@@ -51,7 +51,7 @@ class TelegramFloodError(TelegramError):
 
 class FloodGuard:
     """Per-client 429 backoff. 2026-10-10: the daemon retried failed
-    sends with no backoff — 3,306 hammering attempts that kept
+    sends with no backoff, 3,306 hammering attempts that kept
     extending Telegram's flood ban. Now a 429 parks ALL mutating calls
     until Telegram's own retry_after elapses (+5s buffer)."""
 
@@ -157,7 +157,7 @@ class TelegramClient:
                 raw = ""
             if exc.code == 429:
                 # Park mutating calls until Telegram's retry_after
-                # elapses — hammering only extends the ban.
+                # elapses, hammering only extends the ban.
                 ra = _parse_retry_after(raw)
                 wait = self._flood.note_429(ra if ra is not None else 60.0)
                 raise TelegramFloodError(

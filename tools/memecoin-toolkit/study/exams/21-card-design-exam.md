@@ -1,8 +1,8 @@
-# Exam — Signal-Card Design
+# Exam, Signal-Card Design
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR: ≥85% — at least 17 of 20 correct**
+- **PASS BAR: ≥85%, at least 17 of 20 correct**
 - **Conditions:** Closed-book. Synthetic data only. All answers are derivable from the toolkit's README / `cardcheck.py` alone.
 - **Types:** Multiple-choice (A–D), true/false-with-justification, short-answer, and compute-it questions.
 
@@ -28,7 +28,7 @@ D. The boolean `True` counts as the number 1
 A. `"unknown chain"`
 B. `"invalid CA"`
 C. `"missing chain provenance"`
-D. No problem — unknown chains are passed through with a warning
+D. No problem, unknown chains are passed through with a warning
 
 **Q5 (Short answer).** Name the two distinct problem strings a CA can produce, and state the condition for each.
 
@@ -49,7 +49,7 @@ D. All uppercase letters
 **Q11 (MCQ).** A Solana card's `exit_hint` is non-empty but reads "Exit on Aerodrome, watch Base gas." What is reported?
 A. `"missing per-chain exit hint"`
 B. `"exit hint does not match chain"`
-C. No problem — any non-empty hint passes
+C. No problem, any non-empty hint passes
 D. `"missing chain provenance"`
 
 **Q12 (Short answer).** Give one chain-specific word that makes an exit hint match each chain: solana, base, ethereum, hyperliquid.
@@ -86,26 +86,26 @@ D. The nine required field names
 
 ## ANSWER KEY
 
-**Q1 — B.** `validate` returns a list of problems; an empty list means valid.
-**Q2 — B.** Either one alone satisfies it; zero/negative and booleans do not count as positive numbers.
-**Q3 — False.** The track button is required only when `is_pick=True`; non-pick cards need no track button.
-**Q4 — C.** An unknown chain is a provenance failure and reports `"missing chain provenance"` — there is no separate unknown-chain string.
-**Q5 —** `"missing CA"` when the mint/`ca` is absent or blank; `"invalid CA"` when present but failing the synthetic check (not a 32–44-char base58 string).
-**Q6 — 8 problems.** They are: missing chain provenance, missing mcap/FDV, missing liquidity, missing context line, missing safety status line, missing copy-CA button, missing total supply line, missing per-chain exit hint. The satisfied / not-listed element is the CA itself (present and valid).
-**Q7 — 9.** In order: mcap/FDV, liquidity, context line, safety status line, CA, copy-CA button, total supply line, chain provenance, per-chain exit hint.
-**Q8 — A.** Base58 excludes `0`, `O`, `I`, and `l` (to avoid visual ambiguity).
-**Q9 —** 31: reject; 32: accept; 44: accept; 45: reject. The valid length range is 32–44 inclusive.
-**Q10 — False.** Amounts must be *positive*; zero (and negative, and boolean) amounts are rejected as missing.
-**Q11 — B.** Aerodrome/Base is another chain's venue language, so a present-but-wrong-chain hint reports `"exit hint does not match chain"` — distinct from a missing hint.
-**Q12 —** Any one per chain from the module: solana — Raydium / SOL / Solana / PumpSwap / pump.fun; base — Aerodrome / Base / Coinbase; ethereum — gas / Uniswap / ETH / Ethereum; hyperliquid — mark price / HL / Hyperliquid / perp.
-**Q13 — C.** `validate(None)` raises `ValueError` (fail-closed).
-**Q14 — 9 problems.** The bare-CA card had 8; an empty card adds `"missing CA"` (its CA is absent rather than valid), for 9 total — every always-required element.
-**Q15 —** The 📍 tap journals the user's per-chain outcomes, and that journal drives the per-chain feed kill switches / auto-pause decisions. Without the button there is no tap data, so the per-chain verdict loses its evidence — lost measurement, not cosmetics.
-**Q16 — B.** Marker detection: a button containing `📋 Copy CA` (a single string is treated as one button).
-**Q17 — True.** Dict cards may supply the CA under a `ca` key instead of `mint`; `validate` reads both.
-**Q18 —** Any two of: whether the mint is safe / not a honeypot, whether it can be sold, mint/freeze authority status, tax, real-world identity or legitimacy of the token. The **safety status line** is the element meant to carry safety information.
-**Q19 — B.** `summarize` returns `{"valid", "problems", "chain", "is_pick"}` for logging.
-**Q20 — 3 problems, exactly:** `"missing safety status line"`, `"missing copy-CA button"`, `"missing total supply line"`. (One problem per broken element; the present track button means no pick problem is added.)
+**Q1, B.** `validate` returns a list of problems; an empty list means valid.
+**Q2, B.** Either one alone satisfies it; zero/negative and booleans do not count as positive numbers.
+**Q3, False.** The track button is required only when `is_pick=True`; non-pick cards need no track button.
+**Q4, C.** An unknown chain is a provenance failure and reports `"missing chain provenance"`, there is no separate unknown-chain string.
+**Q5,** `"missing CA"` when the mint/`ca` is absent or blank; `"invalid CA"` when present but failing the synthetic check (not a 32–44-char base58 string).
+**Q6, 8 problems.** They are: missing chain provenance, missing mcap/FDV, missing liquidity, missing context line, missing safety status line, missing copy-CA button, missing total supply line, missing per-chain exit hint. The satisfied / not-listed element is the CA itself (present and valid).
+**Q7, 9.** In order: mcap/FDV, liquidity, context line, safety status line, CA, copy-CA button, total supply line, chain provenance, per-chain exit hint.
+**Q8, A.** Base58 excludes `0`, `O`, `I`, and `l` (to avoid visual ambiguity).
+**Q9,** 31: reject; 32: accept; 44: accept; 45: reject. The valid length range is 32–44 inclusive.
+**Q10, False.** Amounts must be *positive*; zero (and negative, and boolean) amounts are rejected as missing.
+**Q11, B.** Aerodrome/Base is another chain's venue language, so a present-but-wrong-chain hint reports `"exit hint does not match chain"`, distinct from a missing hint.
+**Q12,** Any one per chain from the module: solana, Raydium / SOL / Solana / PumpSwap / pump.fun; base, Aerodrome / Base / Coinbase; ethereum, gas / Uniswap / ETH / Ethereum; hyperliquid, mark price / HL / Hyperliquid / perp.
+**Q13, C.** `validate(None)` raises `ValueError` (fail-closed).
+**Q14, 9 problems.** The bare-CA card had 8; an empty card adds `"missing CA"` (its CA is absent rather than valid), for 9 total, every always-required element.
+**Q15,** The 📍 tap journals the user's per-chain outcomes, and that journal drives the per-chain feed kill switches / auto-pause decisions. Without the button there is no tap data, so the per-chain verdict loses its evidence, lost measurement, not cosmetics.
+**Q16, B.** Marker detection: a button containing `📋 Copy CA` (a single string is treated as one button).
+**Q17, True.** Dict cards may supply the CA under a `ca` key instead of `mint`; `validate` reads both.
+**Q18,** Any two of: whether the mint is safe / not a honeypot, whether it can be sold, mint/freeze authority status, tax, real-world identity or legitimacy of the token. The **safety status line** is the element meant to carry safety information.
+**Q19, B.** `summarize` returns `{"valid", "problems", "chain", "is_pick"}` for logging.
+**Q20, 3 problems, exactly:** `"missing safety status line"`, `"missing copy-CA button"`, `"missing total supply line"`. (One problem per broken element; the present track button means no pick problem is added.)
 
 ---
 
@@ -116,4 +116,4 @@ D. The nine required field names
 - **Short-answer (Q5, Q12, Q15, Q18):** 1 point if all elements named in the key are present and correct; 0 if a required element is missing or a wrong element is substituted.
 - **Compute-it (Q6, Q7, Q9, Q14, Q20):** 1 point for the exact number *and* the exact list/boundary stated in the key; a correct number with a wrong list scores 0.
 - **Pass rule:** Pass = **≥17/20 (≥85%)**. Below 17 is a fail.
-- **What a fail means:** Re-study the toolkit README (and `cardcheck.py` if needed), then retake the full exam. Do not proceed on a partial pass — the card contract is fail-closed, and so is this exam.
+- **What a fail means:** Re-study the toolkit README (and `cardcheck.py` if needed), then retake the full exam. Do not proceed on a partial pass, the card contract is fail-closed, and so is this exam.

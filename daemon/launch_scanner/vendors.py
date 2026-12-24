@@ -4,7 +4,7 @@
 A pure declaration module: for each data need the bot has, the
 explicit ordered fallback chain of vendors, with the cost class,
 the per-attempt timeout, and the fail contract of every step.
-Stdlib only, never raises, no network, no live state — the parent
+Stdlib only, never raises, no network, no live state, the parent
 wires these chains into the callers; this module only declares
 them and stamps which vendor answered into journal values.
 
@@ -20,7 +20,7 @@ them aspirational or reversed:
                     call (a cache error is never a verdict); the
                     CHAIN fails closed when every step is dark.
                     On a non-429 failure the Helius step tries
-                    the next key before going public — folded
+                    the next key before going public, folded
                     into the single helius_rpc step.
   quotes            [dex_screener, tape_fallback, dex_screener_retry]
                     ENTRY quotes only (grad._quote_detail): a
@@ -33,7 +33,7 @@ them aspirational or reversed:
                     (quote_price() returns 0.0; _poll_exits
                     skips the cycle). Fail CLOSED at ENTRY: the
                     entry gate treats "no live quote" as "no
-                    entry" — that closed gate lives in the
+                    entry", that closed gate lives in the
                     caller, not in the quote function, so the
                     chain's own contract recorded here is "open".
                     Jupiter v3 / Helius reserves are EXIT-only
@@ -41,7 +41,7 @@ them aspirational or reversed:
   exit_prices       [caller_price_fn, jupiter_v3, helius_reserves,
                      ds_gt, f2_last_real_price]
                     fail CLOSED at the hard stop: an unquotable
-                    position must not be assumed alive — past the
+                    position must not be assumed alive, past the
                     hold the existing unquotable backstop
                     finalizes it at 0 (grad._poll_exits). While
                     young, a dark cycle is a skip, not a close;
@@ -50,8 +50,7 @@ them aspirational or reversed:
                     the armed-watch pushed prices (it wins
                     whenever it prices); helius_reserves is
                     tried only for ARMED positions (peak >= 1.5x);
-                    ds_gt is quote_price() (DexScreener + tape —
-                    GeckoTerminal never prices exits).
+                    ds_gt is quote_price() (DexScreener + tape, GeckoTerminal never prices exits).
   copycat_tally     [local_recorder, dex_screener]
                     fail CLOSED: an unknown tally rejects as
                     unknown_copycat (grad_select CopycatCheck).
@@ -63,7 +62,7 @@ them aspirational or reversed:
                     fail CLOSED: an unverifiable pool rejects as
                     unknown_canonical (grad_select
                     CanonicalPoolCheck). GeckoTerminal supplies
-                    the pool_address being verified — it NEVER
+                    the pool_address being verified, it NEVER
                     verifies canonicity, so it is not a step.
   deployer_launches [local_recorder, curve_oldest_tx_creator]
                     fail CLOSED: an unknown deployer rejects as
@@ -74,14 +73,14 @@ them aspirational or reversed:
                     always comes from the local recorder index
                     even in the fallback path.
 
-Cost classes: "free" = unmetered (no key, no quota — public
+Cost classes: "free" = unmetered (no key, no quota, public
 endpoints, local files, cached/pushed data); "rpc" = metered
 Helius quota (pacer 1 token/20s/key, public-RPC leg under its
-own 1-call/2s budget — see reserves.py). timeout_s 0 means the
+own 1-call/2s budget, see reserves.py). timeout_s 0 means the
 step makes no outbound request (local file/cache, pushed data,
 or a value already in hand).
 
-DECLARED vs LIVE: reconciled 2026-11-21 — the chains above ARE
+DECLARED vs LIVE: reconciled 2026-11-21, the chains above ARE
 the live order (verified against grad.py _quote_detail /
 _poll_exits and grad_select.py _curve_stats / CopycatCheck /
 CanonicalPoolCheck / SerialDeployer checks). The first draft had
@@ -98,7 +97,7 @@ import copy
 # ---------------------------------------------------------------------
 # Documented fail contract per need: the verdict when every step
 # in the chain is dark. "closed" = reject / no entry / finalize;
-# "open" = skip this cycle and retry (quotes only — see the
+# "open" = skip this cycle and retry (quotes only, see the
 # module docstring for the entry-time closed gate).
 # ---------------------------------------------------------------------
 NEED_FAIL = {
@@ -171,7 +170,7 @@ CHAINS = {
 def chain_for(need):
     """The declared chain for `need`: a list of step dicts.
 
-    Returns a deep copy — mutating the returned list (or its
+    Returns a deep copy, mutating the returned list (or its
     step dicts) never touches CHAINS. [] for an unknown need.
     Never raises."""
     try:
@@ -209,9 +208,9 @@ def annotate(values, need, source):
     Sets values["vendor_chain"][need] = {"chain": [source names
     in declared order], "used": source}. Keyed by need so the
     four select needs (curve, copycat, canonical, deployer) can
-    coexist in one candidate's values dict — a single flat stamp
+    coexist in one candidate's values dict, a single flat stamp
     would lose all but the last. Never overwrites an existing
-    stamp for the SAME need (a first stamp wins — re-annotation
+    stamp for the SAME need (a first stamp wins, re-annotation
     must not rewrite the record of who actually answered
     first). Never raises; None / non-dict `values` is returned
     unchanged.
@@ -242,7 +241,7 @@ def validate(chains=None):
 
     Checks every chain is non-empty, every source name is unique
     within its chain, and every step's fail contract matches its
-    need's documented contract — plus that every step is a
+    need's documented contract, plus that every step is a
     well-formed dict with a known cost class and a non-negative
     timeout. Returns a list of problem strings; [] means valid.
     Never raises."""

@@ -1,11 +1,11 @@
 """Tests for the confirmed-runner alert lane + runners recap (2026-09-28).
 
 Build 1: chart-confirmed runners (multi-poll proof) drop the CA even when
-no safety report exists — with a prominent UNVETTED label. Hard fails
+no safety report exists, with a prominent UNVETTED label. Hard fails
 (honeypot / can't-sell / high sell tax / insider clusters) still block.
 Unconfirmed coins stay silent.
 
-Build 2: twice-daily 🏆 runners recap — only coins that actually ran
+Build 2: twice-daily 🏆 runners recap, only coins that actually ran
 (peak >= recap_min_mult from card-time anchor) since the last recap.
 Informational only, never trades.
 """
@@ -148,7 +148,7 @@ class RecapCollectTests(unittest.TestCase):
         shown, overflow = recap.collect(state, _degen())
         self.assertEqual([m for m, _ in shown], ["B", "C"])
         self.assertEqual(overflow, 0)
-        # not marked until mark_sent — a second collect finds them again
+        # not marked until mark_sent, a second collect finds them again
         shown2, _ = recap.collect(state, _degen())
         self.assertEqual(len(shown2), 2)
         recap.mark_sent(shown)

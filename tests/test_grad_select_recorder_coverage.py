@@ -20,7 +20,7 @@ v1 cap). The filter itself is untouched; these tests prove that:
   * a missing birth + working fallback resolves the creator
     through _evaluate (no longer unknown_serial).
 
-No network: all RPC is stubbed. Plain script — run directly,
+No network: all RPC is stubbed. Plain script, run directly,
 not via pytest.
 """
 import os
@@ -166,7 +166,7 @@ tmp_home = tempfile.mkdtemp(prefix="gs-cov-test-")
 os.environ["FOREX_AGENT_HOME"] = tmp_home
 # The copycat check runs before the chain phase (Batch 2
 # free-first order), and the candidate's "TEST" ticker has 29
-# real launches in the recorder tally — so without a stub the
+# real launches in the recorder tally, so without a stub the
 # evaluation never reaches the serial fallback this section is
 # testing. Stub the copycat DATA source (saturation off, canned
 # DexScreener count), the way the price layer is stubbed

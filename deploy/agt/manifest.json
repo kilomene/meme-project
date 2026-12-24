@@ -12,8 +12,8 @@
     "runtime credential file bridge for file-only readers (0600, deployment-private, from env only)",
     "Python environment validation (deploy/agt/validate_env.py)",
     "database init + migrations (deploy/agt/db_init.py)",
-    "resident supervisor (scripts/supervisor \u2014 owns/adopts all bot daemons, 1s tick, backoff + storm guard)",
-    "in-deployment scheduler (deploy/agt/scheduler.py --run \u2014 the 19 cron-job equivalents)",
+    "resident supervisor (scripts/supervisor,  owns/adopts all bot daemons, 1s tick, backoff + storm guard)",
+    "in-deployment scheduler (deploy/agt/scheduler.py --run,  the 19 cron-job equivalents)",
     "read-only status dashboard (deploy/agt/status_server.py on the deployment port)"
   ],
   "deploy_kind": "github_url",

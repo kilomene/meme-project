@@ -120,7 +120,7 @@ VERDICT_WINDOW_S = 7 * 86400  # 1 week from lane creation
 LEG_A_FRAC, LEG_A_TARGET = 0.25, 1.5   # first tranche_protect into strength
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # second tranche_protect
 LEG_C_FRAC, LEG_C_TRAIL = 0.50, 0.30   # the core, on 30% trail
-# Hard stop: PROTECT variant — breakeven once leg A banks (see
+# Hard stop: PROTECT variant, breakeven once leg A banks (see
 # make_engine); 24h time stop stays at grad.py's value.
 
 # ---- buyback (dip) rule ----
@@ -161,7 +161,7 @@ def _preregistration():
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "bankroll_start": BANKROLL_START,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — this lane tests exits, "
+            "safety_gate": "NONE (by design, this lane tests exits, "
                            "not safety-gating)",
             "veto": "NONE",
             "filters": "grad_select's four evidence filters, "
@@ -200,7 +200,7 @@ def make_engine():
     eng.MAX_GRAD_AGE_S = MAX_GRAD_AGE_S
     eng.MAX_SLOT_WAIT_S = 120.0  # Ported from tranche 2026-11-05:
     # tranche caps the entry chase at 120s; protect had no cap
-    # (grad.py default None) — the only rule difference between
+    # (grad.py default None), the only rule difference between
     # the two lanes, and the ledger says the capped lane wins.
     eng.VERDICT_SAMPLE_CLOSES = VERDICT_SAMPLE_CLOSES
     eng.LEG_A_FRAC, eng.LEG_A_TARGET = LEG_A_FRAC, LEG_A_TARGET
@@ -208,7 +208,7 @@ def make_engine():
     eng.LEG_C_FRAC, eng.LEG_C_TRAIL = LEG_C_FRAC, LEG_C_TRAIL
     eng.PROTECT_AFTER_A = True  # TEST VARIANT: after leg A banks,
     # the remaining legs' hard stop moves to breakeven (entry) instead
-    # of -50% — the 2026-10-31 diagnosis found 31/31 leaked tranche
+    # of -50%, the 2026-10-31 diagnosis found 31/31 leaked tranche
     # closes banked A then stopped at -50% (-$295.72).
     if _raw is not None:
         eng._safety_ok = _raw._no_safety_gate
@@ -365,13 +365,13 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("tranche_protect scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+                           "killswitch, no entries (exits still run)")
             return out
     except Exception:
         pass
     if _sel is None:
         logger.warning("tranche_protect scan: grad_select evaluator missing "
-                       "— no entries (fail-closed)")
+                       ", no entries (fail-closed)")
         return out
 
     if not fresh_only and _raw is not None:
@@ -543,7 +543,7 @@ def verdict_report(engine, end=None):
     """The pre-registered verdict readout for this lane: raw
     expectancy, ex-top-1 expectancy, and the same-window
     head-to-head vs grad_select (grad_select closes whose
-    close_ts falls inside this lane's lifetime — the meaningful
+    close_ts falls inside this lane's lifetime, the meaningful
     comparison, since both lanes share entries and differ only
     in exits). Read-only. Never raises."""
     try:
@@ -613,9 +613,9 @@ def maybe_verdict_report(engine):
                     "n_closes": len(closes),
                     "expectancy": round(exp, 6),
                     "net_usd": round(sum(pnls), 4),
-                    "action": ("HALT — deadline expectancy <= 0"
+                    "action": ("HALT, deadline expectancy <= 0"
                                if halt else
-                               "SURVIVED — deadline expectancy > 0"),
+                               "SURVIVED, deadline expectancy > 0"),
                     "trigger": ("deadline-no-closes" if not closes
                                 else "deadline"),
                     "sample_closes": VERDICT_SAMPLE_CLOSES,

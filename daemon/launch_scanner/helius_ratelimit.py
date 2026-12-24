@@ -1,17 +1,17 @@
 """Shared Helius rate-limit guard for the launch scanner.
 
 Both ``smartmoney`` and ``deployers`` hit the same Helius RPC endpoint with
-the same API key, so they share one rate-limit bucket — and one cooldown.
+the same API key, so they share one rate-limit bucket, and one cooldown.
 Without coordination, each module retries blindly on HTTP 429 and the
 combined hammering keeps the bucket empty (2026-10-07: 42k+ 429s in the
 log, smart-money signal degraded to a limp).
 
 Protocol (fail-soft, never raises):
-- Before any Helius call: ``cooldown_remaining()`` — >0 means skip the
+- Before any Helius call: ``cooldown_remaining()``, >0 means skip the
   call and return None, exactly like a failed request today.
 - After a call: ``report_ratelimited()`` on HTTP 429, ``report_success()``
   on any successful response. Anything else (timeouts, 5xx, no key)
-  leaves the cooldown untouched — only 429 engages the brake.
+  leaves the cooldown untouched, only 429 engages the brake.
 
 Backoff: 60s, doubling to a 600s cap, reset on first success. All state is
 module-level (the daemons are single-process); stdlib only so tests can
@@ -59,7 +59,7 @@ class RateGuard:
         return set_for
 
     def report_success(self) -> None:
-        """A call got through — reset the backoff ladder."""
+        """A call got through, reset the backoff ladder."""
         self._backoff_s = _BASE_BACKOFF_S
 
     def reset(self) -> None:
@@ -84,7 +84,7 @@ def report_ratelimited(now: Optional[float] = None) -> float:
 
 
 def report_success() -> None:
-    """A call got through — reset the backoff ladder."""
+    """A call got through, reset the backoff ladder."""
     _SHARED.report_success()
 
 
@@ -101,12 +101,12 @@ def new_guard() -> RateGuard:
 # ------------------------------------------------- cross-process sharing
 # 2026-11-16 (RPC-burn fix, Lever 2): the guard above is in-process
 # only, so four trader processes plus the scanner each hammer the same
-# two Helius keys with their own private cooldown — the fleet 429s
+# two Helius keys with their own private cooldown, the fleet 429s
 # itself. The shared guard below propagates one cooldown per KEY
 # across processes via a small JSON state file, flock-protected for
 # writers, atomically replaced (temp + os.replace, same pattern as
 # killswitch.py). Readers need no lock: they always see a complete
-# file. The file carries ONLY sha256 bucket ids + timestamps — never
+# file. The file carries ONLY sha256 bucket ids + timestamps, never
 # key material. Every operation is fail-soft: on any file/lock error
 # the caller falls back to its in-process guard, never raises, never
 # blocks (lock attempts are non-blocking with a bounded retry).
@@ -114,7 +114,7 @@ def new_guard() -> RateGuard:
 def bucket_id_for_key(key: str) -> str:
     """Stable, non-reversible bucket id for one Helius API key.
 
-    sha256 hexdigest prefix — the key itself never enters the state
+    sha256 hexdigest prefix, the key itself never enters the state
     file, a log line, or a test fixture."""
     try:
         return hashlib.sha256((key or "").encode("utf-8")).hexdigest()[:16]
@@ -129,8 +129,7 @@ def _guard_home(home: Optional[str] = None) -> str:
 
 
 # 2026-11-22 (herd fix): lock contention is the NORMAL case when the
-# fleet wakes at once (quiet clear, cooldown expiry, mass restart) —
-# the old 50ms give-up (5 x 10ms) made every contender fall back to
+# fleet wakes at once (quiet clear, cooldown expiry, mass restart), # the old 50ms give-up (5 x 10ms) made every contender fall back to
 # a private bucket and fire at once (6 handshake 429s in one second
 # after the 15:03 quiet clear). The lock wait is therefore generous
 # relative to a hold (0.5s vs a ~1-2ms read+write: a herd of 22
@@ -139,7 +138,7 @@ def _guard_home(home: Optional[str] = None) -> str:
 # fast and soft. flock is released when a holder dies, so the wait
 # cannot stick on a dead process. Callers that time out on the lock
 # retry the transact inside their own wait budget (pacer acquire)
-# or degrade to the in-process guard (guard report) — never to an
+# or degrade to the in-process guard (guard report), never to an
 # unguarded call.
 _LOCK_WAIT_BUDGET_S = 0.5
 _LOCK_WAIT_POLL_S = 0.005
@@ -196,7 +195,7 @@ class SharedGuard:
 
         Writers serialize on the lock file (non-blocking, bounded
         retries); the file itself is replaced atomically. Returns
-        False when the shared write was skipped — the caller's local
+        False when the shared write was skipped, the caller's local
         guard is still updated, so protection degrades to in-process
         only, never to nothing. Never raises.
         """
@@ -276,7 +275,7 @@ class SharedGuard:
         remaining = local.cooldown_remaining(t)
         # The shared file is the fleet truth and is re-read on every
         # check: a clear (until 0) unblocks at once. The local guard
-        # is NEVER mutated here — adopting the shared `until` into it
+        # is NEVER mutated here, adopting the shared `until` into it
         # made clears sticky (the local value survived the fleet
         # clear). Only the backoff ladder is adopted upward, which is
         # safe: it affects future report durations, never whether a
@@ -298,13 +297,12 @@ class SharedGuard:
         return set_for
 
     def report_success(self, bucket: str) -> None:
-        """A call got through — reset this key's ladder, fleet-wide.
+        """A call got through, reset this key's ladder, fleet-wide.
 
         Deliberate divergence from the legacy in-process guard (whose
         report_success resets only the backoff ladder): a demonstrated
         success also clears the fleet-wide cooldown, so entries resume
-        at once instead of waiting out the window. Self-correcting —
-        if the bucket is still exhausted the next call 429s and the
+        at once instead of waiting out the window. Self-correcting, if the bucket is still exhausted the next call 429s and the
         cooldown re-engages."""
         if not bucket:
             return
@@ -348,7 +346,7 @@ def report_ratelimited_for(bucket: str,
 
 
 def report_success_for(bucket: str) -> None:
-    """A call on this key got through — reset its fleet-wide ladder."""
+    """A call on this key got through, reset its fleet-wide ladder."""
     shared_guard().report_success(bucket)
 
 
@@ -358,26 +356,25 @@ def report_success_for(bucket: str) -> None:
 # stop calling Helius entirely for a window and let the flag cool:
 # while quiet is active the pacer issues NO token anywhere in the
 # fleet, so every caller falls through to the public-RPC fallback
-# (reserves) or skips (background) — zero Helius attempts of any
+# (reserves) or skips (background), zero Helius attempts of any
 # kind, including the armed-watch WSS handshake. After `until`,
 # exactly one caller claims the single probe: a success clears
 # quiet, a 429 re-enters quiet for 12h. The probe is the caller's
-# normal Helius attempt (e.g. a curve read) — on failure it falls
+# normal Helius attempt (e.g. a curve read), on failure it falls
 # back to public, so no entry is lost.
 #
 # State lives in helius_quiet.json (flock + atomic replace, same
 # pattern as the pacer/guard files). Fields: active (bool), until
 # (epoch), reason (str), set_ts (epoch), probe_result (null or
 # {ts, ok}), probe_claimed_until (epoch), probe_claimed_by (pid).
-# Fail-open: an unreadable state file means "not quiet" — a broken
+# Fail-open: an unreadable state file means "not quiet", a broken
 # file never silences the fleet. All helpers never raise.
 #
 # One documented edge: a probe attempt that fails WITHOUT a verdict
-# (transport failure — reserves does not report non-429 failures
+# (transport failure, reserves does not report non-429 failures
 # to the pacer) leaves the claim unresolved; the claim lapses
 # after the deadline and the next caller claims a fresh probe.
-# That is bounded (one attempt per deadline window) and harmless —
-# a timeout does not trip the flag — and the success/429 paths,
+# That is bounded (one attempt per deadline window) and harmless, # a timeout does not trip the flag, and the success/429 paths,
 # which are the ones that matter, resolve exactly once.
 
 _QUIET_FILE = "helius_quiet.json"
@@ -556,7 +553,7 @@ def quiet_admit(now=None, deadline_s=_QUIET_PROBE_DEADLINE_S,
     """One atomic Helius admission decision. Returns "open" (no
     quiet), "refuse" (quiet active, or the single probe is already
     claimed by another caller), or "probe" (this caller claimed the
-    single post-quiet probe — the attempt it makes is the probe, and
+    single post-quiet probe, the attempt it makes is the probe, and
     quiet_report_probe() resolves it with the outcome). Fail-open
     "open" on any file error. Never raises."""
     t = time.time() if now is None else now
@@ -640,16 +637,16 @@ def quiet_report_probe(ok, now=None,
 #   slow probe 1 req/15s (discovery, forced-quiet window): 1/8 ok.
 #   sparse probe 1 req/30s/key during a 10-min forced-quiet window
 #   (reserves silenced fleet-wide): 0/40 ok on both keys. The window
-#   was never fully quiet — smartmoney's wallet poll (~11 calls per
+#   was never fully quiet, smartmoney's wallet poll (~11 calls per
 #   ~132s burst) and the logstream mint resolutions bypass the shared
-#   guard on their own in-process guards — which is exactly the hole
+#   guard on their own in-process guards, which is exactly the hole
 #   the pacer closes: after this change every caller is serialized
 #   through one token bucket per key.
 # A spent monthly allowance never answers; these keys answer ~5-10%
 # of gentle probes and 0% of anything faster. The bot's bursts (4
 # evaluation workers x 2-3 calls each, across ~6 trader processes)
 # trip the limit, and the old SharedGuard then locked the fleet out
-# for up to 600s with no way to test recovery — while Helius was
+# for up to 600s with no way to test recovery, while Helius was
 # actually answering single probes. A fresh key would NOT fix it:
 # the same hammering trips the new key too.
 #
@@ -663,7 +660,7 @@ def quiet_report_probe(ok, now=None,
 # _PACER_CAPACITY (so at most 2 calls back-to-back per key, ever).
 # Tokens refill during cooldowns too, so a recovered key has a
 # token waiting. Priority (exit pricing) may borrow one token of
-# debt and waits longer — it never bypasses the pacer.
+# debt and waits longer, it never bypasses the pacer.
 # The pacer mirrors every outcome into the SharedGuard file, so
 # armed_watch's WSS gate and instant_safety's hot-bucket skip keep
 # working off the same cooldowns. The pacer is the only writer to
@@ -690,7 +687,7 @@ def _pacer_default_bucket(now: float) -> Dict[str, Any]:
             "probe_claimed_until": 0.0,
             # Timestamped 429 events (2026-11-18, resilience build):
             # the spike monitor counts these; a success does NOT
-            # clear them (a flap is 429-ok-429-ok) — the window
+            # clear them (a flap is 429-ok-429-ok), the window
             # query prunes by time instead.
             "recent_429": []}
 
@@ -701,7 +698,7 @@ class SharedPacer:
     State lives in helius_pacer.json (bucket ids + floats only, never
     key material). Every mutation is a flock-protected atomic
     read-modify-write. Never raises. On a file/lock error the caller
-    degrades to a per-process in-memory bucket — EXCEPT in acquire(),
+    degrades to a per-process in-memory bucket, EXCEPT in acquire(),
     where shared state exists but is contended: there the caller
     waits and retries the shared transact instead, because a
     per-process bucket under contention hands every contender its
@@ -857,20 +854,20 @@ class SharedPacer:
         Waits (with jitter, so processes do not wake in lockstep)
         until `wait_s` for a token or for a probe claim after a
         cooldown. A cooldown that is still active returns False
-        at once — there is nothing to wait for until it expires,
+        at once, there is nothing to wait for until it expires,
         and the probe claim at expiry is granted to exactly one
         caller. Never raises; never blocks past the wait budget."""
         if not bucket:
             return False
         # Helius quiet period (2026-11-20): while quiet is active,
-        # no token is issued anywhere in the fleet — callers fall
+        # no token is issued anywhere in the fleet, callers fall
         # through to the public-RPC fallback (reserves) or skip
         # (background). After `until`, exactly one caller claims
         # the single probe (quiet_admit); everyone else is refused
         # until its verdict, which report() resolves. A broken
         # quiet file fails open (quiet_admit returns "open").
         # quiet_admit() is called ONCE per acquire (2026-11-22):
-        # it is the claim — calling it again from the same process
+        # it is the claim, calling it again from the same process
         # would read as a second caller and refuse, and in a
         # multi-threaded daemon two threads would both read as the
         # probe holder. The wait loop below re-checks quiet with
@@ -890,8 +887,7 @@ class SharedPacer:
             # fix): quiet may have engaged while this caller
             # waited for a token, and a single check at entry
             # could otherwise let a caller take a token and call
-            # into an active quiet period. This is read-only —
-            # quiet cannot engage AND expire inside one acquire's
+            # into an active quiet period. This is read-only, # quiet cannot engage AND expire inside one acquire's
             # wait budget (quiet lasts 1h/12h, waits last at most
             # 20s), so the admission decision from the single
             # quiet_admit() above stays valid throughout.
@@ -904,7 +900,7 @@ class SharedPacer:
             if outcome is None:
                 # Shared state unreachable. When the state file
                 # exists this is lock contention, not a missing
-                # file — and contention is exactly the herd case:
+                # file, and contention is exactly the herd case:
                 # falling back to a per-process bucket hands every
                 # contender its own full 2 tokens, so they all fire
                 # at once (2026-11-22: 6 handshake 429s in one
@@ -1038,7 +1034,7 @@ class SharedPacer:
                           now: Optional[float] = None):
         """Timestamps of 429s in the window (all buckets, or one).
 
-        Read from the shared file (the fleet truth — every process
+        Read from the shared file (the fleet truth, every process
         records into it). Never raises; [] when unreadable."""
         try:
             t = time.time() if now is None else now
@@ -1110,7 +1106,7 @@ def pacer_429_spike(threshold: int = _ALERT_THRESHOLD,
 
 
 def background_call_allowed(bucket: str) -> bool:
-    """False when the bucket is in a fleet backoff — background
+    """False when the bucket is in a fleet backoff, background
     Helius consumers (deployer scans, smartmoney background
     checks, the nightly grader) must not attempt. Entry-critical
     callers do NOT use this; they take pacer tokens (priority

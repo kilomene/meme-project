@@ -1,13 +1,12 @@
 """Provider management (Phases 3-4).
 
 Owns the provider adapters, per-provider rolling stats, and the
-health/usage wiring. SELECTION lives in ``provider_router.py`` —
-this module delegates every routing decision to the router and
+health/usage wiring. SELECTION lives in ``provider_router.py``, this module delegates every routing decision to the router and
 keeps NO hardcoded routing of its own (``failover_order`` below is
 the router's function, re-exported for compatibility; the ORDER_*
 constants are views of the router's rules, not a second copy).
 
-Failover order per workload (shadow phase — Helius is live):
+Failover order per workload (shadow phase, Helius is live):
   default: helius -> alchemy -> public   (chainstack only for the
     recent-read subset; it never receives getSignaturesForAddress)
   safety screening: helius -> alchemy -> public
@@ -137,7 +136,7 @@ class ProviderManager:
             return False
 
     def select(self, method, priority=PRIORITY_CARD):
-        """(primary, fallbacks) — usable providers for the method, in
+        """(primary, fallbacks), usable providers for the method, in
         the router's order, skipping providers that cannot serve it
         (capability), are unconfigured, disabled, circuit-open, or
         budget-stopped for this priority. Empty list means no

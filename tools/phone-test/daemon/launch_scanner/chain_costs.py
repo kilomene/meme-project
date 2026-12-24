@@ -2,13 +2,12 @@
 """Per-chain transaction cost models for paper trading (2026-10-17).
 
 The honest-cost layer the multichain paper mirror stands on. fills.py
-models PRICE IMPACT (adverse fills, liquidity-scaled slippage) — this
+models PRICE IMPACT (adverse fills, liquidity-scaled slippage), this
 module models what fills.py doesn't: the per-transaction costs that
 dominate small-size trading on some chains.
 
 The critical case is Ethereum: a $1 paper position paying ~$5 gas per
-swap starts ~500% underwater before price moves. Modeling that honestly
-— instead of pretending it away — is what makes the ETH paper lane
+swap starts ~500% underwater before price moves. Modeling that honestly, instead of pretending it away, is what makes the ETH paper lane
 productive: it proves with math why $1 ETH strategies can't work, which
 is exactly what the user needs to know before gambling real money.
 
@@ -20,21 +19,20 @@ Cost assumptions (documented, knob-tunable, visible in every ledger):
               Page (see the venue-fee section below). fills.py
               slippage is separate and still applies.
 - base:       $0.03/tx  (L2 gas, ~$0.01-0.05 per swap in practice)
-- ethereum:   $5.00/tx  (conservative static estimate; gas is volatile —
-              150k gas @ ~20 gwei @ ~$3000 ETH ≈ $9. The estimate is
+- ethereum:   $5.00/tx  (conservative static estimate; gas is volatile, 150k gas @ ~20 gwei @ ~$3000 ETH ≈ $9. The estimate is
               deliberately conservative; the gate below uses it)
 - hyperliquid: 0.035% taker fee per tx, no gas (exchange-settled spot)
 
 2026-10-17 RECALIBRATION: the original $5.00 ETH estimate was stale
 2024-era thinking (20 gwei). October 2026 reality: ~0.7 gwei average,
 ~$0.30-0.40 per swap. The model now uses $1.00 (~3x current, headroom
-for spikes). The conclusion is unchanged — 4 txs x $1.00 = $4.00 =
-400% cost drag on a $1 position, still far above the 25% gate — but
+for spikes). The conclusion is unchanged, 4 txs x $1.00 = $4.00 =
+400% cost drag on a $1 position, still far above the 25% gate, but
 the math is now honest instead of 15x overstated.
 
 COST_GATE_PCT: pre-registered entry gate. If the modeled worst-case
 round-trip cost (entry + all exit legs) exceeds this fraction of the
-$1 notional, the mirror does NOT open — it logs COST-BLOCKED with the
+$1 notional, the mirror does NOT open, it logs COST-BLOCKED with the
 math. This is not refusing to measure; it IS the measurement for
 chains where costs exceed any plausible edge room. 25% default.
 
@@ -58,7 +56,7 @@ GAS_USD = {
 HL_TAKER_FEE_PCT = 0.035
 
 # ---------------------------------------------------------------------
-# Venue (protocol/AMM) swap fees — P3 fee-model audit, 2026-10-23.
+# Venue (protocol/AMM) swap fees, P3 fee-model audit, 2026-10-23.
 #
 # VERIFIED from a PRIMARY source: pump.fun's own Fees Page, which
 # forms part of its Terms of Use (https://pump.fun/docs/fees, page
@@ -79,14 +77,14 @@ HL_TAKER_FEE_PCT = 0.035
 #   the fee is taken out of the SOL spent (only (1 - fee) of the
 #   spend actually buys tokens / enters the curve); on a sell it is
 #   deducted from the proceeds. It is therefore a per-swap % charge
-#   ON TOP OF price/slippage — exactly what tx_cost_usd must add when
+#   ON TOP OF price/slippage, exactly what tx_cost_usd must add when
 #   a venue is specified.
 #
 # A fresh graduation sits in the FIRST canonical tier (mcap in SOL
 # at graduation is at/below the 420 SOL boundary), so graduation
 # trades pay 1.25% per swap on entry and, for the short holds these
 # lanes take, ~1.25% per exit swap too (a 2-3x run only reaches the
-# 1.20% band — using the flat first-tier rate is conservative by
+# 1.20% band, using the flat first-tier rate is conservative by
 # <= 0.05pp on winners and exact for everything that falls). Before
 # this audit the model charged Solana trades $0.001 gas ONLY, i.e.
 # it omitted this ~2.5% round-trip venue drag entirely.
@@ -133,7 +131,7 @@ def pump_canonical_fee_pct(mcap_sol=None):
 
 def venue_fee_pct(chain, venue=None, mcap_sol=None):
     """Per-swap venue (protocol/AMM) fee % for one trade. 0.0 when no
-    venue is named — never guessed. Never raises."""
+    venue is named, never guessed. Never raises."""
     try:
         if (chain or "").lower() == "solana" and \
                 (venue or "").lower() == "pump":
@@ -182,14 +180,14 @@ def round_trip_cost_usd(chain, notional_usd=1.0, n_txs=WORST_CASE_TXS,
                         venue=None, mcap_sol=None):
     """Worst-case modeled round-trip tx costs in USD (gas/fees only;
     slippage is modeled separately by fills.py). With a venue named,
-    adds the venue fee on TWO full-notional swaps — the entry swap
+    adds the venue fee on TWO full-notional swaps, the entry swap
     plus the exit swaps, whose leg fractions sum to the full
     position. Never raises."""
     try:
         chain = (chain or "").lower()
         if chain == "hyperliquid":
             # Fee scales with traded value; approximate on full notional
-            # per tx (conservative — legs are fractions).
+            # per tx (conservative, legs are fractions).
             return float(notional_usd or 0) * HL_TAKER_FEE_PCT / 100.0 * n_txs
         return float(GAS_USD.get(chain, 0.0)) * int(n_txs or 0) + \
             2.0 * venue_fee_usd(chain, notional_usd, venue, mcap_sol)
@@ -214,8 +212,8 @@ def cost_gate(chain, notional_usd=1.0, gate_pct=COST_GATE_PCT,
     """(blocked: bool, reason: str). Pre-registered entry gate.
 
     Blocked when modeled worst-case round-trip tx costs exceed gate_pct
-    of notional. The reason carries the math so the ledger — and the
-    user — can see exactly why.
+    of notional. The reason carries the math so the ledger, and the
+    user, can see exactly why.
     """
     try:
         pct = round_trip_cost_pct(chain, notional_usd,
@@ -225,7 +223,7 @@ def cost_gate(chain, notional_usd=1.0, gate_pct=COST_GATE_PCT,
         if pct > float(gate_pct):
             return True, (
                 "COST-BLOCKED: modeled round-trip ~$%.2f on $%.2f "
-                "notional (%.0f%%) exceeds the %.0f%% cost gate — "
+                "notional (%.0f%%) exceeds the %.0f%% cost gate, "
                 "no edge room survives these costs"
                 % (usd, float(notional_usd or 0), pct, float(gate_pct)))
         return False, ""

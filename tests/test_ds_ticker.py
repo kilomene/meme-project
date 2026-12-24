@@ -11,7 +11,7 @@ guard (min interval + hourly cap), HTTP-error fallback, and the
 Filter 4 fallback path: stale saturation -> dexscreener serves the
 count (journalling copycat_source), fresh saturation still wins,
 both sources dark -> unknown_copycat.
-No network. Plain script — run directly, not via pytest.
+No network. Plain script, run directly, not via pytest.
 """
 import json
 import os
@@ -103,7 +103,7 @@ DST._fetch_search = _stub_fetch(p)
 _fetch_calls.clear()
 r1 = DST.count_24h("BONK", now=NOW, self_mint="MintSOL2")
 r2 = DST.count_24h("BONK", now=NOW, self_mint="MintSOL2")
-check("count: cache hit — second call makes no fetch",
+check("count: cache hit, second call makes no fetch",
       len(_fetch_calls) == 1 and r1 == r2)
 check("count: tally counts in-window only (25h-old excluded)",
       r1 is not None and r1["tally"] == 2 and r1["pairs_seen"] == 3)
@@ -115,7 +115,7 @@ check("count: top mint is highest-FDV match (all ages)",
 DST.clear_cache()
 _fetch_calls.clear()
 r = DST.count_24h("BONK", now=NOW, self_mint="MintNobody")
-check("count: candidate not indexed yet — every match is an other",
+check("count: candidate not indexed yet, every match is an other",
       r is not None and r["tally"] == 2 and r["others"] == 2
       and r["self_seen"] is False)
 
@@ -167,10 +167,10 @@ check("count: fetch failure -> None (fail-closed)",
       DST.count_24h("BONK", now=NOW) is None)
 DST._fetch_search = _stub_fetch(p)
 _fetch_calls.clear()
-check("count: failed lookup cached — no refetch inside FAIL_TTL_S",
+check("count: failed lookup cached, no refetch inside FAIL_TTL_S",
       DST.count_24h("BONK", now=NOW + 10) is None
       and _fetch_calls == [])
-check("count: negative cache expires — refetch after FAIL_TTL_S",
+check("count: negative cache expires, refetch after FAIL_TTL_S",
       DST.count_24h("BONK", now=NOW + 61) is not None
       and _fetch_calls == ["BONK"])
 

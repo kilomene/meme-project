@@ -11,7 +11,7 @@ the user's ladder, the pre-registered 100-close verdict (raw +
 ex-top-1) halting the lane, and verdict-ledger chaining. Plus
 heartbeat.py: merged-doc beats at the 2s cadence preserving the
 watchdog's sections. No network: every feed is stubbed. Plain
-script — run directly, not via pytest.
+script, run directly, not via pytest.
 """
 import json
 import os

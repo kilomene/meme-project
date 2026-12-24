@@ -3,11 +3,10 @@
 Run from the forex-agent root:
     python3 -m unittest tests.test_telegram_watchlist -v
 
-Covers (no network — DexScreener resolution is stubbed):
+Covers (no network, DexScreener resolution is stubbed):
   * watchlist.validate_mint: real mints accepted, garbage rejected.
   * watchlist.sanitize_symbol: normalization + bounds.
-  * watchlist.add_to_watchlist: surgical insert into a temp defaults.yaml —
-    both the memecoin.symbols registry and the top-level symbols list get
+  * watchlist.add_to_watchlist: surgical insert into a temp defaults.yaml, both the memecoin.symbols registry and the top-level symbols list get
     the entry, comments/formatting survive, duplicates rejected, malformed
     configs fail closed.
   * commands /add: usage, invalid CA, explicit symbol, resolved symbol,
@@ -42,7 +41,7 @@ FAKE_MINT = "So11111111111111111111111111111111111111112"  # wSOL, valid 32-byte
 NEW_MINT = "HzaCANKGkhNcQGb1VWL8f4tHJYrCmaXrPWk9eHR7GYYX"   # SATOSHINU
 
 MINIMAL_DEFAULTS = """\
-# test fixture — comments must survive surgical edits
+# test fixture, comments must survive surgical edits
 memecoin:
   symbols:
     BONK: "%s"
@@ -199,7 +198,7 @@ class AddToWatchlistTests(unittest.TestCase):
 
     def test_keys_before_symbols_do_not_break_insert(self):
         # Regression: real defaults.yaml has indent-2 keys (data_dir,
-        # paper_start_sol, ...) BEFORE memecoin.symbols — the insert must
+        # paper_start_sol, ...) BEFORE memecoin.symbols, the insert must
         # not treat them as the end of the memecoin section.
         text = ("memecoin:\n"
                 "  data_dir: \"\"\n"
@@ -286,7 +285,7 @@ class AddCommandTests(unittest.TestCase):
         client, ctx, sec, published, audit = make_ctx()
         tg_commands.handle_message(ctx, CHAT, USER, 1, "/start")
         other_ctx_client = FakeClient()
-        # stranger (never paired state) — fresh context, unpaired
+        # stranger (never paired state), fresh context, unpaired
         c2, ctx2, sec2, pub2, aud2 = make_ctx()
         tg_commands.handle_message(ctx2, 999, 888, 1, "/add %s X" % NEW_MINT)
         self.assertEqual(c2.sent, [])

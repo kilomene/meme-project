@@ -7,7 +7,7 @@ which vendor answered into ctx.values["vendor_chain"] (keyed by
 need) so the select journal records the fallback path; the exit
 poll stamps which vendor priced each eval into
 pos["vendor_chain"], carried into the close record by _finalize.
-Journal-only — nothing here gates an entry or an exit.
+Journal-only, nothing here gates an entry or an exit.
 No network: every feed is stubbed. Temp ledgers only.
 """
 import os
@@ -223,7 +223,7 @@ vc = pos.get("vendor_chain") or {}
 check("wire: price_fn eval stamps caller_price_fn",
       (vc.get("exit_prices") or {}).get("used") == "caller_price_fn")
 # price_fn dark is final (0 = dark this cycle, no fall-through
-# to quote_price — the elif chain); the ds/gt path needs a poll
+# to quote_price, the elif chain); the ds/gt path needs a poll
 # with NO price_fn, so quote_price() prices the eval.
 G.consider_candidate(_cand(mint="VND222pump"))
 entry2 = G._load()["positions"]["VND222pump"]["entry_price"]

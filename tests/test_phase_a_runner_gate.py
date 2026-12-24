@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Phase A regression (P2-5 runner gate, 2026-11-22): the test
-runner must fail on any suite that executes zero checks — the
+runner must fail on any suite that executes zero checks, the
 test_lifecycle.py hole (plain run exited 0 having run nothing).
 Drives scripts/run-test-suites against fixture suites in a temp
 dir: a silent 0-check suite must fail the run, a 1-check suite

@@ -8,7 +8,7 @@ own public functions never raise into a trading path (append()
 returns False on any failure, verify()/readers return safe values).
 
 Storage:
-  ``$FOREX_AGENT_HOME/verdict_ledger/events.jsonl`` — HOME is read
+  ``$FOREX_AGENT_HOME/verdict_ledger/events.jsonl``, HOME is read
   at call time (recorder.py pattern), so tests isolate with a temp
   FOREX_AGENT_HOME. Callers may also pass an explicit ``path`` (the
   grad/ceo/mirror hooks derive it from their own ledger's directory,
@@ -23,20 +23,20 @@ Records:
   JSON is sorted keys + tight separators (trials.py pattern), so
   payload key order never changes the hash.
 
-NO ROTATION — deliberate choice: the file grows by closes and
+NO ROTATION, deliberate choice: the file grows by closes and
 verdicts/checkpoints only. Closes are low-volume (a handful per lane
 per day at most; the busiest lane in the system's history closed
 ~60 positions in six days), so the chain stays tiny for years and
 history is NEVER rotated away. If a cap is ever needed, the cap
 point must first be anchored with a kind="checkpoint" record
-carrying the last hash before any archiving — that work is not
+carrying the last hash before any archiving, that work is not
 needed now and is not done here.
 
 Concurrency: append holds a module threading lock AND an exclusive
 flock on ``events.jsonl.lock`` across the read-tail + append, so
 separate daemon processes (grad, grad_raw, ceo, mirror-exits) can
 never fork the chain or duplicate a seq. Writes are single-line
-appends (no tmp+rename — renaming would break other processes'
+appends (no tmp+rename, renaming would break other processes'
 open appends and is unnecessary for an append-only log).
 """
 import fcntl
@@ -131,7 +131,7 @@ def _tail(chain_path):
     """(last_seq, last_hash) of the chain, or (0, GENESIS) when the
     chain is empty/missing/unparseable at the tail. A corrupt tail
     line is treated as no tail only when NOTHING parses; when an
-    earlier record parses, the last parseable record wins — the
+    earlier record parses, the last parseable record wins, the
     corruption itself is verify()'s job to report, append must not
     silently extend a broken chain from genesis. (In practice the
     tail is the last line; scanning backwards is cheap at this
@@ -151,7 +151,7 @@ def _tail(chain_path):
 
 def append(lane, kind, payload, ts=None, path=None):
     """Append one hash-chained record. Returns True when written,
-    False when dropped (any error). NEVER raises — journaling must
+    False when dropped (any error). NEVER raises, journaling must
     never break trading."""
     try:
         chain_path = ledger_path(path)

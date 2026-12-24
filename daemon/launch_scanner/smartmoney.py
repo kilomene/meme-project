@@ -6,7 +6,7 @@ fewer rising polls needed to confirm, plus a line on the card.
 
 API key: ``~/.forex-agent/helius/api_key`` (0600) or ``HELIUS_API_KEY`` env.
 Helius free tier is enough for a small wallet list polled every few
-minutes. Without a key the module idles — nothing breaks.
+minutes. Without a key the module idles, nothing breaks.
 
 Buy detection: for each new wallet transaction, compare pre/post token
 balances; a balance increase for (wallet, mint) means the wallet bought
@@ -142,7 +142,7 @@ def _rpc(method: str, params: List[Any]) -> Any:
         return None
     # wait_s=0: take a token only if one is free right now.
     if not helius_ratelimit.pacer_acquire(bucket, wait_s=0):
-        return None  # pacer: no token — fail-soft like any miss
+        return None  # pacer: no token, fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
@@ -192,7 +192,7 @@ def discovery_rpc(method: str, params: List[Any]) -> Any:
         return None
     # wait_s=0: take a token only if one is free right now.
     if not helius_ratelimit.pacer_acquire(bucket, wait_s=0):
-        return None  # pacer: no token — fail-soft like any miss
+        return None  # pacer: no token, fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
@@ -383,13 +383,12 @@ def wallet_score(w: Dict[str, Any]) -> float:
 # waits for 2-3 rising polls before a card goes out. Fast-track skips the
 # wait: the safety gate runs immediately and, on pass, an instant card is
 # emitted. Hard fails (honeypot / can't-sell / insider-cluster / unknown
-# report) ALWAYS block — a wallet buy never overrides the gate.
+# report) ALWAYS block, a wallet buy never overrides the gate.
 #
 # evaluate_fasttrack() is pure decision logic: it returns a trigger payload
 # or None. The integration step (daemon/launch_scanner/__init__.py) owns
 # the publish path and MUST:
-#   * call the EXISTING LaunchScanner._early_allowed() before publishing —
-#     fast-track cards count toward the 4/hour instant cap exactly like
+#   * call the EXISTING LaunchScanner._early_allowed() before publishing, #     fast-track cards count toward the 4/hour instant cap exactly like
 #     normal instant cards (never publish directly);
 #   * register the new event fields in agent/events/bus.py EVENT_SCHEMAS
 #     for "launch.early": "smart_money", "smart_wallets", "fasttrack";
@@ -444,19 +443,19 @@ def evaluate_fasttrack(state: Dict[str, Any], degen: Any, mint: str,
     Args:
         state: the launch_scanner daemon state dict (mutated: records
             every evaluated mint in ``state["smart_fasttracked"]`` for
-            idempotency — a mint is NEVER evaluated twice).
+            idempotency, a mint is NEVER evaluated twice).
         degen: config object; reads ``smart_fasttrack_enabled``
             (default True) and passes through to ``verdict_fn``.
         mint: the bought mint address.
         wallet_names: labels of the tracked wallets that bought it
             (e.g. ["sniper-1"]). ≥1 required.
         is_new: bool or callable ``(mint) -> bool``. The integrator must
-            pass something meaningful here — e.g. the
+            pass something meaningful here, e.g. the
             :func:`mint_is_new` default, or a stricter callable also
             checking digest/skipped buffers. A plain ``True`` is accepted
             but the internal fast-tracked set still prevents re-fires.
         verdict_fn: callable ``(degen, candidate) -> (allow, reason,
-            report)`` — the integrator passes
+            report)``, the integrator passes
             ``LaunchScanner._instant_verdict``. REQUIRED: with no verdict
             source the function returns None (fail-closed). The candidate
             passed to it is ``{"mint": mint, "chain": "solana"}``.
@@ -474,8 +473,7 @@ def evaluate_fasttrack(state: Dict[str, Any], degen: Any, mint: str,
         ``smart_wallets`` / ``fasttrack`` fields), runs it through
         ``_early_allowed()`` for the 4/hour cap, then publishes. A blocked
         (held) mint is recorded in ``smart_fasttracked`` too, so a
-        honeypot a wallet bought is never re-evaluated on the next poll —
-        it stays eligible for the normal scan path.
+        honeypot a wallet bought is never re-evaluated on the next poll, it stays eligible for the normal scan path.
     """
     now = time.time()
     try:
@@ -494,7 +492,7 @@ def evaluate_fasttrack(state: Dict[str, Any], degen: Any, mint: str,
                   if float((r or {}).get("ts") or 0) < cutoff]:
             fasttracked.pop(m, None)
         if mint in fasttracked:
-            return None  # already evaluated — no double-trigger, ever
+            return None  # already evaluated, no double-trigger, ever
         if not new:
             return None
         if verdict_fn is None:
@@ -514,7 +512,7 @@ def evaluate_fasttrack(state: Dict[str, Any], degen: Any, mint: str,
         fasttracked[mint] = {"ts": now, "wallets": list(wallet_names),
                              "verdict": str(reason)}
         if not allow:
-            # Held by the gate — silent. The mint remains eligible for the
+            # Held by the gate, silent. The mint remains eligible for the
             # normal scan pipeline; fast-track will not retry it.
             logger.warning("FASTTRACK HELD %s: %s", mint, reason)
             return None

@@ -1,6 +1,6 @@
 """Hermetic tests for daemon/launch_scanner/winner_model.py.
 
-Synthetic paper records only — never touches the real HOME dataset.
+Synthetic paper records only, never touches the real HOME dataset.
 """
 
 import time

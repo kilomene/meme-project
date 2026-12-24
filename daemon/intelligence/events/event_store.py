@@ -1,6 +1,6 @@
 """Persistent logical-event store (Phase 8, 2026-11-22).
 
-Own SQLite DB file — NOT the 1.4 GB local.db — under the runtime
+Own SQLite DB file, NOT the 1.4 GB local.db, under the runtime
 home (``$FOREX_AGENT_HOME/intelligence_events.db``,
 default ``~/.forex-agent/intelligence_events.db``).
 
@@ -17,7 +17,7 @@ Discipline:
   not a valid SQLite database (or fails integrity check on open)
   ``open()`` raises ``CorruptStoreError`` and the file is left
   byte-for-byte untouched. A corrupt store file is preserved,
-  never silently blanked — an operator restores it by hand.
+  never silently blanked, an operator restores it by hand.
 """
 
 from __future__ import annotations

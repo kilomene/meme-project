@@ -2,19 +2,19 @@
 
 The audit's top probes, run before any shadow verdict is claimed:
   1. Chainstack getSignaturesForAddress serving (expect failure on
-     Developer — archive; record the ACTUAL error code, do not assume
+     Developer, archive; record the ACTUAL error code, do not assume
      -32002).
   2. Chainstack getProgramAccounts error code (expect paid-only;
      record the actual code).
   3. Public getTransaction 403 (repo comments claim the public
-     endpoint 403s getTransaction(jsonParsed) — UNVERIFIED; this
+     endpoint 403s getTransaction(jsonParsed), UNVERIFIED; this
      probe settles it with a real call).
-  4. Alchemy 25-vs-15 RPS — RESOLVED from Alchemy's own docs
+  4. Alchemy 25-vs-15 RPS, RESOLVED from Alchemy's own docs
      2026-11-22: Free is 300 CU/s account-level over a 10s rolling
      window, which Alchemy puts at ~15 req/s; "25 RPS" is a
      secondary claim, not official. No live call needed; the
      scheduler's 5/s stays well under either figure.
-  5. Alchemy per-method CU officially — RESOLVED from Alchemy's
+  5. Alchemy per-method CU officially, RESOLVED from Alchemy's
      published Solana CU table (via the 2026-09-05 verification):
      account reads 10 CU, getSlot/getProgramAccounts/
      getMultipleAccounts/sendTransaction/simulateTransaction 20 CU,
@@ -24,7 +24,7 @@ The audit's top probes, run before any shadow verdict is claimed:
 
 Probes 1–2 need the Chainstack key (BLOCKED until it lands);
 probe 3 needs no key and runs live here. The Alchemy health probe
-needs the Alchemy key (BLOCKED — the key returns HTTP 401; the user
+needs the Alchemy key (BLOCKED, the key returns HTTP 401; the user
 is re-entering it via secure entry).
 
 Every probe result is a plain dict: {"probe": ..., "status":
@@ -44,7 +44,7 @@ from . import rpc_client as rpc_mod
 from daemon import solana_ids as _solana_ids
 
 # A real, well-known mainnet mint used only as a read probe target
-# (SOL wrapped mint — public, stable, no user data). Canonical value
+# (SOL wrapped mint, public, stable, no user data). Canonical value
 # lives in daemon/solana_ids.py (Phase 2).
 PROBE_MINT = _solana_ids.WSOL_MINT
 PUMP_PROGRAM = _solana_ids.PUMP_PROGRAM_ID
@@ -80,8 +80,7 @@ def _probe_call(url, method, params, timeout=12):
 
 def probe_public_get_transaction():
     """Probe 3: does the public endpoint 403 getTransaction
-    (jsonParsed)? Uses a real call against the public endpoint —
-    no key needed. Returns status ok/failed with the observed
+    (jsonParsed)? Uses a real call against the public endpoint, no key needed. Returns status ok/failed with the observed
     HTTP status and JSON-RPC error code (or 'no-403' when it
     succeeds)."""
     # getSlot first (cheap liveness check), then getTransaction on a
@@ -105,7 +104,7 @@ def probe_public_get_transaction():
     if tx["http_status"] == 200 and (tx["body"] or {}).get("result") is not None:
         return {"probe": "public_getTransaction_403", "status": "ok",
                 "detail": "public getTransaction(jsonParsed) SUCCEEDED "
-                          "— the 403 claim is FALSE for this call",
+                          ", the 403 claim is FALSE for this call",
                 "http_status": 200, "error_code": None,
                 "elapsed_s": tx["elapsed_s"]}
     return {"probe": "public_getTransaction_403", "status": "failed",
@@ -164,7 +163,7 @@ def probe_chainstack_methods(home=None):
 
 
 def probe_alchemy_health(home=None):
-    """Alchemy health probe. BLOCKED until a valid key exists — the
+    """Alchemy health probe. BLOCKED until a valid key exists, the
     current key returns HTTP 401 and the user is re-entering it via
     secure entry. Do NOT treat Alchemy as verified until this probe
     returns ok."""
@@ -185,7 +184,7 @@ def probe_alchemy_health(home=None):
                 "rate_limit_kind": res.get("rate_limit_kind")}
     if res.get("http_status") == 401:
         return {"probe": "alchemy_health", "status": "failed",
-                "detail": "Alchemy returned HTTP 401 — key value "
+                "detail": "Alchemy returned HTTP 401, key value "
                           "rejected, not the setup; re-enter just the "
                           "key (not the full endpoint URL)",
                 "http_status": 401}
@@ -236,7 +235,7 @@ def probe_slot_commitments(home=None, rounds=5, pause_s=21.0,
     = 45 calls). Helius goes through the live reserves transport
     (pacer 1 call/20s/key); pause_s=21s between rounds keeps the
     probe inside the pacer. When Helius auto-quiet is active the
-    Helius leg is SKIPPED (recorded, not failed) — the probe never
+    Helius leg is SKIPPED (recorded, not failed), the probe never
     adds load during a quiet. The Helius adapter cannot tell a
     public-fallback serve from a Helius serve, so the actual
     serving leg is read from reserves.last_rpc_source() after each
@@ -251,7 +250,7 @@ def probe_slot_commitments(home=None, rounds=5, pause_s=21.0,
     commitments = ("processed", "confirmed", "finalized")
     providers = ("alchemy", "helius", "public")
     # Default home is the runtime home (FOREX_AGENT_HOME), where
-    # the disk keys live — home=None would make the Alchemy adapter
+    # the disk keys live, home=None would make the Alchemy adapter
     # look under ~/alchemy/ and report unconfigured (found live in
     # the first probe run: all 15 Alchemy calls unconfigured).
     home = home or os.environ.get("FOREX_AGENT_HOME") \
@@ -341,9 +340,9 @@ def probe_chainstack_current(home=None):
     """Phase 3 re-probe of Chainstack Developer Free (D-05 task 5).
 
     Re-probes the methods the plan is claimed to support AND the
-    ones refused before — getSlot, getAccountInfo, getTransaction
+    ones refused before, getSlot, getAccountInfo, getTransaction
     (recent, known signature), getSignaturesForAddress,
-    getProgramAccounts — and records the ACTUAL current behaviour
+    getProgramAccounts, and records the ACTUAL current behaviour
     (served / HTTP status / JSON-RPC error code / message). No
     assumption from the Nov 22 probe is carried forward: a method
     that was refused then is re-tested now. The getTransaction

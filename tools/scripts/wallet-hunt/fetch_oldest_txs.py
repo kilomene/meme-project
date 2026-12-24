@@ -1,7 +1,7 @@
 """Fetch the N oldest transactions for a mint (public RPC, paced).
 Usage: fetch_oldest_txs.py <sigfile> <outfile> [count=100]
 Oldest-first, resume-aware (skips sigs already in outfile).
-Pace 7s; HARD STOP on 429 (rate limit) — never switches endpoints.
+Pace 7s; HARD STOP on 429 (rate limit), never switches endpoints.
 """
 import json, urllib.request, time, sys, os
 

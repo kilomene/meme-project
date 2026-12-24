@@ -1,7 +1,7 @@
 """Shared daemon plumbing: PID files, lifecycle, config/store/adapter access.
 
 Every daemon is a separate OS process running ``python3 -m daemon.<name>``.
-PID files live in ``$FOREX_AGENT_HOME/run/<name>.pid`` — the same files
+PID files live in ``$FOREX_AGENT_HOME/run/<name>.pid``, the same files
 ``forex.get_health`` and ``scripts/forex-daemons`` read.
 
 A daemon never imports another daemon. All cross-area access goes through
@@ -150,7 +150,7 @@ def get_store():
     Daemons used to build a fresh Store on every cycle and never closed
     them, churning hundreds of abandoned connections per process per day.
     The Store is documented thread-safe (single connection + RLock), so
-    sharing one per process is the intended use — and it means a
+    sharing one per process is the intended use, and it means a
     transaction can never be orphaned on a forgotten connection.
     """
     global _process_store, _process_store_path
@@ -189,7 +189,7 @@ def get_adapter(config=None):
 class _StateReadFailed(dict):
     """Marker: the state READ itself failed (e.g. SQLite "database is
     locked"). Behaves as an empty dict, but the caller must NOT persist
-    it — saving would permanently wipe good stored state (2026-10-10:
+    it, saving would permanently wipe good stored state (2026-10-10:
     this is how the telegram bot lost its pairing). A fresh daemon with
     nothing stored yet gets a plain {}, which is safe to save."""
 
@@ -203,7 +203,7 @@ def get_daemon_state(store, name: str) -> dict:
     """Last persisted state blob for a daemon (survives restarts).
 
     Returns a plain {} for a fresh daemon, or _StateReadFailed (also
-    empty, but marked) when the read itself failed — check with
+    empty, but marked) when the read itself failed, check with
     state_load_ok() before saving.
     """
     try:
@@ -223,7 +223,7 @@ def save_daemon_state(store, name: str, state: dict, keep: int = 10) -> None:
         store.journal_add({"kind": "daemon_state", "symbol": name,
                            "detail": dict(state)})
         # Readers only ever fetch the newest row per daemon (limit=1), so
-        # prune history on every write — otherwise multi-hundred-KB state
+        # prune history on every write, otherwise multi-hundred-KB state
         # blobs appended each tick grow the journal without bound and
         # eventually stall the SQLite backup API (2026-09-23: 4.1GB DB).
         store.prune_journal(kind="daemon_state", symbol=name, keep=keep)

@@ -116,11 +116,11 @@ check("curve: None reply -> rpc_returned_none marker",
 # -> no HTTP attempt. A 429 engages progressive pacer backoff
 # (30s, doubling to 300s) with a single probe at expiry, and is
 # mirrored into the shared guard file. Exit pricing (exempt)
-# takes a PRIORITY token but NEVER bypasses the pacer — during
+# takes a PRIORITY token but NEVER bypasses the pacer, during
 # an active cooldown it waits like everyone else (the old
 # exempt-bypasses-the-guard leak is closed by design).
 # These tests patch rpc_url_pairs (returning (url, bucket) tuples)
-# and _shared_guard (a real SharedGuard on a temp home — never
+# and _shared_guard (a real SharedGuard on a temp home, never
 # the live guard file). Guard + pacer share one temp home per
 # file so the mirror lands where the assertions read it. Each
 # test uses its own bucket tag so cooldowns from one test cannot

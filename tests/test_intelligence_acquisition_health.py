@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Phase 2 acquisition tests — probes.py (offline parts) +
+"""Phase 2 acquisition tests, probes.py (offline parts) +
 benchmark.py latency math + end-to-end shadow wiring.
 
 Plain script. Live probes that need keys report BLOCKED (never
 fabricated); the public getTransaction probe is NOT run here
-(it needs the network — run probes.py directly for the live result).
+(it needs the network, run probes.py directly for the live result).
 Covers: probe blocked-status honesty, doc-resolved probes,
 benchmark latency percentiles, manager+shadow wiring with fake
 transports (live path untouched by shadow).
@@ -59,7 +59,7 @@ cu = [p for p in all_probes if p["probe"] == "alchemy_per_method_cu"][0]
 check("alchemy CU probe resolved, getTokenLargestAccounts UNVERIFIED",
       cu["status"] == "ok" and "UNVERIFIED" in cu["detail"])
 # NOTE: run_probes above DID attempt the live public probe (network).
-# Its result is recorded honestly, never assumed — check only its shape.
+# Its result is recorded honestly, never assumed, check only its shape.
 pub = all_probes[0]
 check("public probe returns a shaped result (ok or failed, never blocked)",
       pub["probe"] == "public_getTransaction_403"

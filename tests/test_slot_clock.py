@@ -6,7 +6,7 @@ Mirrors the pumpfun-bonkfun-bot reference semantics
 0; a stream slot ahead moves it on, an older one doesn't; no
 answer before a reading / unknown slot / stale readings; a failed
 read keeps the last reading; and the clock spends at most one
-getSlot per refresh interval (no background reader — a 2s
+getSlot per refresh interval (no background reader, a 2s
 background getSlot would burn ~43k credits/day against a
 1M/month free tier). No network: the slot source is injected,
 and time.monotonic is patched to a controllable fake clock.

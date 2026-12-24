@@ -1,9 +1,9 @@
-# Daemon Supervision — study notes
+# Daemon Supervision, study notes
 
 ## Core ideas (teach-back)
 
 A watchdog has one job: keep the right daemons running, exactly one copy each, and notice honestly when
-it cannot. This lab models that job's decision logic — and nothing else. By design there is **no real
+it cannot. This lab models that job's decision logic, and nothing else. By design there is **no real
 process inspection at all**: every function operates on a synthetic process table, a list of fake
 `Proc(pid, ppid, cmdline)` records supplied by the caller. Nothing calls `ps`, `pgrep`, `os.kill`, or
 reads `/proc`, so the dangerous failure modes can be exercised without ever signalling a real process.
@@ -25,17 +25,17 @@ Each failure has its own reason string:
 
 A process that exists but has stopped heartbeating is *wedged*, and a wedged process is judged not
 alive. The two signals catch different failures: pid existence catches a crash; heartbeat freshness
-catches a hang. `pid_alive(None, table)` is `False`, not an error — a missing pidfile pid is a normal
+catches a hang. `pid_alive(None, table)` is `False`, not an error, a missing pidfile pid is a normal
 input.
 
 **2. Restarts need backoff and a budget.** Restarting a crashing daemon immediately, forever, is a
 restart storm: it burns resources, spams logs, and can hammer whatever the daemon connects to. So
 retries wait longer each time (exponential backoff), and only a limited number of restarts are allowed
-inside a sliding time window. Exhausting the budget means give up and flag — never keep looping.
+inside a sliding time window. Exhausting the budget means give up and flag, never keep looping.
 
 **3. Pattern matching can kill the killer.** The naive way to find a daemon is substring matching over
 command lines: "contains `smart-watcher`". The trap: the watcher's *own* command line may contain that
-pattern, and so may its *parent shell's* — a restart one-liner like `bash -c python3
+pattern, and so may its *parent shell's*, a restart one-liner like `bash -c python3
 scripts/smart-watcher --restart` contains it verbatim. A naive kill list therefore includes the
 operator's own shell, and running the restart command terminates the shell running it. The fix: the safe
 matcher always excludes both the watcher's own pid **and** its parent pid.
@@ -47,7 +47,7 @@ matcher always excludes both the watcher's own pid **and** its parent pid.
 - 2 or more → `"duplicates"` (reported, with
   the records)
 
-Duplicates are *reported*, never silently resolved by killing extras in this lab — deciding which copy
+Duplicates are *reported*, never silently resolved by killing extras in this lab, deciding which copy
 should survive needs information the matcher does not have.
 
 ## Key derivations & formulas
@@ -62,7 +62,7 @@ check_liveness(pidfile_pid, table, age, max_age):
     else:                              -> Liveness(True,  "ok")
 ```
 
-`heartbeat_fresh(age, max_age)` is `age <= max_age` — the boundary is *inclusive*: a heartbeat at
+`heartbeat_fresh(age, max_age)` is `age <= max_age`, the boundary is *inclusive*: a heartbeat at
 exactly the limit is still fresh. Validation is fail-closed: negative ages and non-positive limits raise
 `ValueError`, and `Proc` construction itself raises on a non-positive or non-int `pid`, a negative
 `ppid`, or an empty or non-string `cmdline`. Note `bool` is rejected where a number is required, via the
@@ -146,13 +146,13 @@ Liveness:
   `alive=False, reason=no_pidfile`
 
 Backoff schedule (base 1, factor 2, cap 60): `[1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0]`. A policy with
-`max_restarts=3, window_s=600` records restarts at t=0, 10, 20 returning backoffs 1s, 2s, 4s — and at
+`max_restarts=3, window_s=600` records restarts at t=0, 10, 20 returning backoffs 1s, 2s, 4s, and at
 t=30, `gave_up=True`.
 
 The self-match trap, in numbers:
 
-- Naive kill targets: `[499, 500, 700, 701]` — parent shell, watcher itself, and the two real daemons.
-- Safe kill targets: `[700, 701]` — only the real daemons.
+- Naive kill targets: `[499, 500, 700, 701]`, parent shell, watcher itself, and the two real daemons.
+- Safe kill targets: `[700, 701]`, only the real daemons.
 
 Exactly-one-instance on the same table: `"duplicates"`, matching pids `[700, 701]`. Reduced to a single
 daemon the status is `"ok"`; with none, `"start"`.
@@ -162,7 +162,7 @@ daemon the status is `"ok"`; with none, `"start"`.
 - T1. **"The pid exists, so it's alive."** A hung process keeps its pid forever. Without the heartbeat
   check, the watchdog watches a corpse that still has a number.
 - T2. **Excluding only your own pid.**
-  The parent shell's command line typically contains the pattern too — it is the line that launched the
+  The parent shell's command line typically contains the pattern too, it is the line that launched the
   restart. Exclude self *and* parent, always.
 - T3. **The grep-trick false comfort.** Hiding the search
   process from its own results does not hide the shell whose command line literally contains the pattern
@@ -177,7 +177,7 @@ daemon the status is `"ok"`; with none, `"start"`.
   decision.
 - T7. **Practising on real processes.** Kill-list bugs are exactly the bugs you cannot
   afford to discover live. Synthetic tables let the regression fixture prove the naive list contains the
-  watcher's own pid — safely.
+  watcher's own pid, safely.
 - T8. **Treating a missing pidfile as an error.** It is a normal state
   (daemon never started, or cleaned up). It maps to a liveness *reason*, not an exception.
 
@@ -185,8 +185,8 @@ daemon the status is `"ok"`; with none, `"start"`.
 
 - All constants, reason strings, and the matcher/policy semantics above are read from `supervisor.py`.
   [S]
-- The test claims — 38 tests passing, including the regression fixture proving the naive kill list
-  contains the watcher and parent pids while the safe list contains exactly the real daemon — are from
+- The test claims, 38 tests passing, including the regression fixture proving the naive kill list
+  contains the watcher and parent pids while the safe list contains exactly the real daemon, are from
   the README's test-suite section. [S]
 - The mirroring of the live `scripts/forex-watchdog` and the
   operating-notes lesson about a shell being terminated by its own restart command are the README's
@@ -196,4 +196,4 @@ daemon the status is `"ok"`; with none, `"start"`.
 
 ## One-paragraph verdict
 
-This toolkit proves the watchdog's decision logic in isolation: two-signal liveness with distinct failure reasons, capped exponential backoff, a sliding-window restart budget that gives up loudly instead of storming, a safe matcher that provably excludes self and parent where the naive one provably does not, and an exactly-one-instance invariant that reports duplicates instead of guessing. It does not prove anything about real process management — signals, pid reuse, pidfile races, or actual daemon behaviour are all outside the lab by design, because the whole point is that these semantics can be pinned down on synthetic tables before they are trusted near a real process list.
+This toolkit proves the watchdog's decision logic in isolation: two-signal liveness with distinct failure reasons, capped exponential backoff, a sliding-window restart budget that gives up loudly instead of storming, a safe matcher that provably excludes self and parent where the naive one provably does not, and an exactly-one-instance invariant that reports duplicates instead of guessing. It does not prove anything about real process management, signals, pid reuse, pidfile races, or actual daemon behaviour are all outside the lab by design, because the whole point is that these semantics can be pinned down on synthetic tables before they are trusted near a real process list.

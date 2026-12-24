@@ -1,15 +1,15 @@
-# Exam — Deployer Forensics
+# Exam, Deployer Forensics
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR:** ≥85% — at least **17 of 20** correct
+- **PASS BAR:** ≥85%, at least **17 of 20** correct
 - **Conditions:** Closed-book. Synthetic data only. Answer from the toolkit's README/module alone.
 
 ---
 
 ## QUESTIONS
 
-### Multiple choice (Q1–Q8) — choose the one correct option
+### Multiple choice (Q1–Q8), choose the one correct option
 
 **Q1.** The four verdicts are:
 - A. `SAFE`, `RISKY`, `RUGGER`, `BANNED`
@@ -31,7 +31,7 @@
 
 **Q4.** `rug_rate()` is computed over, and returns `None` when:
 - A. All launches; `None` when there are no launches at all
-- B. Known outcomes only; `None` when nothing is known — missing evidence is never read as 0%
+- B. Known outcomes only; `None` when nothing is known, missing evidence is never read as 0%
 - C. All launches, counting unknowns as rugs; never `None`
 - D. Runner outcomes only; `None` when there are no runners
 
@@ -43,23 +43,23 @@
 
 **Q6.** `name_pattern()` normalises a name by:
 - A. Hashing it
-- B. Lowercasing, stripping punctuation, and removing trailing digits/separators — so `"MoonCat"`, `"MoonCat 2"` and `"MoonCat 2!!"` collide; an unusable name becomes `"<empty>"`
+- B. Lowercasing, stripping punctuation, and removing trailing digits/separators, so `"MoonCat"`, `"MoonCat 2"` and `"MoonCat 2!!"` collide; an unusable name becomes `"<empty>"`
 - C. Taking the first word only
 - D. Removing all digits anywhere in the name
 
 **Q7.** `should_veto()` returns True only for:
 - A. `SERIAL_RUGGER` and `WATCH`
-- B. `SERIAL_RUGGER` only — `WATCH` and `UNKNOWN` inform without convicting
+- B. `SERIAL_RUGGER` only, `WATCH` and `UNKNOWN` inform without convicting
 - C. Any deployer who is not `CLEAN`
 - D. Any deployer with a rug rate above 25%
 
 **Q8.** A total stranger (no launch history at all) has verdict and veto status:
 - A. `CLEAN`; veto False
 - B. `WATCH`; veto True
-- C. `UNKNOWN`; veto False — but unknown is never read as clean
+- C. `UNKNOWN`; veto False, but unknown is never read as clean
 - D. `UNKNOWN`; veto True, to be safe
 
-### True / False with justification (Q9–Q12) — state True or False AND justify in one sentence
+### True / False with justification (Q9–Q12), state True or False AND justify in one sentence
 
 **Q9.** A deployer with two launches, both of which rugged, is a `SERIAL_RUGGER`.
 
@@ -81,7 +81,7 @@
 
 **Q17.** `Launch` construction is fail-closed. List the validations it performs.
 
-### Compute it (Q18–Q20) — show your working
+### Compute it (Q18–Q20), show your working
 
 **Q18.** SerialSam's fixture: 4 launches, outcomes rug / runner / rug / rug. Compute `rug_count`, `known_count`, `rug_rate`, and the verdict.
 
@@ -93,37 +93,37 @@
 
 ## ANSWER KEY
 
-**Q1. B** — `Verdict` is exactly `UNKNOWN`, `CLEAN`, `WATCH`, `SERIAL_RUGGER`.
+**Q1. B**, `Verdict` is exactly `UNKNOWN`, `CLEAN`, `WATCH`, `SERIAL_RUGGER`.
 
-**Q2. B** — The serial bar is both halves: ≥ 3 launches **and** ≥ 2 rugs; failing either half alone keeps the verdict below serial.
+**Q2. B**, The serial bar is both halves: ≥ 3 launches **and** ≥ 2 rugs; failing either half alone keeps the verdict below serial.
 
-**Q3. C** — Anything less than that full evidence set stays `WATCH`/`UNKNOWN`; a partly-unknown history is blocked from `CLEAN`.
+**Q3. C**, Anything less than that full evidence set stays `WATCH`/`UNKNOWN`; a partly-unknown history is blocked from `CLEAN`.
 
-**Q4. B** — Denominator is known outcomes only; with zero known outcomes the rate is `None`, so no caller can read missing evidence as a 0% rug rate.
+**Q4. B**, Denominator is known outcomes only; with zero known outcomes the rate is `None`, so no caller can read missing evidence as a 0% rug rate.
 
-**Q5. B** — Heavy reuse (ratio ≥ 0.5, on ≥ 2 launches) of either kind triggers `WATCH` on its own; so do any single rug below the serial bar and a rug rate ≥ 25% on known outcomes.
+**Q5. B**, Heavy reuse (ratio ≥ 0.5, on ≥ 2 launches) of either kind triggers `WATCH` on its own; so do any single rug below the serial bar and a rug rate ≥ 25% on known outcomes.
 
-**Q6. B** — That normalisation is exactly what makes serial re-issues of one pattern collide.
+**Q6. B**, That normalisation is exactly what makes serial re-issues of one pattern collide.
 
-**Q7. B** — Only `SERIAL_RUGGER` vetoes (and only serial ruggers appear in `blacklist_candidates`); a non-veto must never be read as "clean".
+**Q7. B**, Only `SERIAL_RUGGER` vetoes (and only serial ruggers appear in `blacklist_candidates`); a non-veto must never be read as "clean".
 
-**Q8. C** — No history at all is `UNKNOWN`, not `CLEAN`; the veto does not fire, but the record carries no clearance either.
+**Q8. C**, No history at all is `UNKNOWN`, not `CLEAN`; the veto does not fire, but the record carries no clearance either.
 
-**Q9. False** — The verdict is `WATCH`: the launch-count half of the serial bar (≥ 3) is unmet, protecting against a serial conviction on thin data even when every observed launch rugged.
+**Q9. False**, The verdict is `WATCH`: the launch-count half of the serial bar (≥ 3) is unmet, protecting against a serial conviction on thin data even when every observed launch rugged.
 
-**Q10. False** — `CLEAN` requires ≥ 2 launches (plus all-known outcomes, zero rugs, no reuse flags); one clean launch is too thin to clear and stays `WATCH`.
+**Q10. False**, `CLEAN` requires ≥ 2 launches (plus all-known outcomes, zero rugs, no reuse flags); one clean launch is too thin to clear and stays `WATCH`.
 
-**Q11. False** — The fingerprint is order-insensitive: records are sorted by timestamp first, so shuffled input gives the same fingerprint.
+**Q11. False**, The fingerprint is order-insensitive: records are sorted by timestamp first, so shuffled input gives the same fingerprint.
 
-**Q12. True** — Cadence needs at least two launches to have an interval; below that the median interval is `None`.
+**Q12. True**, Cadence needs at least two launches to have an interval; below that the median interval is `None`.
 
-**Q13.** `CLEAN` is a positive claim that requires positive evidence: known outcomes with zero rugs. Three unknowns contain no evidence of either guilt or innocence, so the fail-closed verdict is `UNKNOWN`. Reading unknowns as clean would let a serial rugger earn "clean" status simply by having their outcomes go unrecorded — and downstream entries would be taken on a clearance nobody ever established.
+**Q13.** `CLEAN` is a positive claim that requires positive evidence: known outcomes with zero rugs. Three unknowns contain no evidence of either guilt or innocence, so the fail-closed verdict is `UNKNOWN`. Reading unknowns as clean would let a serial rugger earn "clean" status simply by having their outcomes go unrecorded, and downstream entries would be taken on a clearance nobody ever established.
 
-**Q14.** A fresh funder per launch is the normal pattern; recycling one funding wallet across launches links the launches to a single operator's treasury and is characteristic of serial launch operations, so it is real evidence of a coordinated repeat actor. But honest creators also reuse their own wallet — reuse shows coordination, not rugs — so it warrants `WATCH` (weigh it), not the conviction a veto represents.
+**Q14.** A fresh funder per launch is the normal pattern; recycling one funding wallet across launches links the launches to a single operator's treasury and is characteristic of serial launch operations, so it is real evidence of a coordinated repeat actor. But honest creators also reuse their own wallet, reuse shows coordination, not rugs, so it warrants `WATCH` (weigh it), not the conviction a veto represents.
 
-**Q15.** A legitimate creator running an honest numbered series/sequels — e.g. launching "MoonCat", then a genuine follow-up "MoonCat 2" — collides under normalisation and accrues name-reuse, even though the reuse is branding, not re-issued rug patterns.
+**Q15.** A legitimate creator running an honest numbered series/sequels, e.g. launching "MoonCat", then a genuine follow-up "MoonCat 2", collides under normalisation and accrues name-reuse, even though the reuse is branding, not re-issued rug patterns.
 
-**Q16.** The surrounding scoring/judgement layer and the human: `WATCH` is an input to weigh (score, caution, closer review) — a warning signal, deliberately short of the hard veto that only the serial bar earns.
+**Q16.** The surrounding scoring/judgement layer and the human: `WATCH` is an input to weigh (score, caution, closer review), a warning signal, deliberately short of the hard veto that only the serial bar earns.
 
 **Q17.** It raises `ValueError` on: an empty deployer, an empty mint, a negative `timestamp_hours`, or an outcome outside `{"rug", "runner", "flat", "unknown"}`. (`verdict_for` likewise raises on an empty deployer string.)
 

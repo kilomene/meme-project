@@ -4,29 +4,28 @@ The same coin is evaluated by grad_select, grad_raw, tranche, and
 tranche_protect within minutes, each spending one bounded
 getSignaturesForAddress call (limit 251) on the same bonding
 curve. This cache lets the later lanes reuse the first lane's raw
-curve data instead of calling Helius again — up to 4x fewer curve
+curve data instead of calling Helius again, up to 4x fewer curve
 calls, so the pacer budget covers entries first.
 
-Keyed by the bonding-curve PDA address. Stores RAW DATA ONLY —
-signature count + the oldest signature's blockTime/signature/slot
-+ fetch timestamp — never a verdict: every reader re-derives
+Keyed by the bonding-curve PDA address. Stores RAW DATA ONLY, signature count + the oldest signature's blockTime/signature/slot
++ fetch timestamp, never a verdict: every reader re-derives
 pass/reject from the raw data through _curve_stats, so the filters
 themselves are untouched. TTL 300s.
 
 Staleness bound: signature counts only grow. A cached EXACT count
 (< 251, exhausted) can be overtaken within the TTL if the coin
-trades fast — the reader then sees the older, smaller count. The
+trades fast, the reader then sees the older, smaller count. The
 risk is bounded by the 300s TTL and by the fact that evaluation
 happens within minutes of graduation; a capped count (251) stays
 over the bar forever. Never cache a failure (trades=None) or a
-non-list result — and never cache an EMPTY response (count 0):
+non-list result, and never cache an EMPTY response (count 0):
 a real bonding curve always carries at least its create
 transaction, so an empty page is a null/incomplete read, not
 confirmed data; caching it would block every later lane from
 retrieving the real count for the whole TTL (Phase 2).
 
 Cache keys: the bonding-curve PDA address ONLY. That is adequate
-because every fetch of this data uses the same parameters — one
+because every fetch of this data uses the same parameters, one
 bounded getSignaturesForAddress with limit CURVE_SIG_LIMIT (251)
 at the transport default commitment, in grad_select._curve_stats
 and _canonical_pool_from_chain alike. No caller varies the limit
@@ -34,7 +33,7 @@ or the commitment, so no parameter is missing from the key.
 (Any future caller that varies them must extend the key first.)
 
 Fail-open: any cache error (corrupt file, lock failure, bad data)
-returns a miss and the caller makes a live call — the cache can
+returns a miss and the caller makes a live call, the cache can
 never fail an evaluation closed. File:
 ``~/.forex-agent/curve_cache.json``, flock-protected, atomic
 tmp+os.replace in the destination directory (same pattern as the
@@ -175,7 +174,7 @@ class CurveCache:
             oldest: Optional[Dict[str, Any]],
             now: Optional[float] = None) -> bool:
         """Store raw curve data (count + oldest signature dict).
-        Only successful live reads are stored — callers never put
+        Only successful live reads are stored, callers never put
         failures, and an EMPTY response (count 0) is refused: it is
         a null/incomplete read, not confirmed data, and caching it
         would block later retrieval of the real count for the TTL

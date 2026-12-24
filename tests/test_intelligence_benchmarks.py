@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 10 tests — benchmarks (daemon/intelligence/acquisition/benchmark.py).
+"""Phase 10 tests, benchmarks (daemon/intelligence/acquisition/benchmark.py).
 
 Plain script, run directly with the venv python (never pytest):
     ~/workspace/Forex-agent/.venv/bin/python tests/test_intelligence_benchmarks.py
@@ -18,7 +18,7 @@ Covers:
 - adapter benchmarks on mocked transport for alchemy / chainstack /
   public; the Helius adapter is REFUSED by benchmark_adapter and
   reported UNMEASURED instead (it delegates to the live reserves
-  transport — importing it is a dual-import hazard);
+  transport, importing it is a dual-import hazard);
 - event-pipeline benchmark on recorded fixtures: new events stored,
   duplicates counted, per-stage processing cost measured;
 - router-cache benchmark: cold miss, warm hits, hit rate 1.0, and

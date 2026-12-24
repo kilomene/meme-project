@@ -283,7 +283,7 @@ class WriteGuardTests(unittest.TestCase):
     backup's multi-minute SHARED lock) used to leave the Store's connection
     holding an open write transaction indefinitely. That single leak
     blocked every other writer; their commits then failed too and leaked
-    as well, wedging all daemons' writes until a manual kill -9 — four
+    as well, wedging all daemons' writes until a manual kill -9, four
     times in one day. The _txn guard must roll back on ANY failure so a
     failed commit can never leave a transaction open.
     """

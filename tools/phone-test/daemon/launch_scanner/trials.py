@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Trial registry (P6, 2026-10-23): every lane / config experiment on
 record, with its pre-registered terms, so verdicts are judged against
-what was promised BEFORE the sample ran — never re-narrated after.
+what was promised BEFORE the sample ran, never re-narrated after.
 
 One JSON file, ~/.forex-agent/trial_registry.json: a list of trial
 records
@@ -16,15 +16,15 @@ records
 Registration is idempotent: an ACTIVE trial with the same lane +
 terms_hash is returned unchanged instead of duplicated, so daemons
 and backfills can call register() on every boot safely. Changing the
-terms (a new config) hashes differently and starts a NEW trial — the
+terms (a new config) hashes differently and starts a NEW trial, the
 old one stays on record. That is the point: the registry is the
 count of everything that was ever tried.
 
 VERDICT-TOOLING NOTE (how consumers must read this registry):
 when judging whether a lane/config "worked", verdict tooling must
-count ALL trials in the family — every trial ever registered for
+count ALL trials in the family, every trial ever registered for
 that lane (and, for config changes, every sibling trial on the same
-lane) — not just the surviving/active one. A lane that looks good
+lane), not just the surviving/active one. A lane that looks good
 after three retired siblings failed is a multiple-comparisons
 artifact, not a clean single-test result: the family's total closes
 and the number of trials tried belong in the significance judgement

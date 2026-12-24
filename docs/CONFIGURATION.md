@@ -1,4 +1,4 @@
-# CONFIGURATION — the full config surface
+# CONFIGURATION, the full config surface
 
 **Scope:** every setting the forex-agent subsystem reads. Field names are
 coordinated with `TARGET_ARCHITECTURE.md` §7 and with the actual loader in
@@ -8,8 +8,7 @@ coordinated with `TARGET_ARCHITECTURE.md` §7 and with the actual loader in
 default.
 
 **Secrets rule (non-negotiable):** secrets live in environment variables or
-in the file pointed to by `FOREX_SECRETS_FILE` (must be mode `0600`) —
-never in `defaults.yaml`, never in code, never in logs. Secret env vars:
+in the file pointed to by `FOREX_SECRETS_FILE` (must be mode `0600`), never in `defaults.yaml`, never in code, never in logs. Secret env vars:
 `WORKER_API_KEY`
 (and, when wired: `NEWS_CALENDAR_API_KEY`, `ML_MODEL_API_KEY`).
 The broker layer is keyless: the memecoin provider takes no credentials
@@ -17,7 +16,7 @@ and no private keys are ever requested, received, or stored.
 
 ---
 
-## mode — dry-run default
+## mode, dry-run default
 
 | Key | Env | Default | Notes |
 |---|---|---|---|
@@ -35,12 +34,12 @@ no casual path to live trading.
 | `broker.provider` | `BROKER_PROVIDER` | `memecoin` | `memecoin` \| `disconnected` |
 | `broker.memecoin.data_dir` | `MEMECOIN_DATA_DIR` | `$FOREX_AGENT_HOME/data/memecoin` | paper state dir (state JSON, fill journal, idempotency store, kill-switch file) |
 | `broker.memecoin.paper_start_sol` | `MEMECOIN_PAPER_START_SOL` | `10` | virtual starting balance in SOL for paper mode |
-| `broker.memecoin.symbols` | `MEMECOIN_SYMBOLS` | — | `NAME:<mint>,...` watchlist, e.g. `BONK:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` |
+| `broker.memecoin.symbols` | `MEMECOIN_SYMBOLS` |, | `NAME:<mint>,...` watchlist, e.g. `BONK:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` |
 | `broker.memecoin.live_armed` | `MEMECOIN_LIVE_ARMED` | `false` | must be `1`/`true` to arm live mode |
-| `broker.memecoin.wallet_pubkey` | `MEMECOIN_WALLET_PUBKEY` | — | wallet **public** address for live mode (public key only — private keys are never handled) |
+| `broker.memecoin.wallet_pubkey` | `MEMECOIN_WALLET_PUBKEY` |, | wallet **public** address for live mode (public key only, private keys are never handled) |
 | `broker.memecoin.chains` | `MEMECOIN_CHAINS` | `solana` | comma list of enabled chains (registry names); `solana` = native engine, others get USDC-settled paper ChainAdapters |
-| `broker.memecoin.wallet.key_source` | `MEMECOIN_WALLET_KEY_SOURCE` | `none` | `none` \| `env` \| `file` — where a future live wallet secret is read from at runtime (never stored in config) |
-| `broker.memecoin.wallet.key_file` | `MEMECOIN_WALLET_KEY_FILE` | — | key file path for `key_source: file` (must be 0600 or stricter; group/world-readable files are refused) |
+| `broker.memecoin.wallet.key_source` | `MEMECOIN_WALLET_KEY_SOURCE` | `none` | `none` \| `env` \| `file`, where a future live wallet secret is read from at runtime (never stored in config) |
+| `broker.memecoin.wallet.key_file` | `MEMECOIN_WALLET_KEY_FILE` |, | key file path for `key_source: file` (must be 0600 or stricter; group/world-readable files are refused) |
 
 `disconnected` lets the whole subsystem import and run on Linux with no
 broker (analysis works; trading calls raise `BROKER_UNAVAILABLE`).
@@ -48,11 +47,11 @@ broker (analysis works; trading calls raise `BROKER_UNAVAILABLE`).
 `scripts/forex broker-status` (and `GET /status` on the local API) reports
 the structured broker runtime status: `configured` / `reachable` /
 `connected` / `account_available` / `market_data_available` /
-`trading_available` — field reference in `broker/memecoin/RUNTIME.md`.
+`trading_available`, field reference in `broker/memecoin/RUNTIME.md`.
 
 ## account
 
-No separate account section — the account snapshot (balance **and** equity,
+No separate account section, the account snapshot (balance **and** equity,
 currency, margin) comes from `BrokerAdapter.account_info()`. Daily-loss
 accounting is done on **equity**, not balance (one of the original `risk.py`
 holes, fixed).
@@ -83,7 +82,7 @@ holes, fixed).
 ## risk
 
 Fractions are of **equity** (`0.01` = 1%). Position counts cover the bot's
-OWN positions only (magic-number filtered — another original hole, fixed).
+OWN positions only (magic-number filtered, another original hole, fixed).
 
 | Key | Env | Default |
 |---|---|---|
@@ -99,14 +98,14 @@ OWN positions only (magic-number filtered — another original hole, fixed).
 | `risk.min_account_equity` | `MIN_ACCOUNT_EQUITY` | `0.0` (disabled) |
 
 Risk state (daily-loss baseline, loss-streak) persists in the local store
-(`storage/`), surviving restarts — the original in-memory hole, fixed.
+(`storage/`), surviving restarts, the original in-memory hole, fixed.
 
 ## limits
 
 | Key | Env | Default | Notes |
 |---|---|---|---|
 | `risk.max_spread_points` | `MAX_SPREAD_POINTS` | `0.0` | `0` = disabled; spread gate in price points |
-| (broker-driven) | — | — | order volume is clamped to the broker's `volume_min/max/step` from `BrokerAdapter.symbols()` |
+| (broker-driven) |, |, | order volume is clamped to the broker's `volume_min/max/step` from `BrokerAdapter.symbols()` |
 
 ## autonomy
 
@@ -126,7 +125,7 @@ Risk state (daily-loss baseline, loss-streak) persists in the local store
 | `worker.enabled` | `WORKER_ENABLED` | `false` |
 | `worker.url` | `WORKER_BASE_URL` | `""` |
 | `worker.poll_interval_seconds` | `POLL_INTERVAL_SECONDS` | `30` |
-| — | `WORKER_API_KEY` * | — |
+|, | `WORKER_API_KEY` * |, |
 
 Worker outage never weakens local safety: risk state, kill-switch latch,
 and the event queue live in `storage/` locally; cloud sync is best-effort.
@@ -217,8 +216,8 @@ enforced below the agent layer; the local copy fails closed.
 |---|---|---|---|
 | model input | `intelligence.ml.train --input` | `backtest_dataset.csv` | labeled CSV from backtesting |
 | model output | `intelligence.ml.train --output` | `model.json` | XGBoost model + `*_metrics.json` |
-| — | `MODEL_PATH` | — | where a future serving endpoint would load `model.json` |
-| — | `MODEL_VERSION` | — | model version tag |
+|, | `MODEL_PATH` |, | where a future serving endpoint would load `model.json` |
+|, | `MODEL_VERSION` |, | model version tag |
 
 ML is optional and serving is PARKED: `get_ml_prediction()` honestly
 returns `{"available": False, "reason": "no trained model deployed"}`. The
@@ -228,7 +227,7 @@ as a negative signal. Training needs the optional stack
 
 ## backtesting
 
-No yaml section — backtesting is an offline tool, driven by CLI flags and
+No yaml section, backtesting is an offline tool, driven by CLI flags and
 the Python API:
 
 ```
@@ -253,7 +252,7 @@ incapable of live orders (`_ReadOnlyAdapter`).
 
 | Key | Env | Default |
 |---|---|---|
-| — | `FOREX_AGENT_STORAGE` | `<install_dir>/storage/local.db` |
+|, | `FOREX_AGENT_STORAGE` | `<install_dir>/storage/local.db` |
 
 The local SQLite store (risk state, kill-switch, event queue, audit log,
 journal). Nothing safety-critical may live only in the cloud.

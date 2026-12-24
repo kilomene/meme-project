@@ -57,7 +57,7 @@ def run_symbol(symbol):
     cs = costs.cost_summary(symbol)
     ch = cs["hourly_cost"]
     # cost sensitivity: hourly candidates re-scored with measured per-hour
-    # costs. Only PROFITABLE windows count — the cost drag makes losers look
+    # costs. Only PROFITABLE windows count, the cost drag makes losers look
     # "significant" too, which is not an edge.
     sens = []
     for cand in candidates:

@@ -149,8 +149,7 @@ class TriggerTests(unittest.TestCase):
         state, degen = {}, _degen()
         now = time.time()
         _track(state, degen, card_age_h=0.0, now=now)
-        # 3x just 10 minutes after the card: the main lanes' window —
-        # the slow cooker stays out of it.
+        # 3x just 10 minutes after the card: the main lanes' window, # the slow cooker stays out of it.
         out = _poll(state, degen, 300000.0, now + 600)
         self.assertEqual(out, [])
 
@@ -226,7 +225,7 @@ class TriggerTests(unittest.TestCase):
     def test_confirmed_later_retires_from_pool(self):
         # A coin carded unconfirmed, then CONFIRMED later: the record
         # keeps its first anchor but is upgraded so the slow cooker
-        # retires it — confirmed runners are the other lanes' job.
+        # retires it, confirmed runners are the other lanes' job.
         state, degen = {}, _degen()
         now = time.time()
         _track(state, degen, card_age_h=2.0, now=now,
@@ -239,7 +238,7 @@ class TriggerTests(unittest.TestCase):
         rec = state["milestone_watch"]["MINTL"]
         self.assertTrue(rec.get("confirmed_runner"))
         self.assertEqual(rec["source"], "launch.early")  # anchor kept
-        out = _poll(state, degen, 250000.0, now)  # 2.5x — would fire
+        out = _poll(state, degen, 250000.0, now)  # 2.5x, would fire
         self.assertEqual(out, [])
 
     def test_digest_queued_coins_are_in_the_pool(self):
@@ -345,7 +344,7 @@ class SafetyTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(published, [])
         self.assertEqual(state["degen_positions"], {})
-        # No fired flag burned — the coin may trigger again later.
+        # No fired flag burned, the coin may trigger again later.
         self.assertNotIn("MINTL", state.get("slowcooker_fired", {}))
         self.assertFalse(
             state["milestone_watch"]["MINTL"].get("late_runner_fired"))

@@ -1,16 +1,16 @@
-# Exam — Post-Trade Ledger Analytics
+# Exam, Post-Trade Ledger Analytics
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR:** ≥85% — at least **17 of 20** correct
+- **PASS BAR:** ≥85%, at least **17 of 20** correct
 - **Conditions:** Closed-book. Synthetic data only. Answer from the toolkit's README/module alone.
-- **Fixture referenced below** (the module's 10-close demo fixture, $1 shots): degen — 2.6, 0.4 (peak 2.6), 0.0 (rug), 1.8, 0.7; steady — 1.6, 1.1, 0.9 (peak 2.4), 0.0 (rug), 3.2. Peaks ≥2x occur on closes realising 2.6, 0.4, 1.8, 0.9, 3.2.
+- **Fixture referenced below** (the module's 10-close demo fixture, $1 shots): degen, 2.6, 0.4 (peak 2.6), 0.0 (rug), 1.8, 0.7; steady, 1.6, 1.1, 0.9 (peak 2.4), 0.0 (rug), 3.2. Peaks ≥2x occur on closes realising 2.6, 0.4, 1.8, 0.9, 3.2.
 
 ---
 
 ## QUESTIONS
 
-### Multiple choice (Q1–Q8) — choose the one correct option
+### Multiple choice (Q1–Q8), choose the one correct option
 
 **Q1.** The module's fixed definitions are:
 - A. Win = realised ≥ 1.0; peak threshold = 1.5
@@ -32,7 +32,7 @@
 
 **Q4.** `capture_rate(closes)` returns `None` when:
 - A. There are no wins
-- B. No close peaked at ≥ 2.0x — there was nothing to capture
+- B. No close peaked at ≥ 2.0x, there was nothing to capture
 - C. The ledger is non-empty but all closes lost
 - D. The round-tripper count is zero
 
@@ -51,7 +51,7 @@
 **Q7.** A close record missing any required field (e.g. `peak_mult`) causes:
 - A. The row to be silently skipped
 - B. The field to be treated as 0
-- C. A `KeyError` from the public function that needs it — a corrupt row is loud
+- C. A `KeyError` from the public function that needs it, a corrupt row is loud
 - D. The whole ledger to be treated as empty
 
 **Q8.** For win/loss streaks, a breakeven-band close (1.0 ≤ realised < 1.5):
@@ -60,7 +60,7 @@
 - C. Breaks both the win streak and the loss streak
 - D. Is ignored, so streaks continue through it
 
-### True / False with justification (Q9–Q12) — state True or False AND justify in one sentence
+### True / False with justification (Q9–Q12), state True or False AND justify in one sentence
 
 **Q9.** On an empty ledger, `win_rate` returns `None`.
 
@@ -82,7 +82,7 @@
 
 **Q17.** How is `max_drawdown_usd` defined, including where the curve starts?
 
-### Compute it (Q18–Q20) — show your working, using the fixture in the header
+### Compute it (Q18–Q20), show your working, using the fixture in the header
 
 **Q18.** Compute the fixture's overall win rate, expectancy, and rug rate.
 
@@ -94,39 +94,39 @@
 
 ## ANSWER KEY
 
-**Q1. B** — One fixed win definition everywhere (`WIN_MULT = 1.5`, `PEAK_MULT = 2.0`) so lanes are comparable.
+**Q1. B**, One fixed win definition everywhere (`WIN_MULT = 1.5`, `PEAK_MULT = 2.0`) so lanes are comparable.
 
-**Q2. C** — Expectancy = mean(realised) − 1; e.g. the fixture mean is 1.23, so expectancy is +0.23 per $1 shot.
+**Q2. C**, Expectancy = mean(realised) − 1; e.g. the fixture mean is 1.23, so expectancy is +0.23 per $1 shot.
 
-**Q3. C** — Peak exactly 2.0x with realised 0.999 counts; realised exactly 1.0x or peak 1.999x does not.
+**Q3. C**, Peak exactly 2.0x with realised 0.999 counts; realised exactly 1.0x or peak 1.999x does not.
 
-**Q4. B** — Nothing peaked means nothing to capture, which is not the same as capturing nothing (that case returns 0.0).
+**Q4. B**, Nothing peaked means nothing to capture, which is not the same as capturing nothing (that case returns 0.0).
 
-**Q5. B** — Gains with no losses → `inf`; no gains and no losses → `None`; no gains with losses → 0.0. Exactly-1.0 closes feed neither side.
+**Q5. B**, Gains with no losses → `inf`; no gains and no losses → `None`; no gains with losses → 0.0. Exactly-1.0 closes feed neither side.
 
-**Q6. B** — The pre-registered gate needs both: enough closes AND expectancy strictly above the bar.
+**Q6. B**, The pre-registered gate needs both: enough closes AND expectancy strictly above the bar.
 
-**Q7. C** — Every public function raises `KeyError` on a missing required field — fail-loud, never silently averaged away.
+**Q7. C**, Every public function raises `KeyError` on a missing required field, fail-loud, never silently averaged away.
 
-**Q8. C** — Wins need ≥1.5 and losses need <1.0, so the 1.0–1.5 band is neither and breaks both runs.
+**Q8. C**, Wins need ≥1.5 and losses need <1.0, so the 1.0–1.5 band is neither and breaks both runs.
 
-**Q9. False** — An empty ledger returns 0.0 for rates (win rate, breakeven rate, rug rate); it is medians/means/averages with nothing to average that return `None`.
+**Q9. False**, An empty ledger returns 0.0 for rates (win rate, breakeven rate, rug rate); it is medians/means/averages with nothing to average that return `None`.
 
-**Q10. False** — Round-tripping requires realised strictly < 1.0; exactly 1.0x is breakeven, not a round-tripper.
+**Q10. False**, Round-tripping requires realised strictly < 1.0; exactly 1.0x is breakeven, not a round-tripper.
 
-**Q11. True** — `pnl_usd` (and the cumulative curve) reject a non-positive shot size with `ValueError`.
+**Q11. True**, `pnl_usd` (and the cumulative curve) reject a non-positive shot size with `ValueError`.
 
-**Q12. False** — Ranking is by expectancy first, then close count, then lane name; win rate is not the sort key.
+**Q12. False**, Ranking is by expectancy first, then close count, then lane name; win rate is not the sort key.
 
 **Q13.** Win rate counts only how many closes cleared 1.5x; expectancy also weighs *how much* each close won or lost. Steady's wins/losses are sized differently from degen's (steady holds a 3.2x win and shallower ordinary losses), so the same 2-wins-in-5 frequency yields a higher mean realised multiple (1.36 vs 1.10) and therefore higher expectancy.
 
-**Q14.** 1.0x is mere breakeven — getting your stake back is not a win, and after real-world costs it would be a loss; 1.5x is a meaningful profit bar. The ≥1.0x share is reported separately by `breakeven_rate()`.
+**Q14.** 1.0x is mere breakeven, getting your stake back is not a win, and after real-world costs it would be a loss; 1.5x is a meaningful profit bar. The ≥1.0x share is reported separately by `breakeven_rate()`.
 
-**Q15.** It is counted in `round_trippers()` and in the leakage report (`leakage_report`: `n_round_tripped`, and its realised multiple feeds `avg_realized_round_trippers`). A position that saw 2.4x and closed a loser was entered fine — the failure is in the exit policy (nothing locked in the peak), not the entry.
+**Q15.** It is counted in `round_trippers()` and in the leakage report (`leakage_report`: `n_round_tripped`, and its realised multiple feeds `avg_realized_round_trippers`). A position that saw 2.4x and closed a loser was entered fine, the failure is in the exit policy (nothing locked in the peak), not the entry.
 
 **Q16.** Averaging over a silently-dropped or zero-filled row would corrupt every statistic while looking plausible. Raising `KeyError` makes ledger corruption loud at the point of use, so it gets fixed instead of quietly biasing lane verdicts.
 
-**Q17.** The largest peak-to-trough fall of the cumulative P/L curve (running P/L in ledger order), measured starting from the curve's 0 start — so an opening losing streak counts as drawdown from zero. Fixture value: 1.6.
+**Q17.** The largest peak-to-trough fall of the cumulative P/L curve (running P/L in ledger order), measured starting from the curve's 0 start, so an opening losing streak counts as drawdown from zero. Fixture value: 1.6.
 
 **Q18.** Wins (≥1.5): 2.6, 1.8, 1.6, 3.2 = 4 of 10 → **win rate 0.40**. Sum of realised = 5.5 (degen) + 6.8 (steady) = 12.3; mean 1.23 → **expectancy +0.23**. Rugs: 2 of 10 → **rug rate 0.20**.
 

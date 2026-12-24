@@ -1,7 +1,6 @@
 """Safe batch (2026-10-09): five measurement/display-only modules.
 
-exit_liquidity_clock, social_radar, anticrowd, exit_copy, last_buyer —
-plus wiring (card lines, close hooks, weekly review) and the CRITICAL
+exit_liquidity_clock, social_radar, anticrowd, exit_copy, last_buyer, plus wiring (card lines, close hooks, weekly review) and the CRITICAL
 no-behavior-change guarantees:
 
   - none of the five modules can reach entry/exit/gate/sizing code
@@ -11,7 +10,7 @@ no-behavior-change guarantees:
   - every module fails soft and records "unknown" honestly instead of
     guessing.
 
-No network — all HTTP/RPC is faked. Nothing touches the real
+No network, all HTTP/RPC is faked. Nothing touches the real
 ~/.forex-agent runtime tree: explicit tmp paths are passed everywhere.
 """
 
@@ -456,7 +455,7 @@ class NoBehaviorChangeTests(unittest.TestCase):
 
     def test_modules_never_raise(self):
         # Garbage in: every public entry returns a safe value, never
-        # raises — a dead module can never break a scan cycle.
+        # raises, a dead module can never break a scan cycle.
         d = _degen()
         self.assertIsNone(exit_liquidity_clock.note_price(None, -1, 0))
         self.assertIsNone(exit_liquidity_clock.record_close(

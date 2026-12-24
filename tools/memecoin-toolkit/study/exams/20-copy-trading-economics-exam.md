@@ -1,15 +1,15 @@
-# Exam — Copy-Trading Economics
+# Exam, Copy-Trading Economics
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR:** ≥85% — at least **17 of 20** correct
+- **PASS BAR:** ≥85%, at least **17 of 20** correct
 - **Conditions:** Closed-book. Synthetic data only. Answer from the toolkit's README/module alone.
 
 ---
 
 ## QUESTIONS
 
-### Multiple choice (Q1–Q8) — choose the one correct option
+### Multiple choice (Q1–Q8), choose the one correct option
 
 **Q1.** The synthetic price path is generated as:
 - A. A random walk with no drift, floored at 0
@@ -37,14 +37,14 @@
 
 **Q5.** The headline expectancy over 200 seeded paths is:
 - A. Leader +31.2%; copies: 15s +6.2%, 1m −10.3%, 5m −13.4%, 15m −15.7%
-- B. Leader +31.2%; copies: 15s −6.2%, 1m −50.3%, 5m −53.4%, 15m −55.7% — negative at every lag, worsening monotonically
+- B. Leader +31.2%; copies: 15s −6.2%, 1m −50.3%, 5m −53.4%, 15m −55.7%, negative at every lag, worsening monotonically
 - C. Leader −31.2%; all copies worse
 - D. Leader +3.12%; copies near zero
 
 **Q6.** `is_copying_viable(seeds, lag_label)` is:
 - A. True for the 15s bucket only
 - B. True whenever the leader's expectancy is positive
-- C. False for every bucket in this lab — True requires that bucket's own expectancy to be positive
+- C. False for every bucket in this lab, True requires that bucket's own expectancy to be positive
 - D. True for lags under 1 minute
 
 **Q7.** `simulate_copy` raises `ValueError` for all of these EXCEPT:
@@ -59,13 +59,13 @@
 - C. Raise `ValueError`
 - D. Return the leader's expectancy
 
-### True / False with justification (Q9–Q12) — state True or False AND justify in one sentence
+### True / False with justification (Q9–Q12), state True or False AND justify in one sentence
 
 **Q9.** On any single path, a follower can never beat the leader on that same path.
 
 **Q10.** "The leader wins 62% of the time" is, by itself, evidence that copying the leader is profitable.
 
-**Q11.** Lag alone — with slippage set equal (even zero) — already costs the follower expectancy in this model.
+**Q11.** Lag alone, with slippage set equal (even zero), already costs the follower expectancy in this model.
 
 **Q12.** The 15m bucket is roughly three times as bad as the 5m bucket, proportionally to its lag.
 
@@ -77,11 +77,11 @@
 
 **Q15.** The 5m and 15m buckets are close together (−53.4% vs −55.7%) compared with the 15s → 1m cliff. What in the exit ladder compresses the tail buckets?
 
-**Q16.** If a copy system could execute at 1-second lag with leader-grade slippage, what does this model predict — and which of its assumptions would you distrust first in the real market?
+**Q16.** If a copy system could execute at 1-second lag with leader-grade slippage, what does this model predict, and which of its assumptions would you distrust first in the real market?
 
 **Q17.** Why does the live bot require *follower-grade* evidence (not leader-grade evidence) before smart-money agreement could ever add score again?
 
-### Compute it (Q18–Q20) — show your working
+### Compute it (Q18–Q20), show your working
 
 **Q18.** From the headline table (leader +31.2%, 1m copy −50.3%), compute the 1-minute lag penalty. Also compute the 15s penalty from the same table.
 
@@ -93,43 +93,43 @@
 
 ## ANSWER KEY
 
-**Q1. B** — That seeded path (same seed → same path) is what makes the headline result reproducible and pinnable by tests; fewer than 10 steps or a `None` seed raises `ValueError`.
+**Q1. B**, That seeded path (same seed → same path) is what makes the headline result reproducible and pinnable by tests; fewer than 10 steps or a `None` seed raises `ValueError`.
 
-**Q2. A** — Slippage strictly grows with lag and every follower pays more than the leader's 0.005.
+**Q2. A**, Slippage strictly grows with lag and every follower pays more than the leader's 0.005.
 
-**Q3. C** — At 5s/step: 300 / 5 = 60 steps (likewise 15s → 3, 60s → 12, 900s → 180).
+**Q3. C**, At 5s/step: 300 / 5 = 60 steps (likewise 15s → 3, 60s → 12, 900s → 180).
 
-**Q4. B** — Exactly that ladder; triggers are read off the market price relative to entry spot.
+**Q4. B**, Exactly that ladder; triggers are read off the market price relative to entry spot.
 
-**Q5. B** — Delayed copying is negative at *every* lag and worsens monotonically (leader → 15s → 1m → 5m → 15m).
+**Q5. B**, Delayed copying is negative at *every* lag and worsens monotonically (leader → 15s → 1m → 5m → 15m).
 
-**Q6. C** — Viability is judged per bucket on the follower's own expectancy, which is negative for all four buckets here.
+**Q6. C**, Viability is judged per bucket on the follower's own expectancy, which is negative for all four buckets here.
 
-**Q7. C** — Slippage must lie in [0, 1): 0 is legal, 1.0 is not. The other three options (short path, entry at/past the last price, plus non-positive prices) all raise.
+**Q7. C**, Slippage must lie in [0, 1): 0 is legal, 1.0 is not. The other three options (short path, entry at/past the last price, plus non-positive prices) all raise.
 
-**Q8. C** — Both statistics helpers raise `ValueError` on empty/`None` input rather than inventing a 0.
+**Q8. C**, Both statistics helpers raise `ValueError` on empty/`None` input rather than inventing a 0.
 
-**Q9. False** — Per-path, a follower sometimes beats the leader: e.g. the leader can be cut by the −50% hard stop on an early dip that the later-entering follower never experiences, after which the follower catches the recovery/double the leader missed. (This is why the headline claim is an aggregate test, not a per-path one.)
+**Q9. False**, Per-path, a follower sometimes beats the leader: e.g. the leader can be cut by the −50% hard stop on an early dip that the later-entering follower never experiences, after which the follower catches the recovery/double the leader missed. (This is why the headline claim is an aggregate test, not a per-path one.)
 
-**Q10. False** — The leader's win rate describes the leader's trade (their entry price, their timing). The follower's trade is a different trade — later entry, extra slippage, the bleed inherited — and its win rate collapses with lag; leader-grade statistics say nothing about follower expectancy.
+**Q10. False**, The leader's win rate describes the leader's trade (their entry price, their timing). The follower's trade is a different trade, later entry, extra slippage, the bleed inherited, and its win rate collapses with lag; leader-grade statistics say nothing about follower expectancy.
 
-**Q11. True** — The tests isolate it: with slippage zeroed/equalised, the lagged entry alone still costs the follower, because by entry time the pump is spent and the remaining path is the bleed.
+**Q11. True**, The tests isolate it: with slippage zeroed/equalised, the lagged entry alone still costs the follower, because by entry time the pump is spent and the remaining path is the bleed.
 
-**Q12. False** — −53.4% vs −55.7% is a small gap despite a 3× lag difference; the ladder's downside machinery compresses the tail (see Q15).
+**Q12. False**, −53.4% vs −55.7% is a small gap despite a 3× lag difference; the ladder's downside machinery compresses the tail (see Q15).
 
-**Q13.** (1) **Price movement / staleness:** the follower buys after the pump has already moved — the information is stale and the entry spot is higher, with the bleed ahead. (2) **Extra slippage:** followers pay more than the leader (0.01 at 15s, growing with lag), charged on the effective entry so it drags every exit. By the 1-minute bucket the price-movement cost dominates: the penalty is −81.5 points against a slippage of only 0.02 — the pump (~2 minutes long) is essentially over and the follower is buying the top.
+**Q13.** (1) **Price movement / staleness:** the follower buys after the pump has already moved, the information is stale and the entry spot is higher, with the bleed ahead. (2) **Extra slippage:** followers pay more than the leader (0.01 at 15s, growing with lag), charged on the effective entry so it drags every exit. By the 1-minute bucket the price-movement cost dominates: the penalty is −81.5 points against a slippage of only 0.02, the pump (~2 minutes long) is essentially over and the follower is buying the top.
 
 **Q14.** Triggers off the *effective* entry would move the 2x and −50% levels up by the slippage, hiding the fact that the market events themselves (the price doubling/halving versus spot) happen when they happen, regardless of what you paid. Proceeds off *spot* would erase the slippage entirely, reporting returns as if the inflated entry had never been paid. The split keeps both truths visible: the market triggers on spot; your money settles on what you actually paid.
 
-**Q15.** The ladder bounds the downside: a position that never doubles is cut at the −50% hard stop, and anything surviving exits at the final (deeply bled) price, so returns cluster in a narrow band around −50%. Once a bucket is late enough to live entirely in the bleed, extra lag mostly changes *which* bounded exit fires, not how bad it can get — hence −53.4% and −55.7% sit close together.
+**Q15.** The ladder bounds the downside: a position that never doubles is cut at the −50% hard stop, and anything surviving exits at the final (deeply bled) price, so returns cluster in a narrow band around −50%. Once a bucket is late enough to live entirely in the bleed, extra lag mostly changes *which* bounded exit fires, not how bad it can get, hence −53.4% and −55.7% sit close together.
 
-**Q16.** Prediction: expectancy near the leader's — at ~1s the entry spot is barely above t0 and, with leader-grade slippage, the follower's trade approximates the leader's own, which is +31.2% in this model. First assumption to distrust: the path is exogenous — in the real market the leader's own buying (and a crowd of copiers piling in) *moves* the price, leaders are selected with survivorship bias, and real fills/liquidity at 1s are nothing like a clean seeded path.
+**Q16.** Prediction: expectancy near the leader's, at ~1s the entry spot is barely above t0 and, with leader-grade slippage, the follower's trade approximates the leader's own, which is +31.2% in this model. First assumption to distrust: the path is exogenous, in the real market the leader's own buying (and a crowd of copiers piling in) *moves* the price, leaders are selected with survivorship bias, and real fills/liquidity at 1s are nothing like a clean seeded path.
 
-**Q17.** Because the leader's record and the follower's record are different trades: the copied wallets' edge *is* their entry price and speed, and delayed cluster copying averaged roughly −41% in the underlying research. Tracked-wallet buys therefore remain display/journal/grading signals (zero score) until evidence measured on *followers'* outcomes — at real lags, with real slippage — shows copying itself pays.
+**Q17.** Because the leader's record and the follower's record are different trades: the copied wallets' edge *is* their entry price and speed, and delayed cluster copying averaged roughly −41% in the underlying research. Tracked-wallet buys therefore remain display/journal/grading signals (zero score) until evidence measured on *followers'* outcomes, at real lags, with real slippage, shows copying itself pays.
 
 **Q18.** Penalty = follower expectancy − leader expectancy. 1m: −50.3 − 31.2 = **−81.5 percentage points**. 15s: −6.2 − 31.2 = **−37.4 percentage points**. (Both match the demo's penalty table; penalties deepen with lag.)
 
-**Q19.** On a flat path nothing triggers, so the whole position exits at the final price = entry spot: return = 1/(1 + slippage) − 1. (a) Follower: 1/1.05 − 1 ≈ **−0.0476 (−4.76%)** — a flat path loses exactly the slippage. (b) Leader: 1/1.005 − 1 ≈ **−0.00498 (−0.50%)**.
+**Q19.** On a flat path nothing triggers, so the whole position exits at the final price = entry spot: return = 1/(1 + slippage) − 1. (a) Follower: 1/1.05 − 1 ≈ **−0.0476 (−4.76%)**, a flat path loses exactly the slippage. (b) Leader: 1/1.005 − 1 ≈ **−0.00498 (−0.50%)**.
 
 **Q20.** At print 2.0: multiple = 2.0 ≥ 2× → sell 50%: proceeds += 0.5 × (2.0 / 1.0) = **1.0**; remaining 0.5; peak = 2.0. At print 1.4: 1.4 ≤ peak × (1 − 0.30) = 1.4 → trailing stop fires: proceeds += 0.5 × (1.4 / 1.0) = **0.7**. Total proceeds 1.7 on a 1.0 stake → **return +0.70 (+70%)**.
 

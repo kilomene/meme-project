@@ -1,4 +1,4 @@
-# ARCHITECTURE — core, broker, config
+# ARCHITECTURE, core, broker, config
 
 Companion to the top-level `ARCHITECTURE.md`. Covers the three areas
 owned by the core-builder: `core/`, `broker/`, `config/`.
@@ -18,7 +18,7 @@ agent / daemon / CLI
         │  TradeRequest (signal_id, symbol, direction, SL, TP, idempotency_key)
         ▼
 ┌─────────────────────────┐
-│  core/execution/gateway │  THE choke point — no other path to submit_order
+│  core/execution/gateway │  THE choke point, no other path to submit_order
 │  1. idempotency replay  │
 │  2. kill switch         │── engaged → block (fail-closed on unreadable latch)
 │  3. symbol whitelist    │
@@ -31,7 +31,7 @@ agent / daemon / CLI
         │  every decision audit-logged + event emitted
         ▼
 ┌─────────────────────────┐
-│  broker.BrokerAdapter   │  memecoin (paper) or disconnected — same iface
+│  broker.BrokerAdapter   │  memecoin (paper) or disconnected, same iface
 └─────────────────────────┘
 ```
 
@@ -54,15 +54,15 @@ Key invariants:
 - **Secrets never logged.** `AppConfig.redacted()` is the only printable
   form; the secrets file must be `0600` (a warning is emitted otherwise).
 
-## 2. core/ — deterministic trading logic, no I/O to the broker
+## 2. core/, deterministic trading logic, no I/O to the broker
 
 ```
 core/
 ├── events.py          # shim: validate (TARGET §4) → agent.events.bus.publish,
 │                      #   else module-level in-process queue (drain_queue)
 ├── market/            # Candle dataclass + closed-candle contract + chart payloads
-├── indicators/        # EMA / RSI / ATR — verbatim port, pure functions
-├── smc/               # deterministic SMC — verbatim port
+├── indicators/        # EMA / RSI / ATR, verbatim port, pure functions
+├── smc/               # deterministic SMC, verbatim port
 ├── signals/           # Signal dataclass + lifecycle + dedup by (symbol, candle_time)
 ├── strategies/        # EmaRsiStrategy.evaluate(symbol, candles) -> Signal | None
 │                      #   EXCLUDES the forming candle (repaint fix)
@@ -94,14 +94,14 @@ Events emitted (all schema-conformant with `agent/events/bus.py`):
 `kill_switch.activated`, `position.closed`, `position.external_close`.
 See `core/API_DEPS.md` for the exact field contracts.
 
-## 3. broker/ — the keyless memecoin provider
+## 3. broker/, the keyless memecoin provider
 
 ```
 broker/
 ├── __init__.py        # BrokerAdapter interface + dataclasses + error codes
 ├── disconnected.py    # raises BROKER_UNAVAILABLE for every operation
 └── memecoin/
-    ├── adapter.py     # MemecoinAdapter — self-contained paper engine (live: fail-closed)
+    ├── adapter.py     # MemecoinAdapter, self-contained paper engine (live: fail-closed)
     ├── transport.py   # keyless public market data (DexScreener quotes, GeckoTerminal candles)
     └── RUNTIME.md      # the full runtime contract
 ```
@@ -110,20 +110,20 @@ No broker SDK is imported anywhere in this tree; the memecoin
 provider uses stdlib `urllib` only. Paper mode keeps a virtual SOL
 balance (default 10 SOL), spot BUY positions and reduce-only FIFO
 SELLs, a JSON state file, a JSONL fill journal, and an idempotency
-store under `$FOREX_AGENT_HOME/data/memecoin/` — fills are only
+store under `$FOREX_AGENT_HOME/data/memecoin/`, fills are only
 recorded when journaled, and replay is idempotent. A kill-switch
 file blocks new submissions while still allowing risk-reducing
-closes. Unreachable market data raises `BROKER_UNAVAILABLE` — never
+closes. Unreachable market data raises `BROKER_UNAVAILABLE`, never
 blind fills. Live mode always raises `BROKER_UNAVAILABLE`
 (fail-closed); private keys are never requested, received, or
-stored — only a wallet public address may be configured.
+stored, only a wallet public address may be configured.
 
 Conventions: `MAGIC_NUMBER = 20260817` tags every bot order;
 `OrderRequest.order_comment()` → `approved:<signal_id>`;
 `is_own_position()` / `Position.is_own` / `Position.signal_id()` keep
 manual/foreign positions out of every count, exit pass, and stat.
 
-## 4. config/ — one surface, secrets via environment
+## 4. config/, one surface, secrets via environment
 
 `config/defaults.yaml` holds every default (mode, broker, symbols,
 strategy, risk, autonomy, worker, exits, performance, kill switch,
@@ -132,5 +132,5 @@ environment variables (`FOREX_*` / original bridge keys) and an
 optional secrets file (`FOREX_SECRETS_FILE`, must be `0600`).
 `mode: dry_run` default; `mode: live` + `provider: memecoin` requires
 `MEMECOIN_LIVE_ARMED`/`MEMECOIN_WALLET_PUBKEY` or it fails fast with
-`CREDENTIALS_INVALID` — and even armed, live mode fails closed with
+`CREDENTIALS_INVALID`, and even armed, live mode fails closed with
 `BROKER_UNAVAILABLE` until real execution exists. See `docs/CONFIGURATION.md`.

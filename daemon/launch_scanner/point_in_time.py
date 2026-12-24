@@ -8,24 +8,24 @@ single choke point for that rule, shared by the research scripts
 
 Rules enforced here:
 
-* ``assert_training_before_forward`` — training_end must be strictly
+* ``assert_training_before_forward``, training_end must be strictly
   less than forward_start. Equality is a violation: a close resolved
   exactly at the window start is a forward outcome, not training data.
-* ``split_training_before_forward`` — a stored close is training data
+* ``split_training_before_forward``, a stored close is training data
   only when its ``close_ts`` is present AND < forward_start. Closes
   at/after the start are excluded, and undated closes (no usable
-  ``close_ts``) are excluded too — fail-closed, because an unplaceable
+  ``close_ts``) are excluded too, fail-closed, because an unplaceable
   close cannot be proven to precede the window. (All 3,333 stored
   closes on 2026-11-17 carry ``close_ts``, so this costs nothing live.)
-* ``resolved_at`` stamping — every generated lesson already carries
+* ``resolved_at`` stamping, every generated lesson already carries
   ``resolved_at`` (the ``close_ts`` of the newest settled decision it
   is based on; see ``lessons.generate_lessons``). ``ensure_resolved_at``
   stamps it on a verdict/lesson record only where it is missing and
-  NEVER overwrites an existing value — history is never rewritten.
+  NEVER overwrites an existing value, history is never rewritten.
   The verdict chain's resolved_at source is documented, not rebuilt:
   every event in ``~/.forex-agent/verdict_ledger/events.jsonl``
   carries ``ts`` (verified 2026-11-17: 9,100/9,100 events); that ``ts``
-  IS the event's resolution timestamp — see ``verdict_resolved_at``.
+  IS the event's resolution timestamp, see ``verdict_resolved_at``.
 
 Paper only. No network, no writes to ledgers or the verdict chain.
 """
@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 try:
     from zoneinfo import ZoneInfo
     _WAT = ZoneInfo("Africa/Lagos")
-except Exception:  # pragma: no cover — zoneinfo is stdlib 3.9+
+except Exception:  # pragma: no cover, zoneinfo is stdlib 3.9+
     _WAT = timezone.utc
 
 FORWARD_STATE_FILE = "ab_forward.json"
@@ -80,7 +80,7 @@ def assert_training_before_forward(training_end_ts, forward_start_ts,
     if end >= start:
         raise PointInTimeError(
             "POINT-IN-TIME VIOLATION: %s ends at %s, which is not "
-            "strictly before the forward window start %s — training "
+            "strictly before the forward window start %s, training "
             "data must end before the forward window starts; a close "
             "resolved at/after the window start is a forward outcome, "
             "not training data." % (label, fmt_ts(end), fmt_ts(start)))
@@ -131,7 +131,7 @@ def load_forward_start(home):
     """started_ts from <home>/ab_forward.json, or None.
 
     None when the file is absent, unreadable, or carries no usable
-    started_ts — i.e. no forward window is recorded, so no exclusion
+    started_ts, i.e. no forward window is recorded, so no exclusion
     applies. Never raises.
     """
     try:
@@ -163,7 +163,7 @@ def assert_forward_window(closes, forward_start_ts, ts_field="entry_ts"):
         if start is None or ts is None or ts < start:
             raise PointInTimeError(
                 "POINT-IN-TIME VIOLATION: counted forward close %s has "
-                "%s=%s, before the forward window start %s — a forward "
+                "%s=%s, before the forward window start %s, a forward "
                 "report must count only closes with %s >= window start."
                 % (c.get("mint") or "?",
                    ts_field,
@@ -191,7 +191,7 @@ def ensure_resolved_at(record, resolved_ts=None):
     """Return a copy of ``record`` with ``resolved_at`` stamped if missing.
 
     Never overwrites an existing non-None ``resolved_at`` and never
-    mutates the input — history is stamped forward, never rewritten.
+    mutates the input, history is stamped forward, never rewritten.
     ``resolved_ts`` defaults to the record's own ``close_ts`` (then its
     ``ts``); when no timestamp is available the copy keeps
     ``resolved_at`` None rather than inventing one. Returns the copy

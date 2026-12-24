@@ -4,20 +4,19 @@ three edge limits): edge's design with ONLY the exit rate changed.
 
 Edge halted on its pre-registered verdict 2026-11-02 (100 closes,
 -$4.09/close, 36 hard stops / 66 TWAP completes): the completes
-averaged ~0.93x — the ~5min TWAP window decayed the position
-before it emptied — and the stops gapped far past the -25%
+averaged ~0.93x, the ~5min TWAP window decayed the position
+before it emptied, and the stops gapped far past the -25%
 trigger (down to 0.16x). Fix (1): TWAP rate 1 -> 4 slices/poll
 (64 slices in ~80s instead of ~5min); below 0.90x the fall is
 accelerating, so 8 slices/poll dump the rest before the stop
 even triggers. Stop (-25%), 60min hold, filter (copycat/serial
 >=3/24h), stake ($25), bankroll ($500), MAX_OPEN (20),
-window/chase (120s), curve pricing, no gate/veto/cards/demo —
-all unchanged from edge, so edge2's verdict isolates exit speed.
+window/chase (120s), curve pricing, no gate/veto/cards/demo, all unchanged from edge, so edge2's verdict isolates exit speed.
 
 Fix (2): the outside bot's launch filter stays unknown, now
 precisely bounded. Its confirmed play set is 12 (10 Oct 7
 evening-session plays, one at a time ~30-90min apart, plus
-INCOGPUP + ASghcy Oct 11) — not 2, and not the dust flows
+INCOGPUP + ASghcy Oct 11), not 2, and not the dust flows
 (net-0 with large gross = completed plays, not dust). No chain
 feature separates plays from skips: the skip set (launches seen
 but not played) is unobservable from their histories, and
@@ -49,7 +48,7 @@ import time
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.mimic_edge2")
 
 # Curve-direct pricing (fail-soft: a missing module never stops the
-# lane — entries fall back to the base live quote, exactly as
+# lane, entries fall back to the base live quote, exactly as
 # before this path existed).
 try:
     import mimic_curve as _curve
@@ -87,9 +86,9 @@ TWAP_ACCEL_SLICES_PER_POLL = 8
 
 # Launch filter (grad_select's evidence filters, adapted to
 # launches): reject when the 24h occurrence count INCLUDING this
-# launch reaches 3 — i.e. the 3rd same-ticker or same-deployer
+# launch reaches 3, i.e. the 3rd same-ticker or same-deployer
 # launch in 24h is rejected. The deployer is the PumpPortal
-# payload's trader field (presumed creator/first buyer — NOT
+# payload's trader field (presumed creator/first buyer, NOT
 # verified as the deployer); a missing trader means the deployer
 # rule cannot judge, so it does not block (the ticker rule still
 # gates). Timestamps older than the window never count.
@@ -122,7 +121,7 @@ def _filter_decision(journal, symbol, trader, now):
     """Entry-time evidence filter. Pure: no I/O, safe to unit-test.
     Returns (ok, reason): reject when the 24h occurrence count
     (including this launch) reaches FILTER_MAX_OCCUR for the
-    ticker, or — when the trader is known — for the deployer.
+    ticker, or, when the trader is known, for the deployer.
     A corrupt journal never blocks the lane (fail-open with an
     empty decision); the ticker rule still gates every launch."""
     try:
@@ -166,7 +165,7 @@ def _filtered_consider(engine, cand, now):
     evidence filter runs on CURRENT 24h counts at decision time
     (a launch admitted to the watchlist while its ticker was clean
     is still rejected if two more same-ticker launches arrive
-    before it gets a slot — the grad_select semantics). A
+    before it gets a slot, the grad_select semantics). A
     rejection is final (the candidate leaves the watchlist, no
     retry) and counted in the ledger's filter_stats. Never raises
     into the caller: a counter-write failure never blocks entry
@@ -226,7 +225,7 @@ def _preregistration():
         "terms": {
             "notional_usd": NOTIONAL_USD,
             "max_open": MAX_OPEN,
-            "daily_entry_cap": None,  # none — bankroll-bound by design
+            "daily_entry_cap": None,  # none, bankroll-bound by design
             "max_launch_age_s": MAX_LAUNCH_AGE_S,
             "chase_guard_s": CHASE_GUARD_S,
             "runner_rule_applies": False,
@@ -258,8 +257,7 @@ def _preregistration():
 def make_engine():
     """Load grad.py as a fresh, isolated module and override its lane
     policy for the MIMIC_EDGE lane. The other lanes' module
-    instances are never touched. Never raises on import shape —
-    grad.py's deps are resolved by its own import block."""
+    instances are never touched. Never raises on import shape, grad.py's deps are resolved by its own import block."""
     spec = importlib.util.spec_from_file_location("mimic_edge_engine",
                                                   _GRAD_PY)
     eng = importlib.util.module_from_spec(spec)
@@ -375,7 +373,7 @@ def new_to_candidate(item, now=None):
             "dex": "pump",
             # The bonding curve IS the pool this token trades on
             # pre-graduation. An empty curve key fails the engine's
-            # phantom guard (no real pool to trade) — fail-closed,
+            # phantom guard (no real pool to trade), fail-closed,
             # never guessed.
             "pool_address": str(extra.get("bonding_curve") or ""),
             "reserve_usd": 0.0,
@@ -423,7 +421,7 @@ def scan_once(engine, feed=None, now=None, on_items=None,
     attempt a filtered entry for everything still in its launch
     window. `on_items` (optional) receives the raw drained stream
     items. `fresh_only` (the daemon's stream-wake thread) restricts
-    entry attempts to candidates drained in THIS call — watchlist
+    entry attempts to candidates drained in THIS call, watchlist
     retries stay the main loop's business, at the main loop's
     cadence. Returns counters. Never raises."""
     out = {"stream": 0, "watching": 0, "opened": 0,
@@ -443,7 +441,7 @@ def _scan_once(engine, feed, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("mimic_edge scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+                           "killswitch, no entries (exits still run)")
             return out
     except Exception:
         pass
@@ -469,8 +467,7 @@ def _scan_once(engine, feed, out, now, on_items=None,
 
     # Every seen launch counts toward the filter, whether or not
     # it is ever entered (the rule counts launches existing, not
-    # launches bought). Recorded under the journal lock only —
-    # never nested inside the ledger lock.
+    # launches bought). Recorded under the journal lock only, # never nested inside the ledger lock.
     try:
         with JOURNAL_LOCK:
             for cand in rows:
@@ -494,7 +491,7 @@ def _scan_once(engine, feed, out, now, on_items=None,
             if mint in d["watchlist"]:
                 # Pool-address merge: an empty curve key blocks
                 # entry (phantom guard). A later row may carry the
-                # real curve key — merge it in without disturbing
+                # real curve key, merge it in without disturbing
                 # the first-detection stamp.
                 _exist = d["watchlist"][mint]
                 if not str(_exist.get("pool_address") or "") and \

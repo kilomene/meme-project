@@ -1,6 +1,6 @@
 """Tests for the digest-unvetted lane (user decision 2026-09-28).
 
-Safety-unknown coins (the screen ran but produced NO report — NOT
+Safety-unknown coins (the screen ran but produced NO report, NOT
 known-bad) join the hourly digest with a prominent UNVETTED label.
 Never instant alerts, never paper entries. Hard fails (honeypot /
 can't-sell / high sell tax / insider clusters), safety errors, and

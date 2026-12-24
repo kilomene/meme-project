@@ -1,15 +1,15 @@
 """Backtesting-rigor toolkit for memecoin signal research.
 
 Pure stdlib. Five defences against fooling yourself:
-  (i)   PreRegistration — write the gate down and freeze it before you
+  (i)   PreRegistration, write the gate down and freeze it before you
         look at results; mutating it after the freeze raises.
-  (ii)  walk_forward — expanding-window train/test folds with an
+  (ii)  walk_forward, expanding-window train/test folds with an
         embargo gap so neighbouring bars cannot leak across the split.
-  (iii) parameter_plateau — a real edge is a plateau, not a spike:
+  (iii) parameter_plateau, a real edge is a plateau, not a spike:
         measure the width of the good region around the best parameter.
-  (iv)  deflated_expectancy — haircut an observed expectancy for how
+  (iv)  deflated_expectancy, haircut an observed expectancy for how
         many variants you tried before picking it.
-  (v)   lookahead_experiment — a dishonesty injector showing how much
+  (v)   lookahead_experiment, a dishonesty injector showing how much
         expectancy a next-bar (cheating) signal fabricates from noise.
 
 Fail-closed behaviour: unfrozen registrations refuse to certify,
@@ -33,7 +33,7 @@ class PreRegistration:
 
     Fields: ``gate`` (description), ``thresholds`` (dict of named
     cut-offs), ``registered_at`` (ISO date/time string).
-    ``freeze()`` locks it — comprehensively:
+    ``freeze()`` locks it, comprehensively:
 
       * assigning *any* attribute (``gate`` / ``thresholds`` /
         ``registered_at`` / ``_frozen`` itself / a brand-new name)
@@ -50,7 +50,7 @@ class PreRegistration:
     Construction is fail-closed and defensive: ``gate`` and
     ``registered_at`` must be non-empty strings, ``thresholds`` must
     be a dict of non-empty string keys to finite numbers, and the
-    dict is *copied* — mutating the caller's original dict afterwards
+    dict is *copied*, mutating the caller's original dict afterwards
     (before or after the freeze) never touches the registration.
     ``frozen()`` reports the lock state. Before freezing, mutation
     through the normal routes is allowed.
@@ -78,7 +78,7 @@ class PreRegistration:
         object.__setattr__(self, "thresholds", dict(self.thresholds))
 
     # Note: explicit object.__setattr__ / __delattr__, not zero-arg
-    # super() — @dataclass(slots=True) rebuilds the class, which breaks
+    # super(), @dataclass(slots=True) rebuilds the class, which breaks
     # the __class__ cell zero-arg super() depends on.
     def __setattr__(self, name, value):
         if getattr(self, "_frozen", False):
@@ -125,8 +125,8 @@ def registration_fingerprint(reg: PreRegistration) -> str:
 
     Canonicalised (sorted threshold keys, JSON), so two registrations
     with identical gate / thresholds / timestamp fingerprint the same,
-    and changing any one of them — gate text, a single threshold, the
-    timestamp — changes the fingerprint. A cheap way to prove in a
+    and changing any one of them, gate text, a single threshold, the
+    timestamp, changes the fingerprint. A cheap way to prove in a
     report that the gate being certified is the gate that was frozen.
     """
     if not isinstance(reg, PreRegistration):
@@ -201,7 +201,7 @@ def chronological_split(data: Sequence, train_fraction: float = 0.7,
     The first ``floor(len * train_fraction)`` samples train; the next
     ``embargo`` samples belong to neither side; the rest test. Raises
     ValueError when the fraction is outside (0, 1), the embargo is
-    negative, or either side would be empty (fail-closed — a split
+    negative, or either side would be empty (fail-closed, a split
     with an empty side proves nothing and usually hides a bug).
     """
     if not (0.0 < train_fraction < 1.0):
@@ -222,7 +222,7 @@ def check_no_leakage(train_indices: Sequence, test_indices: Sequence) -> int:
     The gap is ``min(test) - max(train) - 1``: the number of samples
     sitting between the sets (the embargo width, when one was used).
     Overlapping sets, a test sample that does not come strictly after
-    every train sample, or an empty set all raise ValueError — a
+    every train sample, or an empty set all raise ValueError, a
     leakage check that passes bad input quietly is worse than none.
     """
     train, test = list(train_indices), list(test_indices)
@@ -368,7 +368,7 @@ def lookahead_bias(seed: int = 42, n_bars: int = 5000,
     For iid normal noise the cheating figure is the mean of the
     positive half of the distribution, ``sigma * sqrt(2 / pi)``, so
     the bias grows linearly in ``sigma`` while the honest figure stays
-    at ~0 — doubling the noise doubles the fake edge, which is exactly
+    at ~0, doubling the noise doubles the fake edge, which is exactly
     why volatility makes look-ahead bugs look *better*, not worse.
     """
     cheat, honest = lookahead_experiment(seed=seed, n_bars=n_bars, sigma=sigma)

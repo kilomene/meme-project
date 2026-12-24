@@ -1,7 +1,7 @@
 """Degen lane: high-recall runner alerts for real-money manual trading.
 
 The safe lane is selective: it only alerts coins that pass strict quality
-gates. The degen lane runs in parallel with a different philosophy — catch
+gates. The degen lane runs in parallel with a different philosophy, catch
 more potential runners, accept more rugs, but NEVER compromise on the two
 things that mean certain death with real money:
 
@@ -15,16 +15,16 @@ Scoring is CALIBRATED against 108k backtested coins (2026-10-10 analysis):
 332 confirmed 3x+ winners vs 640 confirmed non-winners. The evidence:
 
   * mcap $30k-$200k at detection: 71-72% precision (above $200k: 12%,
-    above $500k: 2% — dead zone). Winners median $62k, losers $639k.
+    above $500k: 2%, dead zone). Winners median $62k, losers $639k.
   * vol/mcap turnover >= 0.10: 85% recall. Winners median 0.28, losers 0.02.
   * Combined mcap sweet spot + turnover: 72% precision, 82% recall.
   * 97% of winners peak within 1 hour of detection (median 12 min).
-  * Winners average 5.0x peak (median), p25 3.9x — the 3x math holds.
+  * Winners average 5.0x peak (median), p25 3.9x, the 3x math holds.
 
 Components (evidence-weighted):
 
   * mcap sweet spot (0-40): $30k-$200k is the 3x zone;
-  * turnover (0-30): vol/mcap — small coin with huge volume = coiled;
+  * turnover (0-30): vol/mcap, small coin with huge volume = coiled;
   * smart money (0-20): grade-weighted tracked-wallet buys as confirmation;
   * freshness (0-10): newer pools have more runway (speed game).
 
@@ -32,7 +32,7 @@ Qualifying bar: 60 (backtest: 71% precision, 89% recall on confirmed).
 
 The bot itself stays paper-only: degen lane emits ALERTS for the user's
 manual trading. The bot's own paper entries on degen signals are small
-(0.01 SOL) and few — they exist so the ledger can prove expectancy.
+(0.01 SOL) and few, they exist so the ledger can prove expectancy.
 
 Feature flag: ``degen_lane_enabled`` (off -> on). Knobs are read off the
 degen config object with safe defaults so the module works standalone.
@@ -97,7 +97,7 @@ def risk_labels(safety_report: Optional[Dict[str, Any]],
     """Human-readable risk factors for the card. Never blocks, only labels."""
     labels: List[str] = []
     if not isinstance(safety_report, dict) or safety_report.get("unknown"):
-        labels.append("⚠️ UNVETTED — no safety report")
+        labels.append("⚠️ UNVETTED, no safety report")
         return labels
     score = _f(safety_report.get("score"), -1)
     if score >= 0:
@@ -128,7 +128,7 @@ def _smart_money_score(buyers: List[Dict[str, Any]],
 
     User-approved research change: copy/cluster-following measured -41%
     avg in the literature and our own follower grades show 0 active
-    wallets, so smart money contributes 0 points here — it is recorded
+    wallets, so smart money contributes 0 points here, it is recorded
     (names returned for card/journal display) but is never score
     evidence. Re-enabling requires follower-grade evidence, not a
     config edit. Returns (0.0, buyer names).
@@ -166,15 +166,15 @@ def _turnover_score(vol_usd: float, mcap_usd: float) -> float:
 def _mcap_sweet_spot_score(mcap_usd: float) -> float:
     """0-40. $30k-$200k is the 3x zone (71-72% precision in backtest).
 
-    Above $200k precision collapses (12%), above $500k it's 2% — dead.
+    Above $200k precision collapses (12%), above $500k it's 2%, dead.
     Below $30k is too early to judge (no footprint yet).
     """
     if mcap_usd <= 0:
         return 10.0  # unknown mcap: small neutral, not a bonus
     if mcap_usd < _DUST_MCAP_USD:
-        return 0.0  # dust — no real run possible
+        return 0.0  # dust, no real run possible
     if mcap_usd < 30_000:
-        return 15.0  # very early — some room but no footprint
+        return 15.0  # very early, some room but no footprint
     if mcap_usd < 80_000:
         return 40.0  # prime zone: 71% precision
     if mcap_usd < 200_000:
@@ -258,7 +258,7 @@ def evaluate(mint: str,
     # Two paths to qualify:
     # 1. Footprint path: mcap sweet spot + turnover (proven 71% precision).
     # 2. Early path: strong smart money + fresh (for brand-new coins with
-    #    no volume data yet — the data arrives on later polls).
+    #    no volume data yet, the data arrives on later polls).
     footprint_ok = mc_score >= 15 and to_score > 0
     early_ok = sm_score >= 12 and fr_score >= 7
     qualifies = score >= min_score and (footprint_ok or early_ok)
@@ -278,7 +278,7 @@ def evaluate_launch(mint: str,
     """Loose first-sight screen for the launch path.
 
     At launch detection there's almost no data (no volume, no mcap).
-    This doesn't pretend to predict — it filters for *gambleable*:
+    This doesn't pretend to predict, it filters for *gambleable*:
     has a CA, not a honeypot, not dust, fresh. The risk labels carry
     the truth. The user's expectancy math (3 rugs / 2 winners at 3x+)
     is what makes this work, not precision.
@@ -290,7 +290,7 @@ def evaluate_launch(mint: str,
         return False, 0.0, [block], risk_labels(safety_report, "unknown")
 
     # INSTANT GATE (standing rule; 2026-10-29 SR fix): an unknown safety
-    # report never sends an instant card — unvetted coins belong to the
+    # report never sends an instant card, unvetted coins belong to the
     # hourly digest only. Known reports (even score 0) still pass here;
     # hard blocks above still apply. SR (79TgAXjmp) fired instant with
     # no report at all; this gate alone stops that shape.

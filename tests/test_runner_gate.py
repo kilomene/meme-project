@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """RUNNER-ONLY rule tests (2026-10-18 standing rule): every lane hunts ONLY
-real running signals — liq >= $25k, mcap >= $50k, positive momentum.
+real running signals, liq >= $25k, mcap >= $50k, positive momentum.
 Fail-closed on unknown liq/mcap/momentum."""
 import sys
 

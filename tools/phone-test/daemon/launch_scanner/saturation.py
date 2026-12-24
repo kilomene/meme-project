@@ -2,15 +2,14 @@
 """Ticker saturation: how many pump.fun coins used this ticker today.
 
 Idea adopted 2026-10-21 from the GitHub ecosystem sweep (gem-search's
-Narrative Hunter): when a narrative pops, the ticker gets farmed —
-clones launch within the hour, and the 7th $PEPE of the day is a very
+Narrative Hunter): when a narrative pops, the ticker gets farmed, clones launch within the hour, and the 7th $PEPE of the day is a very
 different gamble from the 1st. The card line is display-only: it never
 gates, scores, or delays a card materially, and it fails soft to ""
 on ANY error (API down, rate-limited, garbage payload).
 
 Counting design (why it looks like this):
 The pump.fun frontend API (frontend-api-v3) has NO working symbol
-search — ``searchTerm`` is silently ignored and there is no /search
+search, ``searchTerm`` is silently ignored and there is no /search
 route (verified live 2026-10-21). A full-day census by paging is also
 impossible at card time (~35k launches/day, ~70-100 coins/page). So
 this module keeps a persistent daily tally with a watermark: each
@@ -21,17 +20,15 @@ throttled, and flock-guarded across the feed processes.
 
 Honest limits:
 - Counts are exact only from when tracking first started; the first
-  partial day undercounts (cold start backfills MAX_PAGES pages —
-  roughly 15-25 minutes of firehose — then accrues exactly).
+  partial day undercounts (cold start backfills MAX_PAGES pages, roughly 15-25 minutes of firehose, then accrues exactly).
 - If no card fires for longer than the page cap covers (~25-35 min
   of firehose), the refresh jumps the watermark forward and the gap
-  window is simply uncounted — the tally records ``gap_jumps``.
+  window is simply uncounted, the tally records ``gap_jumps``.
 - The card's own coin is counted when a refresh pages over its
   creation window, which is the normal case while the tally is live.
 
 Free-only: pump.fun public frontend API, stdlib + curl (the VM's
-urllib-through-proxy path intermittently truncates large responses —
-the same quirk sources.py documents — so curl goes first).
+urllib-through-proxy path intermittently truncates large responses, the same quirk sources.py documents, so curl goes first).
 """
 import json
 import logging
@@ -82,7 +79,7 @@ def format_line(count, symbol):
     if not sym or not count or count < 2:
         return ""
     if count >= 5:
-        return "🎭 %s $%s today — narrative getting farmed" % (
+        return "🎭 %s $%s today, narrative getting farmed" % (
             _ordinal(count), sym)
     return "🎭 %d coins named $%s today" % (count, sym)
 
@@ -160,7 +157,7 @@ def _refresh(state):
 
     Mutates ``state``; returns True when the watermark advanced (or was
     already current). On a fetch failure the state is left untouched
-    and False is returned — the caller keeps serving stale counts.
+    and False is returned, the caller keeps serving stale counts.
     """
     wm_ts = int(state.get("wm_ts") or 0)
     boundary = set(state.get("wm_mints") or [])
@@ -184,7 +181,7 @@ def _refresh(state):
             # learned yet. After >= 1 good page, apply what we have:
             # the watermark still advances to the newest coin seen and
             # the uncounted window is recorded as a gap (this API
-            # rate-limits intermittently — all-or-nothing refreshes
+            # rate-limits intermittently, all-or-nothing refreshes
             # would starve the tally).
             if pages_ok == 0:
                 logger.warning("saturation: first page fetch failed; "
@@ -222,7 +219,7 @@ def _refresh(state):
         if page_ts and min(page_ts) < wm_ts:
             reached_wm = True
             break
-        # NOTE: no "short page = end of data" stop — the API returns
+        # NOTE: no "short page = end of data" stop, the API returns
         # ~70 coins even when asked for 100, so a short page is a FULL
         # page. Paging stops on an empty page, on crossing the
         # watermark, or at MAX_PAGES.
@@ -295,7 +292,7 @@ def _refresh_if_stale():
 def today_count(symbol):
     """Coins with this ticker launched today (UTC), per the tally.
 
-    Never raises; 0 means none counted OR unknown (API dark) — callers
+    Never raises; 0 means none counted OR unknown (API dark), callers
     treat both the same way: no line on the card.
     """
     sym = _norm(symbol)
@@ -315,7 +312,7 @@ def today_count(symbol):
 
 
 def saturation_line(symbol):
-    """Pre-rendered card line, or "" — the fail-soft contract."""
+    """Pre-rendered card line, or "", the fail-soft contract."""
     try:
         return format_line(today_count(symbol), symbol)
     except Exception:

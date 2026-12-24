@@ -1,4 +1,4 @@
-"""Instruction decoding for known Solana programs — pure stdlib.
+"""Instruction decoding for known Solana programs, pure stdlib.
 
 Decodes one instruction from either form a getTransaction response
 carries:
@@ -16,19 +16,17 @@ carries:
 Program ids and instruction layouts are taken from official program
 documentation/source, never from memory alone:
 
-* SPL Token / Token-2022 TokenInstruction enum order and fields —
-  docs.rs spl_token_2022::instruction::TokenInstruction
+* SPL Token / Token-2022 TokenInstruction enum order and fields, docs.rs spl_token_2022::instruction::TokenInstruction
   (#[repr(C)] enum, discriminants sequential from 0).
-* AuthorityType values — SPL Token program (0 MintTokens,
+* AuthorityType values, SPL Token program (0 MintTokens,
   1 FreezeAccount, 2 AccountOwner, 3 CloseAccount).
-* Token-2022 ExtensionType discriminants — docs.rs
+* Token-2022 ExtensionType discriminants, docs.rs
   spl_token_2022::extension::ExtensionType (#[repr(u16)]).
-* System / Compute Budget / Address Lookup Table program ids —
-  broker/memecoin/execution/tx.py (pinned against solders in the
+* System / Compute Budget / Address Lookup Table program ids, broker/memecoin/execution/tx.py (pinned against solders in the
   repo's own tests).
 
 Unknown programs and unknown instruction discriminants are reported
-as unknown/unverified with the raw data preserved — an event is
+as unknown/unverified with the raw data preserved, an event is
 never invented. Token-2022 extension instructions with discriminant
 >= 32 (added after spl-token-2022 0.3.0) are named only as
 token_2022_extension_instruction: the variant order past
@@ -42,8 +40,7 @@ from daemon import solana_ids as _solana_ids
 DECODER_VERSION = "1.0.0"
 
 # ---------------------------------------------------------------------
-# Known programs (canonical values live in daemon/solana_ids.py —
-# never redefine the literals here; Phase 2, D-01/D-04/D-05).
+# Known programs (canonical values live in daemon/solana_ids.py, # never redefine the literals here; Phase 2, D-01/D-04/D-05).
 # ---------------------------------------------------------------------
 SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
 TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
@@ -124,7 +121,7 @@ def _base(ix):
 
 # ---------------------------------------------------------------------
 # SPL Token / Token-2022 instructions
-# (TokenInstruction enum, docs.rs spl_token_2022 0.3.0 — discriminants
+# (TokenInstruction enum, docs.rs spl_token_2022 0.3.0, discriminants
 #  are the enum order, 0-based, first byte of instruction data.)
 # ---------------------------------------------------------------------
 _TOKEN_INSTRUCTIONS = {
@@ -258,7 +255,7 @@ def _decode_token_data(data, program_name):
                   "default_account_state_extension",
                   "memo_transfer_extension"):
         # Sub-instruction byte follows; sub-discriminant layouts are
-        # not decoded in this version — record the byte, stay honest.
+        # not decoded in this version, record the byte, stay honest.
         if len(data) >= 2:
             fields["sub_discriminant"] = data[1]
         else:
@@ -450,7 +447,7 @@ def _decode_compute_budget_data(data):
 
 # ---------------------------------------------------------------------
 # Address Lookup Table program (u8 discriminant; only the name is
-# decoded — field layouts are not parsed in this version)
+# decoded, field layouts are not parsed in this version)
 # ---------------------------------------------------------------------
 _ALT_INSTRUCTIONS = {
     0: "create_lookup_table",
@@ -523,7 +520,7 @@ def decode_instruction(ix, account_keys=None):
     The returned dict always carries program_id, program_name,
     instruction_type, accounts, data, decoder_version and
     validation_status. Undecodable input yields validation_status
-    "unknown" and instruction_type "unknown" — never an invented
+    "unknown" and instruction_type "unknown", never an invented
     event.
     """
     out = _base(ix)

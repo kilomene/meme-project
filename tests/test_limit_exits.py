@@ -7,7 +7,7 @@ fast-dump fixture, peak_replay_mult) and cover.py (each cover
 rule, HOLD for a healthy open position, never-raises on a
 malformed position).
 
-No network, no live ledgers. Plain script — run directly with
+No network, no live ledgers. Plain script, run directly with
 the venv python, not pytest.
 """
 import importlib.util
@@ -93,12 +93,12 @@ check("trail: A/B still open after a trail fill",
 
 # ---------------- hard stop fills at 0.5*0.95 = 0.475x -----------
 # A gradual fall to 0.51x is ABOVE the stop, so only the trailing
-# leg fires — at 0.70x, its trail from the entry peak (the live
+# leg fires, at 0.70x, its trail from the entry peak (the live
 # leg-C peak starts at the entry price, same rule). The stop then
 # takes only the remainder at 0.475x.
 m = grad_model()
 fills = m.note_quote(0.51, now=1000001.0)
-check("stop: 0.51x is above the stop — only leg C trails at 0.70x",
+check("stop: 0.51x is above the stop, only leg C trails at 0.70x",
       len(fills) == 1 and fills[0]["leg"] == "c"
       and fills[0]["fill_price"] == 0.7)
 fills = m.note_quote(0.50, now=1000002.0)
@@ -111,7 +111,7 @@ check("stop: fill price is stop*0.95 = 0.475x, not the quote",
 check("stop: realized is 0.25x0.70 + 0.75x0.475 = 0.53125x ($13.28125)",
       m.realized() == 13.28125 and m.realized_mult() == 0.53125)
 # A one-quote gap straight below the stop also fills at 0.475x
-# (no trail fill is credited — the price never traded near it).
+# (no trail fill is credited, the price never traded near it).
 m = grad_model()
 fills = m.note_quote(0.20, now=1000001.0)
 check("stop: gap dump fills everything at 0.475x (no 0.70x trail)",
@@ -316,6 +316,6 @@ check("cover: unknown age fails closed (no fast_loser)",
 
 print("")
 if fails:
-    print("FAILURES: %d — %s" % (len(fails), "; ".join(fails)))
+    print("FAILURES: %d, %s" % (len(fails), "; ".join(fails)))
     sys.exit(1)
 print("ALL LIMIT-EXITS TESTS PASSED")

@@ -24,7 +24,7 @@ FRESH_S seconds means that emitter is not actually ticking at the
 Cheap by design: one small JSON file, writers at 2s cadence are two
 processes; the lock is held for a read+write of a few hundred bytes.
 
-Free-only: stdlib only. Never raises — a failed beat must never take
+Free-only: stdlib only. Never raises, a failed beat must never take
 a trading loop down with it.
 """
 import fcntl
@@ -37,7 +37,7 @@ HEARTBEAT_PATH = os.path.join(HOME, "run", "heartbeat.json")
 
 BEAT_INTERVAL_S = 2.0    # the user's ordered cadence
 FRESH_S = 30.0           # consumers: a beat older than this is stale
-                         # (15 missed beats — dead/wedged, not jitter)
+                         # (15 missed beats, dead/wedged, not jitter)
 
 
 def _lock_path():

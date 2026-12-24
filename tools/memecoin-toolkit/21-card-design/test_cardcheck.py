@@ -16,8 +16,8 @@ MINTS = {
     "hyperliquid": "9fG2hJ4kM6nP8qR1sT3vW5xY7zA9bC2dE4fG6hJ8kM1n",
 }
 HINTS = {
-    "solana": "Exit: Solana ladder, sell on Raydium — 50% at 2x, rest trails",
-    "base": "Exit: Base ladder, sell via Aerodrome — 50% at 2x, rest trails",
+    "solana": "Exit: Solana ladder, sell on Raydium, 50% at 2x, rest trails",
+    "base": "Exit: Base ladder, sell via Aerodrome, 50% at 2x, rest trails",
     "ethereum": "Exit: Ethereum ladder, mind the gas, sell via Uniswap",
     "hyperliquid": "Exit: Hyperliquid, exit at mark price on HL spot",
 }

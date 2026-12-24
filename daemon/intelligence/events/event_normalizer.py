@@ -15,16 +15,15 @@ merge into ONE logical event. An observation is a plain dict:
 Normalization runs the §11 verification rules on every merge:
   (1) raw transaction data present and well-formed;
   (2) own decoder output (core + pump.fun / PumpSwap decoders);
-  (3) Helius parsed output where available — cross-checked
+  (3) Helius parsed output where available, cross-checked
       against the own-decoder event type / mint / amounts;
-  (4) account-state changes (pre/post token balances from meta)
-      — cross-checked against decoded trade amounts where the
+  (4) account-state changes (pre/post token balances from meta), cross-checked against decoded trade amounts where the
       decoder exposes them;
   (5) confirmed execution metadata (meta.err, confirmation
       status, commitment).
 
 If providers disagree on any compared field the event is marked
-"conflicting" and the disagreement is recorded — never silently
+"conflicting" and the disagreement is recorded, never silently
 resolved to one interpretation. Decoder disagreements and
 failures are tracked on the event (``disagreements``) and counted
 by ``EventNormalizer.stats``.
@@ -82,7 +81,7 @@ _PUMP_EVENT_TYPES = {
 _PUMPSWAP_EVENT_TYPES = {
     "event:BuyEvent": EVENT_TYPE_TOKEN_TRADE,
     "event:SellEvent": EVENT_TYPE_TOKEN_TRADE,
-    # A PumpSwap pool creation is NOT a token creation — the token
+    # A PumpSwap pool creation is NOT a token creation, the token
     # already exists (a migration creates its pool). It gets its
     # own type so it never outranks a migration event in the same
     # transaction.
@@ -127,7 +126,7 @@ def _helius_event_type(parsed):
 
 # Helius type / own-decoder type pairs that describe the same
 # on-chain fact under different names (e.g. a pump.fun create
-# mints the token supply — Helius calls it TOKEN_MINT, the own
+# mints the token supply, Helius calls it TOKEN_MINT, the own
 # decoder calls it token_created). These are compatible, not a
 # disagreement.
 _COMPATIBLE_EVENT_TYPES = frozenset([
@@ -472,8 +471,7 @@ class EventNormalizer(object):
             event.block_time = other.block_time
             event.note_provenance("block_time", provider)
 
-        # Event type must agree (unknown is not a disagreement —
-        # one provider may simply not decode it).
+        # Event type must agree (unknown is not a disagreement, # one provider may simply not decode it).
         if other.event_type not in (EVENT_TYPE_UNKNOWN,
                                     EVENT_TYPE_TRANSACTION_FAILED) \
                 and event.event_type not in (
@@ -499,7 +497,7 @@ class EventNormalizer(object):
             event.note_provenance("lifecycle_status", provider)
 
         # Movement / accounts: union, provenance-noted. A second
-        # provider's movement replaces nothing — it is kept as a
+        # provider's movement replaces nothing, it is kept as a
         # separate observation; the merged record keeps the first
         # verified movement and notes the extra provider.
         if not event.sol_movement and other.sol_movement:

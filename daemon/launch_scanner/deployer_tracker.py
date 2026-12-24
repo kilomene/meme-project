@@ -8,7 +8,7 @@ From the 2026-10-14 research:
   (signs only create txs on bonding-curve program 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P)
 - Predictive metrics: previous runner count, launch cadence, holder retention
 - Top-100 creators on trailing 2-week windows (validated predictive feature)
-- Base rate: only ~1.41% of pump.fun tokens graduate — deployer history
+- Base rate: only ~1.41% of pump.fun tokens graduate, deployer history
   is one of the few filters that beats this
 
 Factory detection: >2000 launches/month = fee-farming factory, negative signal.

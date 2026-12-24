@@ -209,7 +209,7 @@ check("ceo: vetoed entry debits nothing", C.account_cash() == 100.00)
 _unpatch(ps)
 
 # runner gate at entry (2026-10-21): Solana entries must be runner-grade
-# on the live tape — thin liq / low mcap / falling / unknown all block.
+# on the live tape, thin liq / low mcap / falling / unknown all block.
 ps = _fresh()
 with patch.object(C, "_fresh_tape",
                   return_value=dict(_RUNNER_TAPE, usd_liquidity=9_000.0)):
@@ -240,7 +240,7 @@ with patch.object(C, "_fresh_tape", return_value=None) as mt:
     ok, why = C.consider_card(_sig(chain="base", mint="BASE1"))
 check("ceo: runner gate does not apply to base", ok and mt.call_count == 0)
 # Consecutive confirmation (2026-10-21): the tape must pass on TWO
-# consecutive fresh reads — a degraded or dark second read blocks.
+# consecutive fresh reads, a degraded or dark second read blocks.
 with patch.object(C, "_fresh_tape",
                   side_effect=[dict(_RUNNER_TAPE),
                                dict(_RUNNER_TAPE,
@@ -286,7 +286,7 @@ check("ceo: watermark advanced to EOF",
 res = C.process_bus()
 check("ceo: second tail is a no-op (offset at EOF)",
       res["lines"] == 0 and res["opened"] == 0)
-# Simulate a bus rewrite: same lines, watermark rewound — seen hashes
+# Simulate a bus rewrite: same lines, watermark rewound, seen hashes
 # must make the replay open nothing twice.
 d = _ledger()
 d["watermark_offset"] = 0
@@ -428,7 +428,7 @@ entries = _ns["supervised_daemons"]()
 names = {e["name"] for e in entries}
 # degen-feed removed 2026-10-30 (user-ordered permanent degen kill:
 # watchdog stanza commented out, so the audit correctly derives it
-# as NOT supervised — the old expectation here was stale, same class
+# as NOT supervised, the old expectation here was stale, same class
 # as the 2026-10-29 supervisor-count fix after the smart-watcher kill).
 check("audit: supervised list derived incl. ceo-trader + core",
       {"ceo-trader", "mirror-exits", "launch_scanner",
@@ -436,7 +436,7 @@ check("audit: supervised list derived incl. ceo-trader + core",
 check("audit: degen-feed NOT supervised (permanent kill 2026-10-30)",
       "degen-feed" not in names)
 # eagle-eye trio retired 2026-10-23 (user-ordered fix batch: output
-# had no consumer) — the roster must NOT resurrect them.
+# had no consumer), the roster must NOT resurrect them.
 check("audit: eagle-eye trio NOT supervised (retired 2026-10-23)",
       not ({"eagle-eye-discovery", "eagle-eye-momentum",
             "eagle-eye-smartflow"} & names))
@@ -494,7 +494,7 @@ check("audit: rotation gzips + truncates",
 
 # decommissioned-components registry (2026-10-23): the spark_seen
 # freshness check is silenced ONLY by the registry at
-# <HOME>/decommissioned.json — never hardcoded — and revives the
+# <HOME>/decommissioned.json, never hardcoded, and revives the
 # moment the entry is removed or its flag flips false.
 DTMP = tempfile.mkdtemp(prefix="audit-decom-")
 _ns["HOME"] = DTMP
@@ -674,7 +674,7 @@ _unpatch(ps)
 
 
 # ---------------- entry-quote repair (2026-10-21) ----------------
-# Grok/Speed autopsy: gate confirmed x2, then "no live quote" — the
+# Grok/Speed autopsy: gate confirmed x2, then "no live quote", the
 # quote read pairs[0] blindly on a single no-retry fetch while the
 # gate selects the max-liquidity pair through a curl+retry fetcher.
 _PAIRS_MIXED = [
@@ -705,7 +705,7 @@ check("ceo quote: adverse fill still applied over the tape price",
       pos is not None and pos["entry_price"] >= 0.02)
 _unpatch(ps)
 
-# Every source dark: the skip stays — and the reason names each lookup.
+# Every source dark: the skip stays, and the reason names each lookup.
 ps = _fresh(patch_quote=False)
 with patch.object(C, "_http_json", return_value=None), \
         patch.object(C, "QUOTE_RETRY_GAP_S", 0.0):

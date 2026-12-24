@@ -7,7 +7,7 @@ xxx runners (peak >= 10x, not rugged) versus duds.
 
 Why naive Bayes with bins: it is explainable (every score carries its top
 contributing factors for the card), needs no dependencies, trains on
-dozens of closes instead of thousands, and degrades gracefully — unknown
+dozens of closes instead of thousands, and degrades gracefully, unknown
 features simply contribute nothing.
 
 Entry-time features (all present on paper records today):
@@ -27,7 +27,7 @@ Outputs
 Wiring (on user go-ahead only) needs three one-line additions to
 ``feedback.py``: ``"winner_min_score"`` in ``TUNABLE``, plus entries in
 ``KNOB_CLAMPS`` (0-100) and ``KNOB_DEFAULTS`` (0 = off). Until then this
-module only trains, scores, and proposes — it never changes live
+module only trains, scores, and proposes, it never changes live
 decisions.
 
 This module is NOT wired into the live daemon.
@@ -58,7 +58,7 @@ def _f(value: Any, default: float = 0.0) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Feature extraction (entry-time only — never uses outcome fields)
+# Feature extraction (entry-time only, never uses outcome fields)
 # ---------------------------------------------------------------------------
 
 def _bin_safety(score: Any) -> str:
@@ -221,7 +221,7 @@ def score(model: Dict[str, Any],
     """Score binned features 0-100 by resemblance to past xxx.
 
     Returns ``(score, [(feature, bin, lift), ...])`` sorted by |lift|
-    desc — the top entries explain the score on a future card. Unknown
+    desc, the top entries explain the score on a future card. Unknown
     features contribute nothing (fail-neutral, never fail-closed: this is
     a ranker, not a gate).
     """
@@ -329,8 +329,7 @@ def analyze_winner_ranking(degen: Any,
 
     Proposal dicts match the feedback ``_mk`` shape (id/knob/area/current/
     suggested/rationale/evidence/created_ts/status). NOTE: storing via
-    ``feedback.add_proposals`` drops knobs not in ``feedback.TUNABLE`` —
-    wiring requires adding ``"winner_min_score"`` there plus clamp/default
+    ``feedback.add_proposals`` drops knobs not in ``feedback.TUNABLE``, wiring requires adding ``"winner_min_score"`` there plus clamp/default
     entries (three lines, on user go-ahead).
     """
     proposals: List[Dict[str, Any]] = []
@@ -344,7 +343,7 @@ def analyze_winner_ranking(degen: Any,
                 insider_by_mint[str(row["mint"])] = row
         model = train(recs, insider_by_mint)
         if model["n_xxx"] < 3:
-            return proposals  # no xxx in history yet — nothing to learn
+            return proposals  # no xxx in history yet, nothing to learn
         sug = suggest_threshold(model, recs, insider_by_mint)
         if not sug:
             return proposals
@@ -401,7 +400,7 @@ def synth_record_from_candidate(cand: Optional[Dict[str, Any]],
 
     ``cand`` is the judge candidate, ``fp`` the fingerprint entry from
     ``state["fingerprints"][mint]``, ``snaps`` fingerprint-series
-    snapshots in record format. Missing fields stay absent — the model
+    snapshots in record format. Missing fields stay absent, the model
     treats unknowns as neutral (fail-neutral ranker, never a gate).
     """
     cand = cand if isinstance(cand, dict) else {}

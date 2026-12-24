@@ -1,6 +1,6 @@
 """Tests for deployer tracking: registry math, hot-deployer rule, fast-track
 ordering vs the safety gate, outcome recording, /deployers output, and the
-registry file's 0600 permissions. No network — Helius RPC is mocked."""
+registry file's 0600 permissions. No network, Helius RPC is mocked."""
 
 import json
 import os
@@ -149,7 +149,7 @@ class HotDeployerRuleTest(unittest.TestCase):
 
     def test_hard_fail_override_blocked(self):
         # Hot deployer + honeypot/can't-sell: the safety gate's verdict
-        # wins — history NEVER overrides hard fails.
+        # wins, history NEVER overrides hard fails.
         degen = _degen()
         self.assertTrue(deployers.is_hot(DEP1, degen))
         res = deployers.evaluate_deployer_fasttrack(
@@ -207,7 +207,7 @@ class ResolutionCacheTest(unittest.TestCase):
 
     def test_rpc_fallback_reverted_tx_names_no_deployer(self):
         # Batch 3 meta.err gate: a reverted oldest tx never names
-        # a deployer — the launch never happened.
+        # a deployer, the launch never happened.
         sigs = [{"signature": "sig_new"}, {"signature": "sig_old"}]
         tx = {"meta": {"err": {"InstructionError": [0, "Custom"]}},
               "transaction": {"message": {"accountKeys": [
@@ -245,7 +245,7 @@ class DeployersCommandTest(unittest.TestCase):
             deployers.record_launch(DEP1)
         deployers.record_outcome("m1", DEP1, "hit_2x")
         deployers.record_outcome("m2", DEP1, "hit_2x")
-        for _ in range(2):  # cold — below the default filter
+        for _ in range(2):  # cold, below the default filter
             deployers.record_launch(DEP2)
         deployers.record_outcome("m3", DEP2, "hit_2x")
         text = commands_deployers.cmd_deployers(SimpleNamespace(), [])
@@ -261,7 +261,7 @@ class ApiKeyFallbackTest(unittest.TestCase):
     """2026-11-22 dead-key fix: when the main Helius key file is
     absent (quarantined after it started returning HTTP 401),
     api_key() falls back to the discovery key so deployer checks
-    keep working instead of going dark. No network — key files
+    keep working instead of going dark. No network, key files
     only."""
 
     def setUp(self):

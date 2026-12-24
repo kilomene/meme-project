@@ -10,7 +10,7 @@ grad_raw, tranche, tranche_protect) and the evaluation path:
   * settle at close with pnl / realized_mult / close reason
   * idempotent settlement (double-settle is a no-op; exactly one
     record per (mint, entry_ts))
-  * templated lesson generation from a fixture ledger — the
+  * templated lesson generation from a fixture ledger, the
     fast/slow split numbers EXACT (the Rule A discovery shape:
     fast +$175.60 on 13 closes / 11 wins, slow -$507.55 on 32
     closes / 4 wins), plus deployer / curve-speed / copycat bands
@@ -19,7 +19,7 @@ grad_raw, tranche, tranche_protect) and the evaluation path:
   * lessons NEVER gate an entry: evaluate_candidate returns the
     identical verdict with a hostile lessons file in context as
     with no lessons file at all
-No network. Plain script — run directly, not via pytest.
+No network. Plain script, run directly, not via pytest.
 """
 import json
 import os

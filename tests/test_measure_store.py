@@ -5,7 +5,7 @@ restore merges with per-mint newest-ts-wins, the anti-clobber guard
 (never persist an empty ledger over a populated one), and the
 ~60s write throttle.
 
-CRITICAL: all tests use tmp_path for the store location — the real
+CRITICAL: all tests use tmp_path for the store location, the real
 /home/hatch/.forex-agent tree is never touched from unit tests.
 """
 

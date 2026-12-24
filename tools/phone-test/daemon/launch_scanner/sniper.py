@@ -1,14 +1,14 @@
 """Sniper-tier runner-probability ranking ("monitor wide, alert narrow").
 
 Scores every quality-passed candidate 0-100 from signals that already
-exist and are live — fingerprint composite, tracked smart-wallet buys,
+exist and are live, fingerprint composite, tracked smart-wallet buys,
 early velocity (rising polls), buy/sell pressure, and hot-deployer
 history as a small boost. Pure logic: no I/O, no trading, no RPC calls
 (the deployer check reads only the already-cached deployer, never
-resolving — history must never slow the hot path).
+resolving, history must never slow the hot path).
 
 Fail-safe throughout: a missing signal contributes 0, never a penalty
-and never a boost. Unknown/unscored handling is unchanged — this module
+and never a boost. Unknown/unscored handling is unchanged, this module
 only ever sees coins that ALREADY passed ``_instant_verdict``.
 
 Weights and the tier threshold are ``degen.*`` config knobs so the
@@ -41,14 +41,14 @@ def _clamp01(x: float) -> float:
 #
 # The fp tracker only accumulates polls for mints the judge cycles
 # while they sit in `candidates`. Migration/logstream candidates are
-# ranked (birth + rescore) with the tracker at None — in the live log
+# ranked (birth + rescore) with the tracker at None, in the live log
 # the max sniper score ever recorded was 6.0 of 100 (bar 50): fp (30)
 # and pressure (10) were dead for the entire graduated-runner class.
 # This fallback computes the SAME shape of composite from one live
 # DexScreener snapshot: buy-rate acceleration (m5 rate vs h1 rate
 # instead of last-poll vs earlier-poll mean), volume acceleration,
 # and buy pressure. Holder growth is unobservable from tape, so the
-# composite is CAPPED at 70 and can never verdict HOT — the missing
+# composite is CAPPED at 70 and can never verdict HOT, the missing
 # 20-pt holder component is an honest discount, not a free pass.
 # ----------------------------------------------------------------------
 TAPE_COMPOSITE_CAP = 70.0
@@ -80,7 +80,7 @@ def tape_composite(stats: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         # Rate acceleration: per-minute m5 rate vs per-minute h1 rate.
         # Mirrors fingerprints.py (last vs earlier mean, cap 4x). When
         # the h1 window is empty but m5 is active, the mint is newer
-        # than the window — treat as max acceleration only if the m5
+        # than the window, treat as max acceleration only if the m5
         # count is meaningful (>=10 buys), else neutral 1.0.
         def _accel(m5_val: float, h1_val: float, min_m5: float) -> float:
             r5 = m5_val / 5.0
@@ -118,12 +118,12 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     ``signals`` keys (all optional; missing == 0 contribution):
       fp_composite  0-100 fingerprint composite (None when too early)
       fp_verdict    "HOT" / "WARMING" / "COLD" / None
-      smart_buys    int — tracked wallets that bought this mint
-      pack_strength 0-1 — known wallet-pack coordinated buying
+      smart_buys    int, tracked wallets that bought this mint
+      pack_strength 0-1, known wallet-pack coordinated buying
                       (on-mode only: up to sniper_pack_bonus_max pts)
-      rising_polls  int — consecutive rising observations
+      rising_polls  int, consecutive rising observations
       buy_pressure  0-1 buys/(buys+sells) (None when unknown)
-      hot_deployer  bool — deployer already cached AND hot in registry
+      hot_deployer  bool, deployer already cached AND hot in registry
       narrative_heat  0.5-2.0 narrative heat multiplier (#5). Heat above
                       1.0 earns up to ``narrative_boost_max`` bonus points;
                       heat <= 1.0 is NEVER a penalty (soft signal only).
@@ -142,7 +142,7 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     # pass and our own follower grades show 0 active wallets, so the
     # smart-buy component contributes 0.0 points by default. The
     # formula and reason strings below stay intact (reasons carry a
-    # "(watchlist)" suffix — the signal is displayed, never scored);
+    # "(watchlist)" suffix, the signal is displayed, never scored);
     # re-enabling requires follower-grade evidence, not a default edit.
     w_smart = _num(getattr(degen, "sniper_weight_smart", 0.0), 0.0)
     w_vel = _num(getattr(degen, "sniper_weight_velocity", 20.0), 20.0)
@@ -166,8 +166,7 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
                            else "warming fingerprint")
 
     # Tracked smart-wallet buys: effective (grade-weighted) buys.
-    # Continuous share of the weight: 2.0 effective buys earn it all —
-    # exactly the old "2+ wallets -> full, 1 -> half" when every weight
+    # Continuous share of the weight: 2.0 effective buys earn it all, # exactly the old "2+ wallets -> full, 1 -> half" when every weight
     # is 1.0, but a proven picker now counts for more (and an unproven
     # one for less) than a raw headcount.
     try:
@@ -236,7 +235,7 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
     # Narrative heat boost (#5): a coin riding a hot narrative earns up
     # to ``narrative_boost_max`` extra points, scaled by how far above
     # neutral (1.0) its heat is. Heat <= 1.0 (cold/neutral/unknown)
-    # contributes 0 — a cold narrative never blocks or penalizes an
+    # contributes 0, a cold narrative never blocks or penalizes an
     # otherwise qualified coin. Toggle: ``narrative_boost_enabled``.
     if bool(getattr(degen, "narrative_boost_enabled", True)):
         heat = signals.get("narrative_heat")
@@ -251,7 +250,7 @@ def rank_candidate(degen: Any, signals: Dict[str, Any]) -> Dict[str, Any]:
 
     score = round(min(100.0, sum(parts)), 1)
     tier = "sniper" if (enabled and score >= threshold) else "standard"
-    # Compact signal snapshot — the #6 entry learner's raw material.
+    # Compact signal snapshot, the #6 entry learner's raw material.
     # Recorded on paper positions at entry so closed trades can be
     # attributed back to the signals that picked them.
     snap = signals if isinstance(signals, dict) else {}
@@ -282,7 +281,7 @@ def sniper_line(result: Optional[Dict[str, Any]]) -> str:
     if not result:
         return ""
     why = " + ".join(result.get("reasons") or []) or "quality-passed"
-    return "🎯 sniper %.1f — %s" % (float(result.get("score") or 0), why)
+    return "🎯 sniper %.1f, %s" % (float(result.get("score") or 0), why)
 
 
 def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
@@ -294,7 +293,7 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
     does I/O beyond cheap local reads: fingerprint tracker (in-memory),
     smart-money activity (in-memory), mcap history (in-memory), and the
     deployer cache (in-memory; ``deployers.is_hot`` reads the local
-    registry file — no RPC, never a fresh resolution here).
+    registry file, no RPC, never a fresh resolution here).
 
     Every lookup is guarded: on any trouble the signal stays at its
     zero default, which can only lower the score, never inflate it.
@@ -323,7 +322,7 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
         elif tape_stats and bool(getattr(
                 degen, "sniper_tape_fallback_enabled", True)):
             # Tape fallback (2026-10-21): the tracker never accumulated
-            # polls for this mint (migration/logstream class) — judge
+            # polls for this mint (migration/logstream class), judge
             # the live market tape instead of scoring 0 by default.
             # The tracker stays authoritative whenever it has a score.
             tc = tape_composite(tape_stats)
@@ -337,7 +336,7 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
     # Tracked smart-wallet buys (distinct wallets, recent activity),
     # weighted by grade: a proven picker's buy counts more than an
     # unproven wallet's. Weights default to 1.0 (neutral) when grading
-    # is off or a wallet has thin history — the raw count is the
+    # is off or a wallet has thin history, the raw count is the
     # fallback, never zeroed.
     try:
         if mint:
@@ -377,7 +376,7 @@ def collect_signals(owner: Any, state: Dict[str, Any], degen: Any,
     except Exception:
         pass
     # Hot deployer: cache-only. A mint whose deployer was never resolved
-    # (or resolved cold/unknown) earns no boost — neutral, never penalty.
+    # (or resolved cold/unknown) earns no boost, neutral, never penalty.
     try:
         cache = state.get("deployer_cache") or {}
         cent = cache.get(mint) if isinstance(cache, dict) else None

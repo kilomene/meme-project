@@ -9,7 +9,7 @@ The ONE per-provider call seam for the acquisition layer:
                 "http_status": int|None, "wait_hint_s": float|None,
                 "rate_limit_kind": "throughput"|"monthly_quota"|None}
 
-Providers are the standardized adapters in ``providers/`` — one
+Providers are the standardized adapters in ``providers/``, one
 adapter per provider, all implementing the same interface
 (``providers/base.py``). Capability matching comes from
 ``provider_capabilities.py`` (quotas as config, not assumptions);
@@ -20,18 +20,18 @@ This module is the successor of Phase 2's ``rpc.py``. ``rpc.py``
 remains as a thin compatibility shim re-exporting this module so
 existing imports keep working; new code imports ``rpc_client``.
 
-No failover here — failover and ALL provider selection live in
+No failover here, failover and ALL provider selection live in
 ``provider_router.py`` (Phase 4). This is the per-provider seam
 the router, the scheduler, and the shadow harness call.
 
-Providers: helius (live leg — READ-ONLY use of the existing
+Providers: helius (live leg, READ-ONLY use of the existing
 transport in ``daemon/launch_scanner/reserves.py``; this module
 never re-implements Helius pacing), alchemy, chainstack, public
 (keyless mainnet-beta).
 
 LIVE STATUS (corrected 2026-11-22 ~02:02 PST): Alchemy/Chainstack
 live verification from this VM is NOT possible through the
-surrogate helpers, and the keys may be wrong after all — do NOT
+surrogate helpers, and the keys may be wrong after all, do NOT
 declare them correct until a path-segment test proves it. The
 query-param swap was PROVEN working (Helius vault getHealth HTTP
 200), superseding the Nov 18 BLOCKED status for that placement;
@@ -88,7 +88,7 @@ PROVIDERS = ("helius", "alchemy", "chainstack", "public")
 PROVIDER_ACCOUNTS = dict(ADAPTER_ACCOUNTS)
 
 # Per-method cost tables, derived from provider_capabilities.
-# METHOD_COSTS — the single source (see the module docstring).
+# METHOD_COSTS, the single source (see the module docstring).
 # Alchemy CU: 10 account reads, 20 slot/program/multi/send/simulate,
 # 40 history reads. getTokenLargestAccounts: UNVERIFIED on Alchemy.
 # Chainstack RU: 1 RU standard, 2 RU archive-class.
@@ -96,7 +96,7 @@ ALCHEMY_CU = alchemy_cu_table()
 CHAINSTACK_RU = chainstack_ru_table()
 
 # Methods a provider cannot serve on its free tier at all (from
-# provider_capabilities.FREE_TIER_REFUSALS — the single source).
+# provider_capabilities.FREE_TIER_REFUSALS, the single source).
 UNSUPPORTED = {
     "chainstack": set(caps.FREE_TIER_REFUSALS.get("chainstack", set())),
     "alchemy": set(caps.FREE_TIER_REFUSALS.get("alchemy", set())),
@@ -184,8 +184,7 @@ def wss_url(provider, home=None):
 # One-call seam: rpc(provider, method, params) -> RpcResult
 # ---------------------------------------------------------------------------
 def rpc(provider, method, params, timeout=12, home=None, transport=None):
-    """Single-provider call on the unified contract. No failover here —
-    failover lives in provider_router; this is the per-provider seam
+    """Single-provider call on the unified contract. No failover here, failover lives in provider_router; this is the per-provider seam
     the router, the scheduler, and the shadow harness call."""
     adapter = make_adapter(provider, home=home, transport=transport)
     return adapter.call(method, params, timeout=timeout)

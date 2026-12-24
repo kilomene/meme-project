@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live shadow comparison runner — three-provider program (2026-11-22).
+"""Live shadow comparison runner, three-provider program (2026-11-22).
 
 Calls the SAME probe set on Alchemy, Chainstack and Helius via the real
 adapters in daemon/intelligence/acquisition/providers/. No live path,
@@ -8,7 +8,7 @@ to JSON only, never returned to any caller.
 
 Secrets: the Chainstack adapter needs CHAINSTACK_ENDPOINT (full URL
 with the node auth key). It is built in-memory from the disk key file
-and set as a process env var only — never printed, never written to
+and set as a process env var only, never printed, never written to
 any file. The Alchemy adapter reads ~/.forex-agent/alchemy/api_key
 via home=FOREX_AGENT_HOME. No URL or key material is logged anywhere.
 
@@ -18,8 +18,7 @@ Usage:
   FOREX_AGENT_HOME=$HOME/.forex-agent python3 run_shadow.py \
       --providers helius --out DIR
 Helius calls go through reserves.rpc (pacer-governed, 1 call/20s) and
-each answer's source is verified with reserves.last_rpc_source() —
-only source == "helius" counts as a Helius answer.
+each answer's source is verified with reserves.last_rpc_source(), only source == "helius" counts as a Helius answer.
 """
 import argparse
 import json

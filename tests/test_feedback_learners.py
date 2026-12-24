@@ -469,7 +469,7 @@ class TestGuards(unittest.TestCase):
         try:
             with mock.patch.dict(os.environ, {"FOREX_AGENT_HOME": _TMP}):
                 cfg = load_config()
-            # safety knob ignored — the standing 1/100 bar stands
+            # safety knob ignored, the standing 1/100 bar stands
             self.assertEqual(cfg.degen.early_min_score, 1.0)
             # tunable knob merges
             self.assertEqual(cfg.degen.sniper_weight_smart, 40.0)

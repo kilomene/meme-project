@@ -2,7 +2,7 @@
 
 The daily card ranks the last 24h of confirmed runners by composite
 score (sniper 30 / winner 25 / holder 20 / smart-money 15 /
-fingerprint 10) and publishes ONE shortlist card — the few coins to
+fingerprint 10) and publishes ONE shortlist card, the few coins to
 gamble from instead of 200+ alerts. Ranking only: gates, bar, and
 caps are untouched; picks are alert-only, never auto-traded.
 """

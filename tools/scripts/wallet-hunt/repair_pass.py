@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""repair_pass.py <COIN> <lo_offset> <hi_offset> — re-fetch, with the v1-aware
+"""repair_pass.py <COIN> <lo_offset> <hi_offset>, re-fetch, with the v1-aware
 robust fetcher, every in-window sig in [grad+lo_offset, grad+hi_offset] that
 produced no events in {COIN}_foot_events.json; append any events found and
 record resolved sigs in {COIN}_resolved.json. Run ONLY after the main driver

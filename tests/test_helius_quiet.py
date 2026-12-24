@@ -3,7 +3,7 @@
 
 While quiet is active the pacer issues NO Helius token anywhere
 in the fleet, so every caller falls through to the public-RPC
-fallback (reserves) or skips (background) — zero Helius attempts
+fallback (reserves) or skips (background), zero Helius attempts
 of any kind, including the armed-watch WSS handshake. After
 `until`, exactly one caller claims the single probe: a success
 clears quiet, a 429 re-enters quiet for 12h.
@@ -156,7 +156,7 @@ def _seed_bucket(home, bucket, tokens, age_s=0.0):
 
 def test_pacer_rechecks_quiet_while_waiting():
     """2026-11-22: quiet engaging while a caller waits for a token
-    must refuse the token — a single check at entry is not enough.
+    must refuse the token, a single check at entry is not enough.
     Seed a bucket at 0.0 tokens aged 18s (refills to ~0.9, so the
     first acquire iteration sleeps ~2s for the last token), start
     acquire(wait_s=5) in a thread, engage quiet 0.5s in, expect
@@ -347,8 +347,7 @@ def test_reserves_public_only_while_quiet():
                   att.calls == ["public"])
             check("reserves-quiet: source stamps public-rpc",
                   reserves.last_rpc_source() == "public-rpc")
-            # Same call with quiet cleared goes to Helius again —
-            # the gate (not the fallback) is the only difference.
+            # Same call with quiet cleared goes to Helius again, # the gate (not the fallback) is the only difference.
             rl.quiet_clear("done")
             att2 = _FakeAttempt({"helius": [({"ok": 2}, "ok")]})
             rc.patch_attempt(att2)

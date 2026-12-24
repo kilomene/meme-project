@@ -2,15 +2,15 @@
 """Momentum paper lane (built 2026-10-23 under the completion-build
 order): $1 paper shots on EXISTING momentum-feed runners.
 
-Candidate source: the existing momentum feed — GeckoTerminal trending
+Candidate source: the existing momentum feed, GeckoTerminal trending
 pools qualified by daemon/launch_scanner/momentum.py's
 MomentumScanner (its "lowcap" + "established" qualifiers). The main
 scanner (launch_scanner/__init__.py _momentum_scan) consumes that
 feed in-process and emits momentum.alert Telegram events; there is
 no persistent candidate bus/file for a separate lane to read, so
 this lane's daemon (scripts/momentum-trader) consumes the SAME feed
-directly — same fetch (sources.geckoterminal_trending_pools) and
-same qualifier class — and this engine re-checks every candidate at
+directly, same fetch (sources.geckoterminal_trending_pools) and
+same qualifier class, and this engine re-checks every candidate at
 entry. NO Telegram cards from this lane, ever.
 
 Terms (task standard terms WIN where they conflict with the
@@ -48,7 +48,7 @@ specifically; the momentum feed's candidates are broader runners
 and normally carry NO graduation data. Those three filters are
 therefore applied ONLY where the candidate actually carries
 graduation info (graduated flag / graduation_ts /
-graduation_price); where it doesn't, nothing is fabricated — the
+graduation_price); where it doesn't, nothing is fabricated, the
 per-entry applicability is journaled in
 entry_features["spec_filters"].
 
@@ -96,7 +96,7 @@ except Exception:
         _trials = None  # type: ignore
 
 # F2 sustained-unquotability exit (2026-10-23, user-approved) +
-# the direct-reserve cross-probe it needs: fail-soft imports — a
+# the direct-reserve cross-probe it needs: fail-soft imports, a
 # missing module leaves the pre-F2 behavior byte-identical. (This
 # lane copied the shared exit machinery, so it takes the same F2
 # branch via the same f2.check choke point.)
@@ -112,7 +112,7 @@ except Exception:
         _reserves = None  # type: ignore
 
 # Shadow tighter early stop (2026-11-20, faster-exits item 1c):
-# fail-soft import — a missing module leaves exit behaviour
+# fail-soft import, a missing module leaves exit behaviour
 # byte-identical. Journal-only: note_quote records the first eval
 # at/below -30% within 15 min of entry into pos["shadow_stop"].
 # NOTHING here gates, rejects, or exits a position; the live stop
@@ -141,7 +141,7 @@ DEFAULT_CHAIN = "solana"
 RUNNER_MIN_LIQ_USD = 25_000.0
 RUNNER_MIN_MCAP_USD = 50_000.0
 
-# The user's ladder — identical constants to grad.py/ceo.py/mirror.py.
+# The user's ladder, identical constants to grad.py/ceo.py/mirror.py.
 LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0   # sell half at 2x
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # half the remainder at 3x
 LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30   # final quarter on 30% trailing stop
@@ -213,7 +213,7 @@ def _preregistration():
         "terms": {
             "notional_usd": NOTIONAL_USD,
             "max_open": MAX_OPEN,
-            "daily_entry_cap": None,  # none — bankroll-bound by design
+            "daily_entry_cap": None,  # none, bankroll-bound by design
             "runner_rule": {"min_liq_usd": RUNNER_MIN_LIQ_USD,
                             "min_mcap_usd": RUNNER_MIN_MCAP_USD,
                             "positive_momentum": True},
@@ -404,7 +404,7 @@ _LAST_QUOTE_DETAIL = ""
 
 def _ds_pairs_price(pairs):
     """(price, note): price of the highest-liquidity pair that carries
-    one — the same selection rule as grad.py/mirror.py."""
+    one, the same selection rule as grad.py/mirror.py."""
     if not isinstance(pairs, list) or not pairs:
         return 0.0, "no pairs returned"
     best_px, best_liq, priced = 0.0, -1.0, 0
@@ -469,7 +469,7 @@ def quote_price(chain, mint, spot_index=None):
 
 def _runner_gate(chain, mint):
     """(ok, why, tape). Runner rule re-checked from FRESH tape at
-    entry — the candidate's own fields are never trusted (mirror.py
+    entry, the candidate's own fields are never trusted (mirror.py
     contract). Fail-closed on unknown tape."""
     st = _fresh_tape(chain, mint)
     if not st:
@@ -561,7 +561,7 @@ def _spec_filters(cand, quoted, now):
 
 def _safety_ok(chain, mint):
     """(ok, why, report, transient). Fail-closed via
-    safety.check_token — same pattern as grad.py's _safety_ok:
+    safety.check_token, same pattern as grad.py's _safety_ok:
     unknown = no entry (transient), hard fail is final."""
     try:
         rep = _safety.check_token(chain, mint, timeout=10)
@@ -576,7 +576,7 @@ def _safety_ok(chain, mint):
 
 def _veto_ok(chain, mint, symbol, safety_report):
     """(ok, why). Veto engine as a HARD gate: a returned veto blocks.
-    Same call shape as grad.py (run_bundle=False — the cheap vetoes).
+    Same call shape as grad.py (run_bundle=False, the cheap vetoes).
     Engine exceptions fail-open, matching veto.py's own doctrine
     (vetoes act on positive evidence only) and grad/mirror semantics."""
     try:
@@ -657,7 +657,7 @@ def _consider_candidate(cand, now):
         return _skip(mint, "no mint", True)
 
     # HIGH-2 (2026-11-21): gate() is fail-closed on ANY state
-    # error — the old is_halted() escaped malformed state as a
+    # error, the old is_halted() escaped malformed state as a
     # KeyError the except: pass swallowed, so entry proceeded.
     if not _ks.gate(LANE):
         return _skip(mint, "momentum lane halted by killswitch", True)
@@ -705,19 +705,19 @@ def _consider_candidate(cand, now):
         float(cand.get("usd_market_cap") or 0)
     tape_source = (st or {}).get("tape_source") or ""
 
-    # Spec post-graduation filters — only where graduation data exists.
+    # Spec post-graduation filters, only where graduation data exists.
     blocked_reason, spec_journal = _spec_filters(cand, quoted, now)
     if blocked_reason:
         return _skip(mint, blocked_reason, True)
 
-    # Safety gate — fail-closed, hard fail is final.
+    # Safety gate, fail-closed, hard fail is final.
     ok, why, rep, transient = _safety_ok(chain, mint)
     if not ok:
         if not transient:
             _mark_dead(mint, "safety: " + why)
         return _skip(mint, "safety: " + why, not transient)
 
-    # Veto engine — HARD gate. A veto blocks AND is journaled to the
+    # Veto engine, HARD gate. A veto blocks AND is journaled to the
     # counterfactual tracker with the price at veto.
     ok, why = _veto_ok(chain, mint, symbol, rep)
     if not ok:
@@ -822,7 +822,7 @@ class _FeedCfg:
 
     MomentumScanner.qualify reads these attributes off a `degen`
     config object; this lane's daemon has no degen config, so the
-    scanner's documented defaults are restated here — identical
+    scanner's documented defaults are restated here, identical
     values to the _cfg() fallbacks in momentum.py."""
     momentum_min_gain_24h = 20.0
     momentum_max_drawdown_1h = 15.0
@@ -851,7 +851,7 @@ def qualify_pools(pools, now=None, scanner=None):
     momentum.MomentumScanner (lowcap + established). The 6h alert
     cooldown is bypassed (skip_cooldown=True): it suppresses
     duplicate Telegram CARDS in the main scanner, and this lane
-    sends no cards — entry dedupe is the ledger's job (one entry
+    sends no cards, entry dedupe is the ledger's job (one entry
     per mint ever). Never raises."""
     out = []
     try:
@@ -889,7 +889,7 @@ def _scan_once(out, now, pools, networks, scanner):
     # error (see the entry gate above).
     if not _ks.gate(LANE):
         logger.warning("momentum scan: lane halted by killswitch "
-                       "— no entries (exits still run)")
+                       ", no entries (exits still run)")
         return out
     if pools is None:
         pools = fetch_pools(networks)
@@ -909,7 +909,7 @@ def _scan_once(out, now, pools, networks, scanner):
 
 def update_counterfactuals(now=None, price_fn=None):
     """Stamp the 24h-later price check on due vetoed records (spec:
-    vetoed coins tracked for 24h — did we veto winners?). Fail-soft:
+    vetoed coins tracked for 24h, did we veto winners?). Fail-soft:
     an unquotable coin stays unchecked and retries next cycle.
     Returns the number of records stamped. Never raises."""
     try:
@@ -986,8 +986,7 @@ def _close_leg(pos, leg_key, exit_price, reason):
 
 
 def _close_remaining(pos, exit_price, reason):
-    """Close all remaining legs as ONE combined exit (one tx cost) —
-    same rule as grad.py/ceo.py/mirror.py."""
+    """Close all remaining legs as ONE combined exit (one tx cost), same rule as grad.py/ceo.py/mirror.py."""
     open_legs = [k for k in ("a", "b", "c") if not pos["legs"][k]["done"]]
     if not open_legs:
         return 0.0
@@ -1016,7 +1015,7 @@ def _close_remaining(pos, exit_price, reason):
 
 def _peak_fields(pos):
     """Peak price/multiple for the close record, from RECORDED prices
-    only — never fabricated (grad/mirror semantics)."""
+    only, never fabricated (grad/mirror semantics)."""
     entry = float(pos.get("entry_price") or 0)
     candidates = []
     tracked = pos.get("peak_price")
@@ -1057,8 +1056,8 @@ def _verdict_check(d):
         "expectancy": round(exp, 6),
         "net_usd": round(sum(float(c.get("pnl_usd") or 0)
                              for c in closes), 4),
-        "action": ("HALT — sample expectancy <= 0" if halt else
-                   "SURVIVED — sample expectancy > 0"),
+        "action": ("HALT, sample expectancy <= 0" if halt else
+                   "SURVIVED, sample expectancy > 0"),
         "sample_closes": VERDICT_SAMPLE_CLOSES,
     }
     logger.warning("momentum VERDICT at %d closes: expectancy %.4f "
@@ -1095,13 +1094,13 @@ def _finalize(d, mint, pos, closed_reason):
     }
     rec.update(_peak_fields(pos))
     # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
-    # branch — its presence is the unmistakable marker. (This lane
+    # branch, its presence is the unmistakable marker. (This lane
     # has no verdict-ledger hook; the close record carries it.)
     if pos.get("_f2"):
         rec["f2"] = dict(pos["_f2"])
     # SHADOW STOP (2026-11-20, faster-exits item 1c): the first
     # -30%-within-15-min crossing journaled live by note_quote, if
-    # any. Journal-only — carried so scripts/shadow-stop-report can
+    # any. Journal-only, carried so scripts/shadow-stop-report can
     # compare the shadow counterfactual against this live close.
     if pos.get("shadow_stop"):
         rec["shadow_stop"] = dict(pos["shadow_stop"])
@@ -1161,7 +1160,7 @@ def _poll_exits(price_fn):
         except Exception:
             px = 0.0
         # F2 cross-probe (2026-10-23): aggregator dark on an ARMED
-        # Solana position — the direct pool reserves get their say
+        # Solana position, the direct pool reserves get their say
         # before anyone may call it unquotable. A live reserve
         # price makes the position quotable and is evaluated
         # normally; both dark is what phase 3's F2 check requires.
@@ -1187,7 +1186,7 @@ def _poll_exits(price_fn):
                 if px <= 0:
                     # F2 (2026-10-23): an ARMED position dark across
                     # every source for a sustained stretch exits at
-                    # its last real observed price, stamped — instead
+                    # its last real observed price, stamped, instead
                     # of waiting for the first post-rug dust print.
                     # Never-armed positions keep the exact pre-F2
                     # behavior below (incl. the 24h backstop).
@@ -1212,7 +1211,7 @@ def _poll_exits(price_fn):
 
                 # Phantom-print guard 2 (2026-11-14, ported verbatim
                 # from grad.py): an absurd upside print (>50x entry
-                # — the audit's ledger-sanity bound, shared with
+                #, the audit's ledger-sanity bound, shared with
                 # f2.F2_MAX_LAST_MULT) is a bad data row, not a
                 # moon. Rocco (2026-11-07) banked legs A/B as
                 # "2x"/"3x" on three $43.12 prints (43,703x entry)
@@ -1222,8 +1221,8 @@ def _poll_exits(price_fn):
                 # the refusal and skip the cycle; the position
                 # retries next poll. (In a genuine gradual moon legs
                 # A/B bank at 2x/3x long before 50x; only a
-                # single-poll vertical gap — which is
-                # indistinguishable from bad data — is affected.)
+                # single-poll vertical gap, which is
+                # indistinguishable from bad data, is affected.)
                 _max_mult = getattr(_f2, "F2_MAX_LAST_MULT", 50.0) \
                     if _f2 is not None else 50.0
                 if entry > 0 and mult > _max_mult:
@@ -1240,7 +1239,7 @@ def _poll_exits(price_fn):
                                    (mint or "?")[:16], px, mult)
                     # Backstop (2026-11-08, grad): a sustained
                     # absurd print is no more usable than no print
-                    # at all — past the 24h hold, finalize like
+                    # at all, past the 24h hold, finalize like
                     # unquotable instead of skipping forever.
                     if now - pos["entry_ts"] > TIME_STOP_H * 3600:
                         _close_remaining(pos, 0.0,
@@ -1263,7 +1262,7 @@ def _poll_exits(price_fn):
                 jq.append({"ts": now, "px": px, "src": "poll"})
                 del jq[:-40]
                 # SHADOW STOP (2026-11-20, faster-exits item 1c):
-                # journal-only — records the first eval at/below
+                # journal-only, records the first eval at/below
                 # -30% within 15 min of entry. Never gates an exit;
                 # the live stop below is untouched.
                 if _shadow_stop is not None:

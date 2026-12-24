@@ -9,7 +9,7 @@ source code "xf" registered in signal_bus.TRACK_SOURCE_CODES.
 
 Also runs the real fixture (tests/data/x_feed_posts.json) through the
 parser and checks the expected candidate counts. No network, no live
-bus, no credentials. Plain script — run directly, not via pytest.
+bus, no credentials. Plain script, run directly, not via pytest.
 """
 import json
 import os

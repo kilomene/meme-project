@@ -1,4 +1,4 @@
-"""In-deployment scheduler — replaces the VM cron jobs on AGT.
+"""In-deployment scheduler, replaces the VM cron jobs on AGT.
 
 Phase 13 (AGT packaging skeleton). AGT has NO cron / scheduled jobs
 (verified from AGT source: zero "cron" in the Kotlin code; AlarmManager
@@ -6,18 +6,18 @@ is used only for restart/watchdog alarms). Every recurring job the bot
 relied on from the VM scheduler therefore runs as a loop inside this
 deployment.
 
-Job inventory — verified against the live scheduler on 2026-11-22
+Job inventory, verified against the live scheduler on 2026-11-22
 (cron.list). 19 enabled bot jobs get a loop equivalent here; 7 disabled
 bot jobs are listed with enabled=False and are NOT scheduled; system
 jobs (feed-pulse x24, deterministic-doctor, profile-image, heartbeat)
 and AgentLink jobs are NOT part of this deployment and are excluded.
 
 Status per job:
-  * ready      — the repo script runs as-is inside the deployment.
-  * blocked    — the job cannot run on AGT yet; the reason is recorded
+  * ready, the repo script runs as-is inside the deployment.
+  * blocked, the job cannot run on AGT yet; the reason is recorded
                  and the loop logs it loudly instead of silently
                  skipping. Unblocking is a finalize-pass item.
-  * agent-only — the job's deliverable is a chat message composed by
+  * agent-only, the job's deliverable is a chat message composed by
                  the main agent (daily recap, CEO weekly, CEO verdict).
                  No loop can write that message; the scheduler records
                  the job as agent-only and never pretends it ran.
@@ -110,7 +110,7 @@ JOBS = (
               "step verifies the fresh archive (checksum, no "
               "credential material, ledgers parse, killswitch "
               "shadow, DB integrity) and fails the job loudly when "
-              "the archive is bad — a bad backup must be loud "
+              "the archive is bad, a bad backup must be loud "
               "within the hour, not discovered at restore time."},
     {"id": "lane-bandit-shadow", "source": "lane-bandit-shadow",
      "title": "Lane bandit shadow sync (hourly)",
@@ -153,7 +153,7 @@ JOBS = (
               "produces its first tuning proposals."},
     # --- daily jobs (Africa/Lagos wall time) ---
     {"id": "degen-learner-nightly", "source": "degen-learner-nightly",
-     "title": "Degen learner — nightly auto-tune",
+     "title": "Degen learner, nightly auto-tune",
      "cadence": {"kind": "daily", "time": "03:00"},
      "command": ["python3", "scripts/degen-learner"],
      "timeout_s": 900, "status": "ready",
@@ -240,7 +240,7 @@ JOBS = (
               "chat delivery of the review stays with the main agent."},
     # --- one-shot (not a loop) ---
     {"id": "ceo-mode-verdict", "source": "ceo-mode-verdict",
-     "title": "CEO mode final verdict — fund / fix / kill",
+     "title": "CEO mode final verdict, fund / fix / kill",
      "cadence": {"kind": "runonce", "at": "2026-12-20T09:00:00"},
      "command": None,
      "timeout_s": 900, "status": "agent-only",
@@ -398,7 +398,7 @@ def resolve_argv(argv):
 def run_job(job, home=None):
     """Run one job now. Returns (rc, note). rc 0 = ok; 2 = skipped
     (blocked / agent-only); 1 = command failed. Never raises for a
-    failed command — the failure is recorded in state + log."""
+    failed command, the failure is recorded in state + log."""
     home = home or home_dir()
     state = load_state(home)
     entry = state.setdefault(job["id"], {})

@@ -95,7 +95,7 @@ def signature_str(tx) -> str:
 
 
 # ---------------------------------------------------------------------
-# Versioned (v0) transactions — Jupiter's swap API returns base64
+# Versioned (v0) transactions, Jupiter's swap API returns base64
 # versioned transactions. Legacy builders above cannot represent
 # them (address lookup tables, v0 message). These helpers mirror
 # the legacy ones: deserialize -> sign -> serialize.
@@ -103,11 +103,11 @@ def signature_str(tx) -> str:
 
 # Program ids a Jupiter swap transaction is allowed to touch. Any
 # other program id in a swap tx is refused before signing (the swap
-# tx the API returns is trusted as built — this is the check that
+# tx the API returns is trusted as built, this is the check that
 # it only touches the expected programs).
 JUPITER_AGGREGATOR_PROGRAM_ID = \
     "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
-# Canonical program IDs live in daemon/solana_ids.py — never
+# Canonical program IDs live in daemon/solana_ids.py, never
 # redefine the literals here (Phase 2, D-01/D-04/D-05).
 _TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
 _TOKEN_2022_PROGRAM_ID = _solana_ids.TOKEN2022_PROGRAM_ID
@@ -115,7 +115,7 @@ _ASSOCIATED_TOKEN_PROGRAM_ID = _solana_ids.ASSOCIATED_TOKEN_PROGRAM_ID
 _SYSTEM_PROGRAM_ID = _solana_ids.SYSTEM_PROGRAM_ID
 _COMPUTE_BUDGET_PROGRAM_ID = _solana_ids.COMPUTE_BUDGET_PROGRAM_ID
 # NOTE (2026-11-20): this was previously misspelled with six extra
-# "1"s (49 chars — impossible for a 32-byte pubkey). The wrong value
+# "1"s (49 chars, impossible for a 32-byte pubkey). The wrong value
 # sat harmlessly in the program allowlist (swap txs never invoke
 # the ALT program) but broke the ALT owner check in
 # rpc_lookup_table_resolver, which refused every real table. The
@@ -157,8 +157,7 @@ def deserialize_versioned_tx(b64_tx: str):
 def sign_versioned_tx(vtx, keypair):
     """Sign a versioned transaction with one keypair.
 
-    solders 0.20 has no in-place sign on VersionedTransaction —
-    signing happens at construction — so this rebuilds the
+    solders 0.20 has no in-place sign on VersionedTransaction, signing happens at construction, so this rebuilds the
     transaction from its message with the keypair (deterministic
     Ed25519: the rebuilt signature equals a constructor-signed one
     byte for byte). Returns (signed_vtx, signature_bytes)."""
@@ -213,7 +212,7 @@ def versioned_tx_account_keys(vtx):
     transaction's message, in order. The first is the fee payer.
 
     Static only: accounts a v0 tx loads via address lookup
-    tables are NOT in this list — see
+    tables are NOT in this list, see
     versioned_tx_loaded_account_keys for the full set."""
     _require_solders()
     return [str(k) for k in vtx.message.account_keys]
@@ -224,8 +223,7 @@ def versioned_tx_account_keys(vtx):
 # each, with NO length prefix (solders exposes the header size
 # as LOOKUP_TABLE_META_SIZE). NOTE: solders'
 # AddressLookupTable.from_bytes expects a borsh encoding and
-# FAILS on real on-chain data ("unexpected end of file") —
-# AddressLookupTable.deserialize is the on-chain-format parser.
+# FAILS on real on-chain data ("unexpected end of file"), # AddressLookupTable.deserialize is the on-chain-format parser.
 # Verified against a live Jupiter swap tx (2026-11-20):
 # deserialize and the manual 56-byte parse agree exactly
 # (236 addresses, SOL mint present).
@@ -237,7 +235,7 @@ def lookup_table_addresses_from_account_data(data: bytes):
 
     Returns a list of base58 addresses, or None when the data is
     not a well-formed lookup-table account (short, misaligned, or
-    unparseable). Never raises — callers treat None as
+    unparseable). Never raises, callers treat None as
     "unresolvable" and refuse the tx."""
     try:
         if not isinstance(data, (bytes, bytearray)):
@@ -261,7 +259,7 @@ def rpc_lookup_table_resolver(rpc):
     The resolver takes a table address (base58) and returns the
     addresses stored in that table (base58 list), or None when the
     table cannot be resolved (missing account, wrong owner, bad
-    data, RPC failure). It never raises — check_swap_tx treats
+    data, RPC failure). It never raises, check_swap_tx treats
     None as unresolvable and refuses the tx (fail-closed).
 
     `rpc` is any object with a `.call(method, params)` JSON-RPC
@@ -296,7 +294,7 @@ def versioned_tx_loaded_account_keys(vtx, lookup_table_resolver=None):
     Static message keys PLUS the ALT-loaded accounts the tx's
     instructions reference (by writable/readonly index). Accounts
     stored in a table but NOT referenced by this tx are NOT
-    included — the mint check must only pass for mints the tx
+    included, the mint check must only pass for mints the tx
     really touches.
 
     Fail-closed: raises BROKER_UNAVAILABLE when the tx references
@@ -313,7 +311,7 @@ def versioned_tx_loaded_account_keys(vtx, lookup_table_resolver=None):
         raise BrokerError(
             BROKER_UNAVAILABLE,
             "swap transaction loads accounts via address lookup "
-            "table(s) but no lookup-table resolver was provided — "
+            "table(s) but no lookup-table resolver was provided, "
             "refusing to sign")
     for lk in lookups:
         table = str(lk.account_key)
@@ -322,12 +320,12 @@ def versioned_tx_loaded_account_keys(vtx, lookup_table_resolver=None):
         except Exception as exc:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "lookup-table resolver failed for %s — refusing "
+                "lookup-table resolver failed for %s, refusing "
                 "to sign" % table[:16]) from exc
         if addresses is None:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "address lookup table %s cannot be resolved — "
+                "address lookup table %s cannot be resolved, "
                 "refusing to sign" % table[:16])
         indexes = (list(lk.writable_indexes)
                    + list(lk.readonly_indexes))
@@ -336,7 +334,7 @@ def versioned_tx_loaded_account_keys(vtx, lookup_table_resolver=None):
                 raise BrokerError(
                     BROKER_UNAVAILABLE,
                     "address lookup table %s index %d out of range "
-                    "(%d addresses) — refusing to sign"
+                    "(%d addresses), refusing to sign"
                     % (table[:16], int(idx), len(addresses)))
             keys.append(str(addresses[int(idx)]))
     return keys
@@ -347,12 +345,11 @@ def tx_version_from_bytes(raw: bytes):
 
     Versioned transactions prefix the message with 0x80|version
     (v0 -> 0x80, v1 -> 0x81, SIMD-0385); legacy transactions have
-    no prefix — the first message byte is the legacy header
+    no prefix, the first message byte is the legacy header
     (num_required_signatures). Returns {"version": 0|1|None,
     "is_versioned": bool, "is_v1": bool, "has_config": bool}.
     A v1 message carries its compute budget inline on the message
-    (Message.config) by definition — that is what makes it v1 —
-    so has_config is True exactly when version == 1. None when
+    (Message.config) by definition, that is what makes it v1, so has_config is True exactly when version == 1. None when
     the bytes are too short or the prefix is unrecognized (never
     guess a version). Never raises."""
     try:
@@ -362,7 +359,7 @@ def tx_version_from_bytes(raw: bytes):
         n_sigs = raw[0]
         # Signatures are a compact array: 1 byte here for <128.
         # (A count >= 128 uses multi-byte compact-u16; our txs
-        # never have that many signers — refuse to guess.)
+        # never have that many signers, refuse to guess.)
         if n_sigs >= 128:
             return {"version": None, "is_versioned": False,
                     "is_v1": False, "has_config": False}
@@ -390,7 +387,7 @@ def tx_version(vtx):
     """Version of a deserialized transaction (solders object).
 
     Re-serializes and reads the version prefix (see
-    tx_version_from_bytes) — the solders message object itself
+    tx_version_from_bytes), the solders message object itself
     does not expose the v1 config. Returns the same dict.
     Never raises."""
     try:
@@ -411,14 +408,14 @@ def compute_budget_summary(vtx):
     The v0 model (what Jupiter builds): setComputeUnitLimit
     (discriminator 0x02, u32 LE) and setComputeUnitPrice
     (0x03, u64 LE, MICRO-lamports per CU). The TOTAL fee a v0
-    tx pays is price x limit / 1e6 — the policy fee and
+    tx pays is price x limit / 1e6, the policy fee and
     Jupiter's prioritizationFeeLamports are TOTAL lamports, and
     the two must never be confused: writing a total-lamports
     figure into setComputeUnitPrice overpays by the CU limit,
     and writing a per-CU figure into a v1 Message.config
     (which takes a TOTAL, SIMD-0385) underpays by it. Our send
-    path never hand-builds v1 messages — Jupiter builds v0 swap
-    txs and the tip tx is legacy — so this reader exists to make
+    path never hand-builds v1 messages, Jupiter builds v0 swap
+    txs and the tip tx is legacy, so this reader exists to make
     the model explicit and to feed the simulation harness, not
     to patch a live bug. Never raises."""
     out = {"cu_limit": None, "cu_price_micro_lamports": None,
@@ -482,32 +479,31 @@ def check_swap_tx(vtx, payer: str, input_mint: str,
       * the fee payer is not our wallet,
       * any instruction uses a program outside the allowlist,
       * the expected input/output mints do not appear among the
-        transaction's accounts — static keys OR accounts loaded
+        transaction's accounts, static keys OR accounts loaded
         via its address lookup tables,
       * the tx uses a lookup table that cannot be resolved
         (no resolver given, table missing/unparseable, or a
-        referenced index out of range) — fail-closed, never sign
+        referenced index out of range), fail-closed, never sign
         a tx whose mints cannot be verified.
-    Multi-hop routes may touch intermediate mints — those are not
+    Multi-hop routes may touch intermediate mints, those are not
     rejected, only the program allowlist is strict. Never raises on
     a clean tx.
 
     `lookup_table_resolver` is a callable taking a table address
-    (base58) and returning its addresses (base58 list) or None —
-    see rpc_lookup_table_resolver. A tx with no lookup tables
+    (base58) and returning its addresses (base58 list) or None, see rpc_lookup_table_resolver. A tx with no lookup tables
     never calls it."""
     _require_solders()
     keys = versioned_tx_account_keys(vtx)
     if not keys or keys[0] != payer:
         raise BrokerError(
             BROKER_UNAVAILABLE,
-            "swap transaction fee payer is not our wallet — "
+            "swap transaction fee payer is not our wallet, "
             "refusing to sign")
     for pid in versioned_tx_program_ids(vtx):
         if pid not in _ALLOWED_SWAP_PROGRAM_IDS:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "swap transaction uses unexpected program %s — "
+                "swap transaction uses unexpected program %s, "
                 "refusing to sign" % pid)
     # Mint check over the FULL loaded account set (static keys +
     # ALT-loaded accounts the tx references). Resolving the tables
@@ -518,5 +514,5 @@ def check_swap_tx(vtx, payer: str, input_mint: str,
         if mint and mint not in loaded:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "swap transaction does not touch expected mint %s — "
+                "swap transaction does not touch expected mint %s, "
                 "refusing to sign" % mint[:16])

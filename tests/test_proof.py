@@ -244,7 +244,7 @@ class ConfigKnobTests(unittest.TestCase):
 
     def test_knob_defaults_used_when_missing(self):
         # A degen namespace without proof_* attrs must not crash
-        # measure() — getattr defaults apply (no repeat of the
+        # measure(), getattr defaults apply (no repeat of the
         # two-tier getattr bug).
         with unittest.mock.patch.object(
                 proof, "_rugcheck_report", return_value=None), \

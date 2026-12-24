@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 regression tests — canonical Solana program IDs / mints
+"""Phase 2 regression tests, canonical Solana program IDs / mints
 (D-01, D-04, D-05).
 
 daemon/solana_ids.py is the ONE authoritative definition of the
@@ -15,7 +15,7 @@ repo tree to prove the wrong values are gone:
   this test file, which the scan excludes).
 - the USDC mint must never again be labelled WSOL_MINT.
 
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import os
 import re

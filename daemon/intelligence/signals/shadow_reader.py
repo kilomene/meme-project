@@ -1,6 +1,6 @@
 """Read-only shadow reader: live signal outputs -> fusion inputs.
 
-Phase 13 finalize — the Phase 11 live-wiring follow-up, built the
+Phase 13 finalize, the Phase 11 live-wiring follow-up, built the
 only way it can be built without touching a live file and without
 importing the launch_scanner monolith (dual-import hazard).
 
@@ -22,8 +22,7 @@ and never imports ``daemon.launch_scanner`` (the package
    lane's stored closes. ``signals_for_close`` assembles all of
    the file-based translators for one stored close record, and
    ``close_signal_provider(home)`` turns that into a
-   ``signal_provider(mint, lane)`` callable for ShadowFusionRunner
-   — it reads lane ledgers read-only and returns [] for a mint
+   ``signal_provider(mint, lane)`` callable for ShadowFusionRunner, it reads lane ledgers read-only and returns [] for a mint
    with no stored close.
 
 2. Standalone file-loading. conviction.py, regime.py and
@@ -31,8 +30,7 @@ and never imports ``daemon.launch_scanner`` (the package
    imports, so they can be loaded straight from their file paths
    under a synthetic module name (``_load_standalone``) without
    executing the launch_scanner package ``__init__``. The loader
-   REFUSES any module whose source contains a relative import —
-   that is the guard that keeps the monolith out.
+   REFUSES any module whose source contains a relative import, that is the guard that keeps the monolith out.
 
 What is deliberately NOT wired (and why)
 -----------------------------------------
@@ -49,7 +47,7 @@ What is deliberately NOT wired (and why)
   the journal paths redirected), and only then translate its
   result dict with ``veto_observation``.
 * Live instant-safety reads: ``live_safety_observation`` loads
-  instant_safety.py standalone and calls ``check(mint)`` — a live
+  instant_safety.py standalone and calls ``check(mint)``, a live
   RPC read that consumes provider quota. It is opt-in only, never
   called by any default path in this module, and is meant for an
   explicit on-phone shadow run, not for this VM (Helius is
@@ -91,7 +89,7 @@ _LOADED = {}
 
 class ShadowReaderError(Exception):
     """The reader cannot load or translate something. Never raised
-    for a missing signal — translators return outcome "unknown"
+    for a missing signal, translators return outcome "unknown"
     instead; this error is only for the loader guard and bad
     caller input."""
 
@@ -148,7 +146,7 @@ def _obs(name, outcome, evidence=None, detail="", freshness_s=None,
 def veto_observation(veto_result):
     """Translate a veto_check() RESULT dict (produced elsewhere)
     into a fusion observation. This function never CALLS
-    veto_check — see the module docstring for why that call is
+    veto_check, see the module docstring for why that call is
     unwired. veto_result=None -> outcome "unknown" (no evidence,
     never a pass)."""
     if not isinstance(veto_result, dict):
@@ -257,7 +255,7 @@ def grad_select_filters_observation(values):
 
 def conviction_observation(values, freshness_s=None):
     """Translate conviction.score_candidate()/gate() (loaded
-    standalone — conviction.py is pure stdlib) into a fusion
+    standalone, conviction.py is pure stdlib) into a fusion
     observation. BLOCK tier -> "fail" AND contradictory=True only
     when the blocking reason is a verified fact (serial deployer
     or copycat ticker), per SIGNAL_MAPPING; a score judgement
@@ -336,7 +334,7 @@ def deployer_band_observation(entry_features):
 
 
 def regime_observation(closes):
-    """Translate regime.sit_out() (loaded standalone — regime.py
+    """Translate regime.sit_out() (loaded standalone, regime.py
     is pure stdlib) over a lane's stored closes. Returns
     {"observation", "restrictions"}: sit-out active ->
     restrictions {"regime_sit_out": True} (caps the decision at
@@ -395,7 +393,7 @@ def signals_for_close(close, freshness_s=None):
     record (read-only translation of what the live lane stamped
     at entry time). Veto / instant-safety come back "unknown"
     here: no veto result or safety report is stamped on a close,
-    and the reader never invents one — a caller that HAS the
+    and the reader never invents one, a caller that HAS the
     report translates it with veto_observation /
     safety_observation and appends it."""
     close = close or {}
@@ -421,8 +419,7 @@ def signals_for_close(close, freshness_s=None):
 def _close_safety_report(close):
     """The safety report stamped on a close, if it carries a real
     verdict shape (a "passed"/"fails" verdict). The usual stamped
-    safety blob ({"score", "flags", "source"}) is NOT a verdict —
-    it becomes None here, i.e. outcome "unknown", never a pass."""
+    safety blob ({"score", "flags", "source"}) is NOT a verdict, it becomes None here, i.e. outcome "unknown", never a pass."""
     safety = (close.get("entry_snapshot") or {}).get("safety")
     if isinstance(safety, dict) and ("passed" in safety
                                      or "fails" in safety):
@@ -466,7 +463,7 @@ def regime_restrictions(home, lane):
 def live_safety_observation(mint, timeout=8.0):
     """Opt-in live Token-2022 / transfer-hook safety read via the
     standalone-loaded instant_safety.check(mint). Makes LIVE RPC
-    calls and consumes provider quota — call it only from an
+    calls and consumes provider quota, call it only from an
     explicit on-phone shadow run, never from this VM while Helius
     is flapping, and never in a loop over many mints."""
     safety = _load_standalone("instant_safety")

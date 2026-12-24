@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deflated Sharpe Ratio (Lopez de Prado, 2014) — stdlib only.
+"""Deflated Sharpe Ratio (Lopez de Prado, 2014), stdlib only.
 
 Problem it solves: when you test K candidate strategies and pick the best,
 its Sharpe ratio is inflated by selection bias ("backtest overfitting").

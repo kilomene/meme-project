@@ -1,15 +1,15 @@
-"""DevnetExecutor — the real (devnet-only) execution path.
+"""DevnetExecutor, the real (devnet-only) execution path.
 
 Pipeline per action:
 
   1. fetch a recent blockhash        (DevnetRPC)
   2. build the unsigned transaction   (tx.py)
-  3. sign with the operator's keypair (signer.py — secret stays transient)
+  3. sign with the operator's keypair (signer.py, secret stays transient)
   4. send + wait for confirmation     (DevnetRPC)
 
 What it can do today:
-  * get_balance_sol()      — devnet SOL balance of the wallet
-  * transfer_sol(to, sol)  — real devnet SOL transfer, confirmed
+  * get_balance_sol(), devnet SOL balance of the wallet
+  * transfer_sol(to, sol), real devnet SOL transfer, confirmed
 
 What it deliberately cannot do:
   * anything on mainnet (the RPC client refuses non-devnet hosts)
@@ -69,7 +69,7 @@ class DevnetExecutor:
         if self._expected_pubkey and pubkey != self._expected_pubkey:
             raise BrokerError(
                 CREDENTIALS_INVALID,
-                "wallet key does not match MEMECOIN_WALLET_PUBKEY — "
+                "wallet key does not match MEMECOIN_WALLET_PUBKEY, "
                 "refusing to sign with an unexpected key")
         self._wallet_pubkey = pubkey
         slot = self._rpc.get_slot()
@@ -122,7 +122,7 @@ class DevnetExecutor:
     def _require_connected(self) -> None:
         if not self._wallet_pubkey:
             raise BrokerError(BROKER_UNAVAILABLE,
-                              "DevnetExecutor not connected — call "
+                              "DevnetExecutor not connected, call "
                               "connect() first")
 
     def _await_confirmation(self, signature: str,

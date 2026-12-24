@@ -1,4 +1,4 @@
-"""telegram — Telegram signal + control bot daemon.
+"""telegram, Telegram signal + control bot daemon.
 
 Every cycle:
   1. Long-poll the Telegram Bot API for updates (messages, button taps).
@@ -328,7 +328,7 @@ class TelegramDaemon(Daemon):
                 # to); advance so unpaired history doesn't flood on pairing.
                 advanced = max(advanced, ts)
                 continue
-            # Personal filters — signal cards ONLY. Safety-critical events
+            # Personal filters, signal cards ONLY. Safety-critical events
             # (kill switch, health, trades, positions) always send
             # immediately, never filtered, never queued. The filter runs
             # before formatting because it may trim digest items in place.
@@ -358,8 +358,7 @@ class TelegramDaemon(Daemon):
             # first line (green while running, red while dumping).
             blink_line = _blink.initial_line(event)
             send_text = (blink_line + "\n" + text) if blink_line else text
-            # 2026-10-17: truncate to the Bot API limit BEFORE sending —
-            # an over-long message fails with a permanent 400 and must
+            # 2026-10-17: truncate to the Bot API limit BEFORE sending, # an over-long message fails with a permanent 400 and must
             # never reach the API, let alone block the queue retrying.
             send_text = _fit_text(send_text)
             try:
@@ -381,8 +380,7 @@ class TelegramDaemon(Daemon):
             except TelegramError as exc:
                 if _is_permanent_send_error(exc):
                     # 2026-10-17: a permanent 400 (e.g. message too long,
-                    # bad markup) will fail identically on every retry —
-                    # retrying it head-of-line blocked ALL alerts for 6
+                    # bad markup) will fail identically on every retry, # retrying it head-of-line blocked ALL alerts for 6
                     # days. Log loudly, mark it seen, and ADVANCE past it
                     # so the queue keeps flowing. Truncation above should
                     # make the length case unreachable; this is the net.
@@ -399,7 +397,7 @@ class TelegramDaemon(Daemon):
             except Exception:
                 logger.exception("telegram alert send crashed")
                 break
-            # Mark delivered only AFTER the send succeeded — marking before
+            # Mark delivered only AFTER the send succeeded, marking before
             # would silently drop alerts whose send failed.
             if event_id:
                 sec.mark_alert(event_id)
@@ -411,7 +409,7 @@ class TelegramDaemon(Daemon):
                     logger.exception("blink register crashed")
             # Lifecycle cards (2026-10-09): track freshly sent 🎯 PICKs
             # for thesis-break watching. Registration happens only
-            # AFTER a successful send — no card, no watcher.
+            # AFTER a successful send, no card, no watcher.
             if event.get("event") == "launch.intraday_top3":
                 try:
                     _thesis_watch.register_pick(state, event)
@@ -419,7 +417,7 @@ class TelegramDaemon(Daemon):
                     logger.exception("thesis_watch register crashed")
             advanced = max(advanced, ts)
         # Quiet-hours flush: one digest card when quiet ends. Runs even
-        # when the loop above broke on a failed send — the queue is
+        # when the loop above broke on a failed send, the queue is
         # independent of the journal cursor.
         if chat_id:
             self._flush_quiet(client, state, chat_id)
@@ -430,7 +428,7 @@ class TelegramDaemon(Daemon):
     def _flush_quiet(client: TelegramClient, state: Dict[str, Any],
                      chat_id: Any) -> None:
         """Send the quiet-hours digest if quiet has ended and anything is
-        queued. The queue is cleared ONLY after a successful send — a
+        queued. The queue is cleared ONLY after a successful send, a
         failed send keeps everything for the next cycle."""
         try:
             flt = _filters.get_filters(state, chat_id)

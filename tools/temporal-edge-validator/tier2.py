@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Tier 2 driver: scope extensions for the temporal edge validator.
 
-  1. more_symbols  : XRP/DOGE/ADA/BNB 2y hourly — standard backtest + DSR
-  2. longer_history: BTC 4y hourly — walk-forward + DSR + block bootstrap
-  3. regime        : BTC full history — 124 regime-conditioned candidates
+  1. more_symbols  : XRP/DOGE/ADA/BNB 2y hourly, standard backtest + DSR
+  2. longer_history: BTC 4y hourly, walk-forward + DSR + block bootstrap
+  3. regime        : BTC full history, 124 regime-conditioned candidates
                      (24h x long/short x calm/volatile + 7d x long/short x calm/volatile)
-  4. intraday_15m  : BTC 2y 15-minute — 192 quarter-hour candidates + DSR
-  5. cross_venue   : Kraken XBTUSD 2y hourly — 62-candidate backtest, no beta
+  4. intraday_15m  : BTC 2y 15-minute, 192 quarter-hour candidates + DSR
+  5. cross_venue   : Kraken XBTUSD 2y hourly, 62-candidate backtest, no beta
                      strip (it IS bitcoin); Binance-vs-Kraken correlation sanity
 
 Writes results_tier2.json. Paper only; reads the existing klines DB.

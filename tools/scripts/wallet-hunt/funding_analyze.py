@@ -73,7 +73,7 @@ def main():
         coins = sorted({c for r in rs for c in r["coins"]})
         tag = KNOWN.get(f, "")
         member = " FUNDER IS KNOWN/CANDIDATE" if (f in cands or f in KNOWN) else ""
-        print(f"\nFUNDER {f} {tag}{member} — {len(rs)} candidates, coins {coins}")
+        print(f"\nFUNDER {f} {tag}{member}, {len(rs)} candidates, coins {coins}")
         for r in rs:
             print(f"   {r['wallet'][:20]}.. coins={list(r['coins'])} "
                   f"amt={r['fund_amount_sol']} lag={r.get('funding_lag_s')}s "

@@ -128,7 +128,7 @@ class SteadyPosition:
     pnl: float = 0.0
     # Fraction of the ORIGINAL size still open (1.0 at entry). Partial
     # exits decrement it; PnL is only ever banked on the fraction
-    # actually closed (2026-10-24 accounting fix — see _close_frac).
+    # actually closed (2026-10-24 accounting fix, see _close_frac).
     remaining: float = 1.0
     # Drawdown zone at entry (60-75 or 75-85) for sub-zone validation
     dd_zone: str = "unknown"
@@ -211,7 +211,7 @@ class SteadyLedger:
         # calls bank min(frac, remaining); a final close (frac >= 0.999)
         # closes only what is still open. The old code computed the final
         # leg on 100% of the ORIGINAL size even after TP1/TP2 had already
-        # banked fractions of it — a TP1+trail position banked 1.5x its
+        # banked fractions of it, a TP1+trail position banked 1.5x its
         # size, inflating every partial-exit winner in the ledger.
         if frac >= 0.999:
             close_frac = pos.remaining
@@ -235,7 +235,7 @@ class SteadyLedger:
             today = self._today(ts)
             # Daily P&L as % of PORTFOLIO for the limit check. The limit
             # (daily_loss_limit_pct) is portfolio-percent, so the tally
-            # must be too — position-percent trips the limit ~100x too
+            # must be too, position-percent trips the limit ~100x too
             # early and blocks entries on almost every trading day
             # (2026-10-17 fix). size_usd is risk_per_trade_pct of portfolio.
             risk_frac = CFG["risk_per_trade_pct"] / 100.0

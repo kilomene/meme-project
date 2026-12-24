@@ -62,10 +62,10 @@ def main():
         # getSignaturesForAddress(address, config)
         res = rpc("getSignaturesForAddress", [POOL, params[0]])
         if res == "RATE_LIMITED":
-            log("RATE LIMITED persistently — stopping walk, saving partial")
+            log("RATE LIMITED persistently, stopping walk, saving partial")
             break
         if not res:
-            log("empty/failed page — stopping")
+            log("empty/failed page, stopping")
             break
         pages += 1
         if newest_bt is None:

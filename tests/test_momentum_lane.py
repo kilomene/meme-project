@@ -9,7 +9,7 @@ with 24h counterfactual journaling, the 25% cost gate, spec-filter
 applicability journaling, dedupe-ever, MAX_OPEN=3, the user's ladder
 exits on synthetic price paths, and the pre-registered 100-close
 verdict halting the lane. No network: every feed is stubbed. Plain
-script — run directly, not via pytest.
+script, run directly, not via pytest.
 """
 import json
 import os

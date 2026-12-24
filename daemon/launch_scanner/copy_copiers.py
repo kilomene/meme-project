@@ -1,20 +1,19 @@
-"""Copy-the-copiers signal — MEASUREMENT/DISPLAY ONLY (safe batch 2).
+"""Copy-the-copiers signal, MEASUREMENT/DISPLAY ONLY (safe batch 2).
 
 The insight: when MANY untracked wallets pile into a mint that NO
-tracked smart wallet touched, that's the copier herd arriving late —
-often the top, or close to it. It's a contrarian read: smart money
+tracked smart wallet touched, that's the copier herd arriving late, often the top, or close to it. It's a contrarian read: smart money
 absent + crowd present = you may be the exit liquidity.
 
 Inputs (all provided by the caller, never fetched here):
-  buyer_count — distinct buyers seen (from the fingerprint buy series)
-  smart_buys  — tracked smart wallets that bought (smartmoney module)
+  buyer_count, distinct buyers seen (from the fingerprint buy series)
+  smart_buys, tracked smart wallets that bought (smartmoney module)
 
 Verdicts:
-  pilein   — buyer_count >= pilein_min_buyers (default 30) AND
+  pilein, buyer_count >= pilein_min_buyers (default 30) AND
              smart_buys == 0
-  smartled — smart_buys > 0 (smart money is in; not a copier pile-in)
-  quiet    — data present, neither pattern
-  unknown  — no data; never guessed
+  smartled, smart_buys > 0 (smart money is in; not a copier pile-in)
+  quiet, data present, neither pattern
+  unknown, no data; never guessed
 
 DISPLAY ONLY: a "🪞 copier pile-in: <buyers> buyers, 0 smart" line,
 rendered ONLY on "pilein". Never gates, never scores, never trades.
@@ -133,8 +132,7 @@ def _buyer_count(observations: Any) -> Optional[int]:
 
     The fingerprint series records buys_m5 per poll (tuple index 4).
     We count polls with buys and scale by the per-poll buy count as a
-    rough buyer proxy. Returns None when there is no usable series —
-    never guessed.
+    rough buyer proxy. Returns None when there is no usable series, never guessed.
     """
     try:
         total = 0.0

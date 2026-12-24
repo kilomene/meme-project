@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Watcher paper lane — the smart-watcher convergence TRADING ARM
+"""Watcher paper lane, the smart-watcher convergence TRADING ARM
 (built 2026-10-23 under the user's order: "make the arm that trade
 to be so much more active and working in realtime" + "build
 everything with full functionality").
 
 Why this lane exists: the system SIGNALED coins that later ran
-2x-40x while no trading arm traded them — the mirror arm was killed
+2x-40x while no trading arm traded them, the mirror arm was killed
 on its verdict (-$24.84) and the CEO arm is killswitch-halted. In
 the outcome data, the winners that were measured came overwhelmingly
 from ONE source: smart-watcher convergence fires (>= 2 independent
 tracked-wallet groups buying the same mint, fired by
 scripts/smart-watcher off the logsSubscribe stream wake). That
 source only ever fed Telegram cards. This lane is its dedicated
-paper trading arm — a FRESH trial, not a resurrection of the killed
+paper trading arm, a FRESH trial, not a resurrection of the killed
 mirror (different source, different terms, own ledger/verdict).
 
 Intake is EVENT-DRIVEN: scripts/watcher-trader watches the signal
-bus (daemon/launch_scanner/signal_bus.py — the file smart-watcher
+bus (daemon/launch_scanner/signal_bus.py, the file smart-watcher
 publishes every convergence fire to) on a ~1s loop and runs the
 entry decision in the same cycle the fire lands. No scan timers,
 no candidate polling: a fire is either traded within seconds or
@@ -24,7 +24,7 @@ journaled in the fire audit with the exact reason it was not.
 
 Terms (user-ordered 2026-10-23):
 - $1 paper shots, $100 paper bankroll, NO daily cap (the bankroll
-  and the killswitch are the limits — "so much more active").
+  and the killswitch are the limits, "so much more active").
 - MAX_OPEN = 50: high enough to never be the binding constraint in
   practice; the bankroll ($100 / $1) binds first.
 - Honest fills INCLUDING venue fees via chain_costs.py (1.25%
@@ -48,7 +48,7 @@ Terms (user-ordered 2026-10-23):
   <= 0 -> permanent halt, human-only re-enable), stamped in the
   ledger header; closes also append to the tamper-evident verdict
   ledger (grad.py's hook pattern). Results are to be reported raw
-  AND ex-top-1 (grad_raw's survival rode one coin — the registry
+  AND ex-top-1 (grad_raw's survival rode one coin, the registry
   note says so; this lane's reporting must not repeat the sin).
 
 DIVERGENCES from momentum_lane (stated, not hidden):
@@ -65,8 +65,7 @@ DIVERGENCES from momentum_lane (stated, not hidden):
 
 FIRE AUDIT (the anti-"signal but no trade" mechanism): every
 convergence fire the lane sees is journaled in the ledger's
-"fire_audit" (bounded): {fire_ts, seen_ts, mint, outcome, reason}
-— opened / blocked-final / pending-transient / dropped-stale.
+"fire_audit" (bounded): {fire_ts, seen_ts, mint, outcome, reason}, opened / blocked-final / pending-transient / dropped-stale.
 Transient blocks (no tape yet, safety unknown, no quote) are
 retried from the "pending" queue for FIRE_TTL_S seconds, then
 dropped with their last reason. Nothing fires silently.
@@ -114,8 +113,7 @@ except Exception:
     except Exception:
         _trials = None  # type: ignore
 
-# F2 + reserves cross-probe + verdict ledger: fail-soft imports —
-# a missing module leaves pre-F2 / pre-chain behavior identical.
+# F2 + reserves cross-probe + verdict ledger: fail-soft imports, # a missing module leaves pre-F2 / pre-chain behavior identical.
 try:
     from daemon.launch_scanner import f2 as _f2
     from daemon.launch_scanner import reserves as _reserves
@@ -153,7 +151,7 @@ RUNNER_MIN_LIQ_USD = 25_000.0
 # honest without chasing stale signals.
 FIRE_TTL_S = 600.0
 
-# The user's ladder — identical constants to grad/momentum/mirror.
+# The user's ladder, identical constants to grad/momentum/mirror.
 LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0   # sell half at 2x
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0   # half the remainder at 3x
 LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30   # final quarter on 30% trailing stop
@@ -226,7 +224,7 @@ def _preregistration():
         "terms": {
             "notional_usd": NOTIONAL_USD,
             "max_open": MAX_OPEN,
-            "daily_entry_cap": None,  # none — bankroll-bound by design
+            "daily_entry_cap": None,  # none, bankroll-bound by design
             "candidate_source": "smart-watcher convergence fires on "
                                 "the signal bus (source "
                                 "'smart-watcher', >= 2 independent "
@@ -236,7 +234,7 @@ def _preregistration():
             "runner_rule": {"min_liq_usd": RUNNER_MIN_LIQ_USD,
                             "fail_closed_on_unknown_tape": True},
             "veto": "not applied (task terms; the fail-closed "
-                    "safety gate is this lane's vetting — divergence "
+                    "safety gate is this lane's vetting, divergence "
                     "from momentum_lane, stated in the header)",
             "fire_audit": "every fire journaled with its outcome; "
                           "transient blocks retried for %ds"
@@ -425,7 +423,7 @@ _LAST_QUOTE_DETAIL = ""
 
 def _ds_pairs_price(pairs):
     """(price, note): price of the highest-liquidity pair that carries
-    one — the same selection rule as grad.py/momentum_lane.py."""
+    one, the same selection rule as grad.py/momentum_lane.py."""
     if not isinstance(pairs, list) or not pairs:
         return 0.0, "no pairs returned"
     best_px, best_liq, priced = 0.0, -1.0, 0
@@ -491,7 +489,7 @@ def quote_price(chain, mint, spot_index=None):
 def _convergence(sig):
     """Extract the convergence facts from a bus signal's evidence.
     Returns (n_groups, wallets, ok): ok only when the evidence
-    proves >= 2 independent wallet groups converged — the fire
+    proves >= 2 independent wallet groups converged, the fire
     definition. Missing evidence is NOT convergence (fail-closed:
     the lane trades the proven signal, not the source label)."""
     ev = sig.get("evidence") or {}
@@ -556,7 +554,7 @@ def _audit(d, sig, outcome, reason, now):
 def _read_bus_signals():
     """All signals currently on the bus (oldest first). The bus is
     rewritten (bounded, atomic) by publishers, so consumers re-read
-    it whole and dedupe by fire key — offsets are unsafe here.
+    it whole and dedupe by fire key, offsets are unsafe here.
     Never raises."""
     try:
         path = _bus.BUS_PATH
@@ -591,7 +589,7 @@ def _liq_gate(chain, mint):
 
 def _safety_ok(chain, mint):
     """(ok, why, report, transient). Fail-closed via
-    safety.check_token — unknown = no entry (transient), hard fail
+    safety.check_token, unknown = no entry (transient), hard fail
     is final."""
     try:
         rep = _safety.check_token(chain, mint, timeout=10)
@@ -617,7 +615,7 @@ def _mark_dead(mint, reason):
 
 def _skip(mint, why, final):
     logger.warning("watcher SKIP %s: %s%s", (mint or "?")[:16], why,
-                   "" if final else " (transient — fire stays pending)")
+                   "" if final else " (transient, fire stays pending)")
     return False, why, final
 
 
@@ -694,7 +692,7 @@ def _consider_fire(sig, now):
         float(sig.get("mcap") or 0)
     tape_source = (st or {}).get("tape_source") or ""
 
-    # Safety gate — fail-closed, hard fail is final.
+    # Safety gate, fail-closed, hard fail is final.
     ok, why, rep, transient = _safety_ok(chain, mint)
     if not ok:
         if not transient:
@@ -801,7 +799,7 @@ def _consider_fire(sig, now):
 def process_new_fires(now=None, signals=None):
     """One intake cycle: read the bus, decide every convergence
     fire not yet consumed, retry pending transient blocks, drop
-    stale ones — journaling EVERY outcome in the fire audit.
+    stale ones, journaling EVERY outcome in the fire audit.
     `signals` overrides the bus read (tests). Returns counters
     {fires, opened, blocked, pending, dropped}. Never raises."""
     out = {"fires": 0, "opened": 0, "blocked": 0, "pending": 0,
@@ -824,13 +822,13 @@ def _process_new_fires(out, now, signals):
     if signals is None:
         signals = _read_bus_signals()
 
-    # Decide new fires (oldest first — the bus file is chronological).
+    # Decide new fires (oldest first, the bus file is chronological).
     fresh = []
     for sig in signals:
         if not _is_fire(sig):
             continue
         if float(sig.get("ts") or 0) < floor_ts:
-            continue  # predates this lane — history, not a signal
+            continue  # predates this lane, history, not a signal
         key = _fire_key(sig)
         if key in seen or sig.get("mint") in pending0:
             continue
@@ -923,8 +921,7 @@ def _close_leg(pos, leg_key, exit_price, reason):
 
 
 def _close_remaining(pos, exit_price, reason):
-    """Close all remaining legs as ONE combined exit (one tx cost) —
-    same rule as grad.py/momentum_lane.py."""
+    """Close all remaining legs as ONE combined exit (one tx cost), same rule as grad.py/momentum_lane.py."""
     open_legs = [k for k in ("a", "b", "c") if not pos["legs"][k]["done"]]
     if not open_legs:
         return 0.0
@@ -953,7 +950,7 @@ def _close_remaining(pos, exit_price, reason):
 
 def _peak_fields(pos):
     """Peak price/multiple for the close record, from RECORDED prices
-    only — never fabricated (grad/mirror semantics)."""
+    only, never fabricated (grad/mirror semantics)."""
     entry = float(pos.get("entry_price") or 0)
     candidates = []
     tracked = pos.get("peak_price")
@@ -999,8 +996,8 @@ def _verdict_check(d):
         "expectancy": round(exp, 6),
         "expectancy_ex_top1": round(exp_ex_top1, 6),
         "net_usd": round(sum(pnls), 4),
-        "action": ("HALT — sample expectancy <= 0" if halt else
-                   "SURVIVED — sample expectancy > 0"),
+        "action": ("HALT, sample expectancy <= 0" if halt else
+                   "SURVIVED, sample expectancy > 0"),
         "sample_closes": VERDICT_SAMPLE_CLOSES,
     }
     logger.warning("watcher VERDICT at %d closes: expectancy %.4f "
@@ -1039,7 +1036,7 @@ def _finalize(d, mint, pos, closed_reason):
     }
     rec.update(_peak_fields(pos))
     # F2 stamp (2026-10-23): pos["_f2"] is set ONLY by the F2 exit
-    # branch — its presence is the unmistakable marker, and it is
+    # branch, its presence is the unmistakable marker, and it is
     # nested into the verdict-ledger close payload as well.
     if pos.get("_f2"):
         rec["f2"] = dict(pos["_f2"])
@@ -1114,7 +1111,7 @@ def _poll_exits(price_fn):
         except Exception:
             px = 0.0
         # F2 cross-probe (2026-10-23): aggregator dark on an ARMED
-        # Solana position — the direct pool reserves get their say
+        # Solana position, the direct pool reserves get their say
         # before anyone may call it unquotable. Watcher positions
         # carry no pair (the bus signal has none), so the probe
         # resolves what it can from the position and fails soft.
@@ -1140,7 +1137,7 @@ def _poll_exits(price_fn):
                 if px <= 0:
                     # F2 (2026-10-23): an ARMED position dark across
                     # every source for a sustained stretch exits at
-                    # its last real observed price, stamped — instead
+                    # its last real observed price, stamped, instead
                     # of waiting for the first post-rug dust print.
                     _f2_stamp = _f2.check(pos, now) \
                         if _f2 is not None else None

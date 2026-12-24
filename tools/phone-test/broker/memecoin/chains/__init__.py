@@ -53,7 +53,7 @@ def get_chain_adapter(name: str, *, data_dir: str, mode: str = "paper",
         raise BrokerError(
             CONFIG_INVALID,
             f"no chain adapter implemented for family {cdef.family!r} "
-            f"(chain {cdef.name!r}) — the chain is tracked in the registry "
+            f"(chain {cdef.name!r}), the chain is tracked in the registry "
             f"for future work, but cannot be used yet")
     cls = _ADAPTER_CLASSES.get(cdef.adapter)
     if cls is None:  # defensive: registry/adapter table out of sync

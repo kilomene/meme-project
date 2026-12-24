@@ -2,12 +2,12 @@
 
 Two halves, both read-only with respect to trading decisions:
 
-* **narrative classification** — ``classify_narrative`` tags a coin by
+* **narrative classification**, ``classify_narrative`` tags a coin by
   matching its symbol/name/description against the curated
   ``NARRATIVE_KEYWORDS`` taxonomy (dog, cat, ai, gaming, ...). Pure
   substring matching, stdlib only, never raises on weird input.
 
-* **narrative heat** — ``NarrativeHeat`` learns which narratives are
+* **narrative heat**, ``NarrativeHeat`` learns which narratives are
   actually running hot from closed-runner outcomes. A tag whose coins
   turn into runners (peak multiple >= 2.0, not a rug) more often than
   the global average gets a heat multiplier above 1.0; a tag that
@@ -118,7 +118,7 @@ class NarrativeHeat:
     """
 
     def __init__(self) -> None:
-        # (ts, tags tuple, peak mult, rug bool) — oldest on the left.
+        # (ts, tags tuple, peak mult, rug bool), oldest on the left.
         self._outcomes: Deque[Tuple[float, Tuple[str, ...], float, bool]] = \
             deque(maxlen=MAX_OUTCOMES)
 
@@ -203,7 +203,7 @@ class NarrativeHeat:
         One row per taxonomy tag with at least ``MIN_CLOSED_PER_TAG``
         closed outcomes in the last 24h:
         ``{"tag", "heat", "closed", "runners", "runner_rate"}``.
-        Tags without enough data are omitted — never guessed.
+        Tags without enough data are omitted, never guessed.
         Powers the /heat leaderboard (#5).
         """
         now_f = self._f(now)

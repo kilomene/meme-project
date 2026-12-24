@@ -2,7 +2,7 @@
 
 Closes the loop on the card visual language (user decision 2026-10-09):
 a PICK card states its invalidation line ("thesis dies if it loses the
-X level") and its PLAN — this watcher tracks the picked coin's price and
+X level") and its PLAN, this watcher tracks the picked coin's price and
 emits a descriptive alert when the pick's OWN plan fires.
 
 DISPLAY-LAYER ONLY: watches prices, publishes alert events. Never
@@ -13,10 +13,10 @@ personal filters, and quiet hours via the normal journal fan-out.
 Guards (user-approved):
   1. Confirmation, not hair-trigger: a level must hold broken across
      ``thesis_break_confirm_polls`` consecutive 60s price checks.
-     A single wick resets the counter — no cry-wolf.
+     A single wick resets the counter, no cry-wolf.
   2. Rate limit: confirmed breaks consume the 4/hour instant budget
      (same knobs as the scanner's cap). Excess breaks collapse into ONE
-     ``launch.thesis_break_digest`` card — never a card storm.
+     ``launch.thesis_break_digest`` card, never a card storm.
   3. Honesty: the break references the actual invalidation level from
      the pick card (0.5x card mcap, the exact formula the renderer
      uses). A pick with no concrete card mcap is never watched.
@@ -58,7 +58,7 @@ def _cfg(degen: Any, name: str, default: Any) -> Any:
 
 def _degen() -> Any:
     """DegenConfig for the watcher knobs (cached 5 min). None when the
-    config can't load — every knob then falls back to its default."""
+    config can't load, every knob then falls back to its default."""
     now = time.time()
     if (_DEGEN_CACHE["degen"] is not None
             and now - _DEGEN_CACHE["ts"] < _DEGEN_TTL_S):
@@ -216,7 +216,7 @@ def _flush_pending(state: Dict[str, Any],
             "event": "launch.thesis_break_digest",
             "count": len(items),
             "items": items,
-            "note": ("Cap-collapsed: %d thesis breaks in one card — "
+            "note": ("Cap-collapsed: %d thesis breaks in one card, "
                      "the 4/hour instant budget held the rest." % len(items)),
         }, severity="WARNING")
         state["thesis_break_pending"] = []
@@ -243,7 +243,7 @@ def _fire_break(state: Dict[str, Any],
             "break_mcap": mcap,
             "break_pct": (mcap - card_mcap) / card_mcap * 100.0,
             "invalidation_level": w.get("invalidation_level"),
-            "plan_text": "exit — the thesis this pick was built on has failed",
+            "plan_text": "exit, the thesis this pick was built on has failed",
             "minutes_since_pick": round((now - float(w.get("ts", now) or now)) / 60.0, 1),
             "polls_below": int(w.get("below", 0) or 0),
             "note": "Descriptive: the pick's own WATCH OUT line firing. Not financial advice.",
@@ -274,7 +274,7 @@ def _fire_plan_level(state: Dict[str, Any],
             plan_text = "bank leg A (+200%); leg B runner keeps riding per plan"
         else:
             level = float(w.get("stop_level") or 0)
-            plan_text = "cut — stop -30% hit, exit per plan"
+            plan_text = "cut, stop -30% hit, exit per plan"
         card_mcap = float(w.get("card_mcap") or 0) or 1.0
         event = {
             "event": "launch.plan_level_hit",
@@ -309,8 +309,7 @@ def _evaluate(w: Dict[str, Any], mcap: float, confirm: int,
               plan_levels: bool) -> List[str]:
     """Pure counter update for one price poll. Returns the list of
     levels that newly confirmed this poll ("break" / "leg_a_tp" /
-    "stop"). A wick back across a level resets that level's counter —
-    confirmation, never hair-trigger. Never raises."""
+    "stop"). A wick back across a level resets that level's counter, confirmation, never hair-trigger. Never raises."""
     fired: List[str] = []
     try:
         if not w.get("fired_break"):

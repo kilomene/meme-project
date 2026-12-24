@@ -7,7 +7,7 @@ a detected smart-wallet buy becomes a card:
 1. STALENESS (50%-pump skip rule): skip the card when the token already
    pumped >=50% since the FIRST wallet's actual on-chain buy price. The
    buy price comes from the wallet's buy transaction itself
-   (SOL spent / tokens received) — not from our (late) detection price.
+   (SOL spent / tokens received), not from our (late) detection price.
    Fail-open: if the buy price can't be parsed, the filter doesn't block.
 
 2. CONVERGENCE (multi-wallet confirmation): fire only when >=2
@@ -16,7 +16,7 @@ a detected smart-wallet buy becomes a card:
    counts as ONE actor). Single-wallet buys sit in the convergence ledger
    for 5 minutes awaiting confirmation, then expire silently (logged).
 
-Measurement note: none of this grades, scores, or removes wallets — it
+Measurement note: none of this grades, scores, or removes wallets, it
 only decides card firing. Never raises.
 """
 
@@ -142,7 +142,7 @@ def add_sighting(ledger: Dict[str, Any], mint: str, wallet: str,
     """Append one wallet-buy sighting; returns the mint's record."""
     rec = ledger.setdefault(mint, {"sightings": [], "first_ts": now_ts,
                                    "card_fired": False})
-    # Same actor buying again doesn't add convergence — but keep the
+    # Same actor buying again doesn't add convergence, but keep the
     # earliest buy price (strictest staleness anchor).
     for s in rec["sightings"]:
         if s.get("wallet") == wallet:

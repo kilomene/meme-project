@@ -1,4 +1,4 @@
-"""Wallet pack detection (packdetect.py) — 2026-10-10.
+"""Wallet pack detection (packdetect.py), 2026-10-10.
 
 Packs = wallets that habitually buy the same mints in the same poll
 window (likely one operator / coordinated group). Feature-flagged:

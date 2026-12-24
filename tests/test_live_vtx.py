@@ -98,7 +98,7 @@ def _build_alt_vtx(kp, table_key, table_addrs, touched=(),
 
 # Real on-chain ALT meta (56 bytes), captured from mainnet table
 # 6rqx7NGgRAtGiAsBE6RAxWMaNQfSgzRy1tMSNML4GzQm on 2026-11-20.
-# The meta's first 4 bytes are part of the on-chain layout — a
+# The meta's first 4 bytes are part of the on-chain layout, a
 # hand-built zero meta does NOT parse (solders raises
 # UninitializedAccount / InvalidAccountData). Appending synthetic
 # addresses after this meta gives a fixture blob that

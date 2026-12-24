@@ -1,7 +1,7 @@
 """Usage dashboard / report (Phase 9, spec §12).
 
 Generates the usage report from the usage store + request journal
-on demand — one row per provider x workload:
+on demand, one row per provider x workload:
 
     Provider | Workload | Requests | Usage | Latency | Errors | Cost estimate
 
@@ -12,14 +12,14 @@ Rules (no invented numbers anywhere):
   reproduces them, it does not re-derive them from counters.
 - Latency comes ONLY from measured router timings (``elapsed_s``
   on journal lines). Mocked-transport numbers are labelled as such
-  via the ``provenance`` argument — never presented as live.
+  via the ``provenance`` argument, never presented as live.
 - Cost estimate uses ``METHOD_COSTS`` only, in the provider's own
   unit (Helius credits / Alchemy CU / Chainstack RU). Lines with a
   recorded cost use it; non-cached lines with no recorded cost are
   estimated from METHOD_COSTS and flagged ``cost_estimated``; cached
   lines cost 0 and their avoided cost is reported as ``saved_cost``.
   Lines whose method cost is UNVERIFIED on that provider are counted
-  as ``usage_unknown`` — never estimated at 1.
+  as ``usage_unknown``, never estimated at 1.
 - The report states its measurement window (month, first/last
   journal timestamp, journal line count) and its provenance.
 
@@ -50,7 +50,7 @@ from .provider_usage import JOURNAL_FILE, UsageStore
 from .usage_tracker import UsageTracker
 
 DEFAULT_PROVENANCE = (
-    "unlabelled — the journal carries no provenance; treat these "
+    "unlabelled, the journal carries no provenance; treat these "
     "numbers as fixture/mocked-transport unless the run that seeded "
     "them was live. Never present as live measurements.")
 
@@ -230,7 +230,7 @@ def build_report(home=None, month=None, provenance=None, store=None,
     if malformed:
         notes.append("%d malformed journal line(s) skipped" % malformed)
     if not entries:
-        notes.append("no journal lines for %s — report is empty, "
+        notes.append("no journal lines for %s, report is empty, "
                      "not zero usage" % month)
     unmeasured_ws = sum(
         r.get("bytes_unmeasured_events", 0) for r in ws.values())
@@ -270,7 +270,7 @@ def format_text(report):
     """The report as a plain-text table."""
     window = report["measurement_window"]
     lines = [
-        "Provider usage report — %s" % window["month"],
+        "Provider usage report, %s" % window["month"],
         "Window: %d journal line(s)%s" % (
             window["journal_lines"],
             ("; first %s, last %s"
@@ -307,9 +307,9 @@ def format_text(report):
             alert["account"],
             round(100 * alert["pct"], 1) if alert["pct"] is not None
             else "?",
-            " — STOP nonessential" if alert["stop_nonessential"] else
-            (" — WARN" if alert["warn"] else ""),
-            " — DISABLED (%s)" % alert["disabled_reason"]
+            ", STOP nonessential" if alert["stop_nonessential"] else
+            (", WARN" if alert["warn"] else ""),
+            ", DISABLED (%s)" % alert["disabled_reason"]
             if alert["disabled"] else ""))
     for note in report["notes"]:
         lines.append("NOTE: %s" % note)

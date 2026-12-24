@@ -98,7 +98,7 @@ ok, badge, why = check_lp_locked(pool(chain="solana", dex="raydium",
                                       pair=RAY_PAIR))
 check("solana RugCheck down -> fail-CLOSED", not ok)
 
-# ---- stage 2b: PumpSwap candidates — lock on the candidate's OWN market ----
+# ---- stage 2b: PumpSwap candidates, lock on the candidate's OWN market ----
 PUMP_PAIR = "PumpPoolAddr11111111111111111111111111111"
 _ns["_rugcheck_report"] = lambda mint: {"markets": [
     {"marketType": "pump_fun_amm", "pubkey": PUMP_PAIR,

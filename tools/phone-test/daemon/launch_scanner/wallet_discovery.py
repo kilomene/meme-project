@@ -5,14 +5,14 @@ early, then scores those wallets by hit rate across runners.
 
 Pipeline
 --------
-1. ``runners`` — dicts ``{mint, symbol, peak_mult, first_seen_ts,
+1. ``runners``, dicts ``{mint, symbol, peak_mult, first_seen_ts,
    deployer?}`` with ``peak_mult >= discovery_runner_mult`` (default 5x).
-2. :func:`early_buyers_for_mint` — oldest signatures for the mint ->
+2. :func:`early_buyers_for_mint`, oldest signatures for the mint ->
    wallets whose token balance for that mint increased inside the early
    window (``first_seen_ts - 10min`` .. ``first_seen_ts + early_window``).
-3. :func:`score_wallets` — per wallet ``{hits, seen, hit_rate}``; a hit is
+3. :func:`score_wallets`, per wallet ``{hits, seen, hit_rate}``; a hit is
    an early buy of a qualifying runner. Laplace-smoothed hit rate.
-4. :func:`discovery_proposals` — wallets clearing ``discovery_min_hits``
+4. :func:`discovery_proposals`, wallets clearing ``discovery_min_hits``
    (default 2) and ``discovery_min_hit_rate`` (default 0.5), not already
    tracked and not deployers, become proposal dicts.
 
@@ -129,7 +129,7 @@ def early_buyers_for_mint(rpc: Callable[[str, List[Any]], Any],
     Never raises.
 
     Pagination: the API returns newest-first and a busy runner's launch
-    transactions sit thousands of signatures deep — far beyond any
+    transactions sit thousands of signatures deep, far beyond any
     single page. We walk backward with the ``before`` cursor until we
     pass the early window (or hit ``max_pages``), then resolve the
     *earliest* in-window signatures. Without this the scan silently
@@ -201,7 +201,7 @@ def score_wallets(runners: List[Dict[str, Any]],
                   max_pages: int = 80) -> Dict[str, Dict[str, Any]]:
     """Score candidate wallets by early-buy hit rate across runners.
 
-    ``runners``: ``[{mint, symbol, peak_mult, first_seen_ts}]`` — the
+    ``runners``: ``[{mint, symbol, peak_mult, first_seen_ts}]``, the
     caller filters to qualifying runners (peak >= bar). ``deployers``:
     optional set of deployer addresses to exclude (insiders gaming the
     discovery). Returns ``{wallet: {hits, seen, hit_rate, runners}}`` with
@@ -262,7 +262,7 @@ def discovery_proposals(scores: Dict[str, Dict[str, Any]],
 
     Excludes wallets already tracked. Sorted by hits desc, then hit_rate.
     Proposal dicts are stored by :func:`save_proposals` and approved via
-    the existing ``/smartadd`` command — discovery never writes the
+    the existing ``/smartadd`` command, discovery never writes the
     registry itself.
     """
     out: List[Dict[str, Any]] = []
@@ -342,7 +342,7 @@ def save_proposals(new: List[Dict[str, Any]],
 
 
 # ---------------------------------------------------------------------------
-# Orchestrator (wiring only — NOT called by the live daemon yet)
+# Orchestrator (wiring only, NOT called by the live daemon yet)
 # ---------------------------------------------------------------------------
 
 def run_discovery(state: Dict[str, Any],
@@ -356,7 +356,7 @@ def run_discovery(state: Dict[str, Any],
     Throttled by ``discovery_interval_s`` (default 24h). Skips runners
     below ``discovery_runner_mult`` (default 5x) and runners already
     mined (tracked in the state ledger). Writes only its own bounded
-    ledger key and the proposals file — never the wallet registry, never
+    ledger key and the proposals file, never the wallet registry, never
     any trading state.
     """
     now = now if now is not None else time.time()
@@ -457,7 +457,7 @@ def run_discovery(state: Dict[str, Any],
 
 
 # ----------------------------------------------------------------------
-# Phase 6 — proposal lifecycle: decay + acceptance marking.
+# Phase 6, proposal lifecycle: decay + acceptance marking.
 #
 # Guarded-learning rule: proposals are review-only. Stale open
 # proposals (no re-hit, never approved) expire instead of sitting

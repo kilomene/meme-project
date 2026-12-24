@@ -183,7 +183,7 @@ def grade_wallet(wallet: str, trades: List[Dict],
 
     trades = sorted(trades, key=lambda t: t.get("ts", 0))
     # None returns/pnls (e.g. unmatched buys from the nightly FIFO matcher)
-    # are open positions, not 0% outcomes — exclude them from realized stats
+    # are open positions, not 0% outcomes, exclude them from realized stats
     # rather than crashing statistics.mean or diluting the edge toward zero.
     returns = [r for t in trades
                for r in [t.get("return")]
@@ -309,7 +309,7 @@ def grade_all(wallet_trades: Dict[str, List[Dict]],
 
 
 def active_wallets() -> List[str]:
-    """Wallets currently passing all gates — safe for signal use."""
+    """Wallets currently passing all gates, safe for signal use."""
     return [w for w, g in load_grades().items()
             if g.get("status") == STATUS_ACTIVE]
 

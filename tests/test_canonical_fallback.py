@@ -7,7 +7,7 @@ GeckoTerminal-backfill candidate's pool is resolved from the
 chain. The migration tx is found by scanning the curve's
 newest successful signatures around the pool's creation second
 (the candidate's created_ts, from GeckoTerminal's
-pool_created_at, ±2s — GT lags the migration by ~1s) for the
+pool_created_at, ±2s, GT lags the migration by ~1s) for the
 one whose logs say "Instruction: Migrate". A single pick is
 not reliable: the newest successful signature is often a
 post-migration SweepProtocolFee tx (verified live 2026-11-20
@@ -16,7 +16,7 @@ migrations (GT's 1s lag, verified on D1keaV2J1HmR). A
 non-migration pick is skipped, never a verdict; the scan is
 bounded to 3 tx fetches (4 RPC calls max). The pool is
 canonical iff it is one of the migration tx's account keys.
-Mock reserves.rpc — no network. Plain script — run directly,
+Mock reserves.rpc, no network. Plain script, run directly,
 not via pytest.
 """
 import os
@@ -137,8 +137,8 @@ GS._curve_cache = _FAKE_CACHE
 
 # Curve signatures, newest first. At the pool's creation second
 # (blockTime == CREATED) there are three: a FAILED trade (highest
-# slot, skipped), the MIGRATION (highest-slot successful — the
-# pick), and a successful TRADE (same second, lower slot — not
+# slot, skipped), the MIGRATION (highest-slot successful, the
+# pick), and a successful TRADE (same second, lower slot, not
 # the pick). An older successful trade and the create sig sit in
 # earlier seconds.
 _MIG_SIGS = [
@@ -230,7 +230,7 @@ check("(a2) geckoterminal-backfill source also runs the fallback",
 
 # (a3) A SweepProtocolFee tx sits at a HIGHER slot than the
 # migration in the creation window: the scan skips it (not a
-# Migrate) and finds the migration behind it — 3 calls.
+# Migrate) and finds the migration behind it, 3 calls.
 _reset_rpc()
 _sweep_sigs = [dict(s) for s in _MIG_SIGS]
 _sweep_sigs.insert(0, {"signature": "sig-sweep", "slot": 305,
@@ -321,7 +321,7 @@ check("(c5) no successful signature at creation second -> unknown",
 
 # (c6) No Migrate among the first 3 candidates in the window:
 # the scan exhausts its tries and fails closed (unknown, never
-# non-canonical — the migration may be a 4th sig). The migration
+# non-canonical, the migration may be a 4th sig). The migration
 # sig is present at a lower slot but beyond the 3-try bound.
 _reset_rpc()
 _nomig_sigs = [

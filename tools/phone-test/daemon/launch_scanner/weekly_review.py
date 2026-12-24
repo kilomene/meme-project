@@ -13,7 +13,7 @@ the backtest dataset: dataset paper-close records stopped in mid-October
 dataset paper section reported empty weeks. The dataset still feeds the
 judge-replay section only. Lane ledgers cap stored closes at 500 per
 lane, so capped lanes' totals count stored closes only and are a floor
-for the week, never a full weekly total — the report states each capped
+for the week, never a full weekly total, the report states each capped
 lane's stored window plainly.
 """
 from __future__ import annotations
@@ -129,7 +129,7 @@ def _live_ledger_closes(home=None):
 def _paper_section_live(papers, coverage, missing):
     """Paper section from live lane ledgers. USD, by lane, with the
     stored-window coverage stated up front. An empty result is reported
-    as no stored close falling in the window — never as the bot having
+    as no stored close falling in the window, never as the bot having
     opened no qualifying positions.
     """
     out = ["== REAL PAPER CLOSES (last 7 days, live lane ledgers) =="]
@@ -142,7 +142,7 @@ def _paper_section_live(papers, coverage, missing):
         if n_stored >= LEDGER_CAP and first_ts is not None:
             out.append(
                 "coverage: %s stored closes start %s "
-                "(ledger keeps the last %d only) — earlier closes in "
+                "(ledger keeps the last %d only), earlier closes in "
                 "the week are not counted; totals are a floor."
                 % (lane,
                    time.strftime("%Y-%m-%d %H:%M WAT",
@@ -159,7 +159,7 @@ def _paper_section_live(papers, coverage, missing):
         out.append("No closes from the live lane ledgers fell in this "
                    "window.")
         out.append("This counts stored ledger closes only (see coverage "
-                   "above) — it does not mean the bot opened nothing.")
+                   "above), it does not mean the bot opened nothing.")
         return out
     n = len(papers)
     wins = [r for r in papers if (r.get("realized_mult") or 1.0) >= WIN_MULT]
@@ -203,7 +203,7 @@ def _paper_section_live(papers, coverage, missing):
 def _scout_section() -> List[str]:
     """Scout engine ledger (Phase 3): closes / winners / avg multiple.
 
-    Measurement only — the kill criterion (~14.5x avg winner) is
+    Measurement only, the kill criterion (~14.5x avg winner) is
     reported, never enforced. A missing journal just yields zeros.
     """
     out = ["== SCOUT LEDGER (last 7 days) =="]
@@ -229,14 +229,14 @@ def _scout_section() -> List[str]:
                % ("%.2fx" % aw if aw else "n/a",
                   "%.2fx" % am if am else "n/a",
                   float(s.get("kill_bar_mult") or 14.5)))
-    out.append("scouts live or die on the ledger — no auto-kill.")
+    out.append("scouts live or die on the ledger, no auto-kill.")
     return out
 
 
 def _graduation_section() -> List[str]:
     """Graduation filter holds (Phase 5): full-size entries blocked.
 
-    Reads graduation.blocked journal events — the counter the filter
+    Reads graduation.blocked journal events, the counter the filter
     promises. A missing journal just yields zeros.
     """
     out = ["== GRADUATION FILTER (last 7 days) =="]
@@ -251,7 +251,7 @@ def _graduation_section() -> List[str]:
     if not n:
         out.append("no full-size entries held by the filter this week.")
         return out
-    out.append("full-size entries held: %d (scouts unaffected — tiny size bypasses)" % n)
+    out.append("full-size entries held: %d (scouts unaffected, tiny size bypasses)" % n)
     mints = s.get("mints") or []
     if mints:
         out.append("held mints: %s" % ", ".join(m[:12] for m in mints[:10]))
@@ -261,7 +261,7 @@ def _graduation_section() -> List[str]:
 def _exit_clock_section() -> List[str]:
     """Exit-liquidity clock (safe batch): run-shape stats.
 
-    Measurement only — median time-to-peak, round-trip rate, median
+    Measurement only, median time-to-peak, round-trip rate, median
     dump speed. Honest zeros on an empty dataset.
     """
     out = ["== EXIT-LIQUIDITY CLOCK (last 7 days) =="]
@@ -276,7 +276,7 @@ def _exit_clock_section() -> List[str]:
 def _exit_copy_section() -> List[str]:
     """Exit-copying (safe batch): who exited first, us or the wallets.
 
-    Measurement only — ordering + our realized pnl, never fabricated
+    Measurement only, ordering + our realized pnl, never fabricated
     counterfactual profits.
     """
     out = ["== EXIT-COPYING (last 7 days) =="]
@@ -291,7 +291,7 @@ def _exit_copy_section() -> List[str]:
 def _safe_batch2_section() -> List[str]:
     """Safe batch 2 (2026-10-09): second-wallet, copiers, narratives.
 
-    Measurement only — honest zeros until the datasets accumulate.
+    Measurement only, honest zeros until the datasets accumulate.
     """
     out: List[str] = []
     try:
@@ -334,10 +334,10 @@ def _verdict_section(all_papers: List[Dict[str, Any]]) -> List[str]:
                f"(capped lanes show their last {LEDGER_CAP}; "
                f"tuning threshold: {MIN_CLOSES_FOR_TUNING})")
     if n < 10:
-        out.append("VERDICT: too thin — no tuning yet. Keep collecting; "
+        out.append("VERDICT: too thin, no tuning yet. Keep collecting; "
                    "the gate stays as-is.")
     elif n < MIN_CLOSES_FOR_TUNING:
-        out.append("VERDICT: building — directional reads only, "
+        out.append("VERDICT: building, directional reads only, "
                    "no threshold changes yet.")
     else:
         out.append("VERDICT: enough data to tune entry bar / narrative "

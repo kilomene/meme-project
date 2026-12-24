@@ -117,7 +117,7 @@ check("log_messages: None tx -> []",
 
 # 6. The CreateEvent discriminator: a reverted tx's logs still
 # carry the Create line, so the line match alone is NOT enough
-# — the err gate must refuse it. Both guards together decide.
+#, the err gate must refuse it. Both guards together decide.
 REVERTED_TX = {
     "meta": {
         "err": {"InstructionError": [0, {"Custom": 6000}]},

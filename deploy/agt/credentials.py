@@ -1,4 +1,4 @@
-"""AGT credential resolution — env-var first, fail closed.
+"""AGT credential resolution, env-var first, fail closed.
 
 Phase 13 (AGT packaging skeleton). This module is the ONLY place the
 AGT deployment resolves credentials. It never imports the
@@ -28,14 +28,14 @@ Rules (standing):
     no bridge and read env directly.
   * HARD GUARDS (2026-11-22, root cause of the live credential
     overwrite): (1) a value starting with "TEST-" is a test
-    placeholder, never a real credential — check_credentials()
+    placeholder, never a real credential, check_credentials()
     refuses it and the bridge never writes it, so a test run can
     never plant a dead key in a live home; (2) the bridge is
-    SEED-ONLY — it never overwrites an existing credential file
+    SEED-ONLY, it never overwrites an existing credential file
     (a deployment home is seeded once, fresh; rotation is a
     redeploy, never an overwrite); (3) preflight() requires
     FOREX_AGENT_HOME to be set explicitly and never defaults to
-    the live ~/.forex-agent home — every legitimate caller
+    the live ~/.forex-agent home, every legitimate caller
     (start.sh, restore_drill.py, the tests) sets it.
 """
 
@@ -46,7 +46,7 @@ import stat
 import sys
 
 # ---------------------------------------------------------------------------
-# Credential inventory (names only — never values).
+# Credential inventory (names only, never values).
 # "required" means the paper bot cannot start without it on AGT.
 # "required_when" documents the condition for optional credentials.
 # ---------------------------------------------------------------------------
@@ -201,7 +201,7 @@ def vault_surrogate_available():
     """False on AGT by design: no authd socket, no egress proxy.
 
     The helius_vault.py surrogate bridge is VM-only. Its absence here
-    is expected, not an error — env reads replace it.
+    is expected, not an error, env reads replace it.
     """
     return os.path.exists("/run/hatch/auth/authd.sock")
 
@@ -226,7 +226,7 @@ def bridge_files_from_env(home, env=None):
     readers expect (0600, inside the deployment's private home).
 
     SEED-ONLY (2026-11-22): a file that already exists is NEVER
-    overwritten — the bridge seeds a fresh deployment home once;
+    overwritten, the bridge seeds a fresh deployment home once;
     rotation is a redeploy, never an overwrite. A "TEST-" placeholder
     value is never written either (check_credentials() refuses it
     at preflight; the bridge also skips it when called directly).
@@ -234,7 +234,7 @@ def bridge_files_from_env(home, env=None):
     not a placeholder. Existing files are left untouched when the
     env var is absent, so a deployment that was seeded another way
     keeps working. Returns the list of (env name, relative path)
-    bridged — names only, no values.
+    bridged, names only, no values.
     """
     env = os.environ if env is None else env
     bridged = []
@@ -268,7 +268,7 @@ def preflight(home=None, env=None):
              "vault_surrogate": bool}. Raises CredentialError on any
     missing required credential, on any "TEST-" placeholder value,
     and when FOREX_AGENT_HOME is not set explicitly (the home is
-    never defaulted to the live ~/.forex-agent — 2026-11-22: that
+    never defaulted to the live ~/.forex-agent, 2026-11-22: that
     default let a test preflight overwrite the live credential
     files). Logs names only.
     """

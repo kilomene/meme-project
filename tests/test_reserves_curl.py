@@ -3,7 +3,7 @@
 
 _rpc_attempt used urllib.request.urlopen, which flaps on this VM
 (HTTP 308, IncompleteRead, RemoteDisconnected) while curl
-succeeds — the flake that starved the entry path during the
+succeeds, the flake that starved the entry path during the
 Helius quiet period (candidates rejected fail-closed as
 unknown_curve / unknown_canonical). The transport is now a curl
 subprocess; the return contract is unchanged: (result, kind,

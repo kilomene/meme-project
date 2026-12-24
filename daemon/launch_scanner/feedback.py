@@ -1,17 +1,17 @@
 """Outcome-driven feedback loop (idea #6): proposals, never auto-tuning.
 
 Reads the REAL paper-outcome dataset (``backtest_dataset.jsonl``, written
-by ``_backtest_record_paper_close`` — true entry/exit/peak prices, never
+by ``_backtest_record_paper_close``, true entry/exit/peak prices, never
 simulated) and proposes tuning adjustments for an allowlist of
 NON-SAFETY knobs. Three learners:
 
-* **ranking learner** — sniper threshold + narrative-heat boost (original #6)
-* **entry learner** — which entry signals actually predicted runners
+* **ranking learner**, sniper threshold + narrative-heat boost (original #6)
+* **entry learner**, which entry signals actually predicted runners
   (smart-money, fingerprints, velocity, buy pressure, deployer heat);
   proposes re-weighting the sniper score toward what worked
-* **exit learner** — trailing/TP/hold/stop proposals from real exit
+* **exit learner**, trailing/TP/hold/stop proposals from real exit
   reasons, giveback (peak vs realized), and dead-money analysis
-* **context learner** — informational only (no knobs): which hours,
+* **context learner**, informational only (no knobs): which hours,
   sources, lanes, and narratives actually ran. Shown in ``/tune``.
 
 Upgrades:
@@ -61,7 +61,7 @@ WAT = timezone(timedelta(hours=1))  # Africa/Lagos, no DST
 #
 # NOTE: trail_trigger_pct / trail_drawdown_pct were parked here under
 # the original conservative #6. The user explicitly asked for exit
-# learning on 2026-09-28 — trailing is part of exits — so they moved to
+# learning on 2026-09-28, trailing is part of exits, so they moved to
 # TUNABLE. Every change still needs an explicit /tune apply.
 SAFETY_NEVER_TUNE = frozenset({
     "early_min_score",          # standing 1/100 quality bar (2026-09-27)
@@ -74,14 +74,14 @@ SAFETY_NEVER_TUNE = frozenset({
     "insider_watch_max",
     "instant_max_per_hour",     # spam caps are user-set, not learned
     "early_warn_max_per_hour",
-    "daily_max_loss_sol",       # risk governor — never learned
-    "max_positions",            # position sizing — never learned
-    "entry_sol",                # position sizing — never learned
+    "daily_max_loss_sol",       # risk governor, never learned
+    "max_positions",            # position sizing, never learned
+    "entry_sol",                # position sizing, never learned
     "kill_switch_enabled",
 })
 
 # Knobs the analyzer is ALLOWED to propose. Everything else is out of
-# scope. Ranking sharpness + exit strategy — never safety.
+# scope. Ranking sharpness + exit strategy, never safety.
 TUNABLE = frozenset({
     # ranking learner (original #6)
     "sniper_tier_threshold",
@@ -110,7 +110,7 @@ TUNABLE = frozenset({
     "max_hold_hours",
 })
 
-# Hard clamp per knob — apply_override clamps into these ranges rather
+# Hard clamp per knob, apply_override clamps into these ranges rather
 # than writing an absurd value.
 KNOB_CLAMPS: Dict[str, Tuple[float, float]] = {
     "sniper_tier_threshold": (10.0, 95.0),
@@ -507,12 +507,12 @@ def analyze_ranking(degen: Any, recs: List[Dict[str, Any]], now: float,
             if rest_rate > 0 and hot_rate >= 1.5 * rest_rate:
                 suggested = min(BOOST_MAX, cur + BOOST_STEP)
                 why = ("Hot-narrative entries ran %.1f%% vs %.1f%% for the "
-                       "rest — the heat boost is earning its keep; giving "
+                       "rest, the heat boost is earning its keep; giving "
                        "it more weight." % (hot_rate * 100, rest_rate * 100))
             elif hot_rate < 0.7 * rest_rate:
                 suggested = max(BOOST_MIN, cur - BOOST_STEP)
                 why = ("Hot-narrative entries ran %.1f%% vs %.1f%% for the "
-                       "rest — the heat boost is not pulling its weight; "
+                       "rest, the heat boost is not pulling its weight; "
                        "shrinking it." % (hot_rate * 100, rest_rate * 100))
             if suggested is not None and suggested != cur:
                 proposals.append(_mk(
@@ -562,7 +562,7 @@ def analyze_entry(degen: Any, recs: List[Dict[str, Any]], now: float,
             sug = min(hi_c, cur + WEIGHT_STEP)
             scored.append((hr - lr, _mk(
                 knob, cur, sug, "entries",
-                "Coins with %s ran %.1f%% vs %.1f%% without — that "
+                "Coins with %s ran %.1f%% vs %.1f%% without, that "
                 "signal predicts winners; weighting it heavier." % (
                     label, hr * 100, lr * 100),
                 {"with": [len(has), round(hr, 3)],
@@ -573,7 +573,7 @@ def analyze_entry(degen: Any, recs: List[Dict[str, Any]], now: float,
             sug = max(lo_c, cur - WEIGHT_STEP)
             scored.append((lr - hr, _mk(
                 knob, cur, sug, "entries",
-                "Coins with %s ran %.1f%% vs %.1f%% without — that "
+                "Coins with %s ran %.1f%% vs %.1f%% without, that "
                 "signal is noise; weighting it down." % (
                     label, hr * 100, lr * 100),
                 {"with": [len(has), round(hr, 3)],
@@ -601,8 +601,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
         return {"n": len(rows), "runner_rate": round(_bucket_rate(rows), 3)}
 
     # --- trailing drawdown: giveback vs shakeout -------------------------
-    # profit_lock exits are trail exits too (the Leg A early stage) —
-    # they belong in the same giveback analysis.
+    # profit_lock exits are trail exits too (the Leg A early stage), # they belong in the same giveback analysis.
     trail_all = [r for r in ex if r["exit_reason"] in
                  ("trail_stop", "profit_lock")
                  and _f(r.get("realized_mult")) >= 1.0]
@@ -630,7 +629,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
             out.append(_mk(
                 "trail_drawdown_pct", cur_dd, sug, "exits",
                 "%d of %d trail exits (%.0f%%) were runners shaken out "
-                "for under +25%% — the trail is too tight and cuts "
+                "for under +25%%, the trail is too tight and cuts "
                 "winners early." % (len(shook), len(trail_all),
                                     100.0 * len(shook) / len(trail_all)),
                 {"trail_exits": ev(trail_all),
@@ -669,7 +668,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
                 out.append(_mk(
                     "max_hold_hours", cur_h, sug, "exits",
                     "%.0f%% of max-hold exits (%d/%d) sat flat the whole "
-                    "hold (±25%%) — dead money. A shorter hold recycles "
+                    "hold (±25%%), dead money. A shorter hold recycles "
                     "capital into fresh coins faster." % (
                         100.0 * len(flat) / len(mh), len(flat), len(mh)),
                     {"max_hold_exits": ev(mh),
@@ -687,7 +686,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
             sug = max(KNOB_CLAMPS["trail_trigger_pct"][0], trig - 10.0)
             out.append(_mk(
                 "trail_trigger_pct", trig, sug, "exits",
-                "%d of %d stop-outs (%d%%) had peaked past +%.0f%% first — "
+                "%d of %d stop-outs (%d%%) had peaked past +%.0f%% first, "
                 "winners round-tripped to the stop because the trailing "
                 "lock-in armed too late. Arming it earlier saves them."
                 % (len(wicked), len(sl),
@@ -696,7 +695,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
                  "wicked": [len(wicked), len(sl)]}, now, day))
 
     # --- stop-loss width: too tight (shakeouts) vs too loose (bleeds) ---
-    # The stop is the highest-leverage exit knob — most closes end here.
+    # The stop is the highest-leverage exit knob, most closes end here.
     # Two failure modes, told apart by real evidence:
     #   too tight: stops fire fast on noise, cutting coins that showed life
     #     -> widen, give entries room to breathe.
@@ -733,7 +732,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
             out.append(_mk(
                 "stop_loss_pct", cur_sl, sug, "exits",
                 "Stop-loss took %.0f%% of closes (%d/%d): %d died within "
-                "45 minutes and %d had peaked +15%% first — the -%.0f%% "
+                "45 minutes and %d had peaked +15%% first, the -%.0f%% "
                 "stop is cutting on noise. Widening to -%.0f%% gives "
                 "entries room to breathe."
                 % (100.0 * sl_share, len(sl), len(ex), len(fast),
@@ -747,7 +746,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
             out.append(_mk(
                 "stop_loss_pct", cur_sl, sug, "exits",
                 "Stop-loss took %.0f%% of closes: %d of %d stop-outs "
-                "never peaked +5%% and bled for 60+ minutes — slow "
+                "never peaked +5%% and bled for 60+ minutes, slow "
                 "bleeds on dead coins. Tightening to -%.0f%% banks a "
                 "smaller loss per stopped trade."
                 % (100.0 * sl_share, len(dead), len(sl), sug),
@@ -757,7 +756,7 @@ def analyze_exits(degen: Any, recs: List[Dict[str, Any]], now: float,
 
 
 def analyze_context(recs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Context learner — informational only. No knobs, no proposals:
+    """Context learner, informational only. No knobs, no proposals:
     which hours, sources, lanes, and narratives actually ran."""
     if len(recs) < 10:
         return []
@@ -829,13 +828,12 @@ def analyze(degen: Any, now: Optional[float] = None,
             insider_rows: Optional[List[Dict[str, Any]]] = None,
             wave_rows: Optional[List[Dict[str, Any]]] = None
             ) -> List[Dict[str, Any]]:
-    """Generate tuning proposals from real outcomes. Pure analysis —
-    never applies anything, never touches live config.
+    """Generate tuning proposals from real outcomes. Pure analysis, never applies anything, never touches live config.
 
     ``insider_rows`` is the insider-outcome ledger (state key
-    ``insider_outcomes``) — lets the winner ranker use insider
+    ``insider_outcomes``), lets the winner ranker use insider
     direction/cluster features. ``wave_rows`` is the settled
-    second-wave ledger (state key ``wavefront_ledger``) — lets the
+    second-wave ledger (state key ``wavefront_ledger``), lets the
     second-wave measurement propose trigger tweaks only on proven
     evidence. Both optional.
 
@@ -860,7 +858,7 @@ def analyze(degen: Any, now: Optional[float] = None,
         degen, recs, insider_rows, now, day, min_n)
     # Second-wave measurement (idea #3, user decision 2026-10-01):
     # proposes trigger tweaks ONLY after >=10 settled waves prove an
-    # edge. Proposals only — /tune apply is the only write path.
+    # edge. Proposals only, /tune apply is the only write path.
     proposals += wavefront.analyze(degen, wave_rows or [])
     # guards: allowlist, cooldown, cap
     out: List[Dict[str, Any]] = []
@@ -973,7 +971,7 @@ def maybe_daily_scan(config: Any, state: Dict[str, Any],
 
 # -- weekly learner review (user decision 2026-09-28) -------------------------------
 # One card per week: new proposals, applied changes + their grades, and
-# the week's win rate vs the prior week. Informational only — the review
+# the week's win rate vs the prior week. Informational only, the review
 # never applies anything; /tune apply stays the only write path.
 
 _REVIEW_STATE_KEY = "review_last_slot"
@@ -1056,7 +1054,7 @@ def build_weekly_review(degen: Any, now: float,
                  "mood": i.get("mood"), "detail": i.get("detail")}
                 for i in insights
             ],
-            "note": ("The bot proposes, you decide — "
+            "note": ("The bot proposes, you decide, "
                      "/tune to apply or dismiss."),
         }
     except Exception:
@@ -1064,14 +1062,14 @@ def build_weekly_review(degen: Any, now: float,
                 "new_proposals": [], "new_proposals_total": 0,
                 "open_older": 0, "applied": [], "stats": _stats([]),
                 "insights": [],
-                "note": "Review unavailable — see /tune."}
+                "note": "Review unavailable, see /tune."}
 
 
 def maybe_weekly_review(config: Any, state: Dict[str, Any],
                         now: float) -> Optional[Dict[str, Any]]:
     """Publish the weekly review card when its slot is due.
 
-    The slot is marked sent ONLY after the publish succeeds — a failure
+    The slot is marked sent ONLY after the publish succeeds, a failure
     leaves it unmarked so the next cycle retries.
     """
     try:

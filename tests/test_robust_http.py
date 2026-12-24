@@ -10,7 +10,7 @@ def check(name, cond):
     if not cond: fails.append(name)
 
 # 1. Live smoke: both APIs respond through the hardened client
-# (uses high tries; proxy has bad moments — client must ride through)
+# (uses high tries; proxy has bad moments, client must ride through)
 try:
     d = rh.get_json("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?page=1",
                     tries=10, timeout=25)

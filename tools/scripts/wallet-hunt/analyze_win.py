@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """STEP 2/3 analysis: buyer sets + intersections over window [mig-3600, mig+7200].
 Two conventions:
- (a) raw  — any event with token_delta>0 in window, no exclusions (comparable
+ (a) raw, any event with token_delta>0 in window, no exclusions (comparable
      with the parent's 2-way run: KIMCHI 8324 / EU1M 695 / inter 25).
- (b) clean — analyze_all.py exclusions (GLOBAL_EXCLUDE + mint + DexScreener
+ (b) clean, analyze_all.py exclusions (GLOBAL_EXCLUDE + mint + DexScreener
      pair addresses) and buyer requires a single buy event > 1000 tokens.
 KWH reads KWH_events_win.json (+progress for coverage)."""
 import json, os

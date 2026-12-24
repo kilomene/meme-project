@@ -16,8 +16,8 @@ Fixtures are the real on-chain transactions under
 tests/data/intelligence/ (atx_create / atx_buy / atx_migrate /
 notai_create). The Helius enhanced-transaction observations used
 here are locally constructed from each fixture's own meta
-(pre/post token balances) — no real Helius parsed fixture exists
-in-repo — and are labelled as such where built.
+(pre/post token balances), no real Helius parsed fixture exists
+in-repo, and are labelled as such where built.
 """
 
 import json

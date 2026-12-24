@@ -1,10 +1,10 @@
-"""Degen scoreboard — the honesty instrument.
+"""Degen scoreboard, the honesty instrument.
 
 Reads ``position.closed`` events with ``degen_*`` reasons from the event
 queue and computes real performance: trades, win rate, total P&L,
 average win/loss, profit factor, and a per-tier breakdown.
 
-No exchange, no estimates — only closed paper positions. If the strategy
+No exchange, no estimates, only closed paper positions. If the strategy
 isn't profitable, this is where we see it first.
 """
 

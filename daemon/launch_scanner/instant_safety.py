@@ -1,34 +1,34 @@
 """Instant on-chain safety verdict for Solana tokens (2026-10-20).
 
 Why this exists: the safety gate is fail-closed on UNKNOWN, and the
-usual source of "known" — RugCheck's report — only exists once
+usual source of "known", RugCheck's report, only exists once
 RugCheck indexes the token, minutes to hours after launch. Runners
 live and die inside that window (DACITY ran to ~$1.6M mcap and died
 before most lanes could ever see a report). This module computes the
 rug vectors that are readable straight from chain, in seconds:
 
-  * mint authority   — a wallet-held mint authority is an infinite-
+  * mint authority, a wallet-held mint authority is an infinite-
                        mint rug. Null (revoked) is clean; the pump.fun
                        bonding-curve PDA is the normal pre-graduation
                        state (flag, not fail); any other program-held
                        authority is flagged as unverified.
-  * freeze authority — flagged when present (same convention as the
+  * freeze authority, flagged when present (same convention as the
                        RugCheck path in safety.py).
-  * Token-2022 extension traps — permanent delegate, transfer hook,
+  * Token-2022 extension traps, permanent delegate, transfer hook,
     non-transferable and default-frozen accounts are hard fails;
     transfer fees follow the >10% tax line (fail) / any fee (flag);
     mint close authority and confidential transfers flag. Any
-    extension this parser cannot verify — unknown name, malformed
-    entry, unreadable state — is flagged for review, never silently
+    extension this parser cannot verify, unknown name, malformed
+    entry, unreadable state, is flagged for review, never silently
     passed (Phase 2, directive §7.2). Classic SPL mints carry no
     extensions and are unaffected.
-  * holder concentration — top user holders from
+  * holder concentration, top user holders from
                        getTokenLargestAccounts. Pool vaults, bonding
                        curves and other program accounts are excluded
                        by classifying each holder's OWNER: user wallets
                        are ed25519 points (on-curve); program accounts
                        are PDAs (off-curve) by construction.
-  * LP lock state    — NOT verifiable from these reads; recorded as a
+  * LP lock state, NOT verifiable from these reads; recorded as a
                        standing flag so the score stays honest.
 
 The verdict is a safety-report dict in the exact shape safety.py
@@ -40,7 +40,7 @@ never via the score.
 Fail-closed contract: this module returns unknown=True whenever the
 chain data itself cannot be fetched or parsed. It only ever replaces
 "unknown because RugCheck hasn't indexed it" with a verdict computed
-from primary data — never with a guess.
+from primary data, never with a guess.
 
 RugCheck remains the second layer: whenever its report exists it
 governs (it adds insider graphs, creator history and sell-path
@@ -49,7 +49,7 @@ this path when RugCheck has NO report.
 
 RPC endpoints, in order: Helius with the discovery key (the main key
 is at its monthly cap; the public endpoint 429s
-getTokenLargestAccounts outright from this VM — both verified live
+getTokenLargestAccounts outright from this VM, both verified live
 2026-10-20), then Helius with the main key, then the public endpoint.
 Keys are read from their files at runtime and never logged. Results
 are cached ~120s per mint: the gates re-check the same coin several
@@ -73,7 +73,7 @@ except ImportError:  # top-level import context (tests import the file directly)
     import helius_ratelimit as _helius_ratelimit  # type: ignore
 
 # Canonical Solana program IDs / mints (Phase 2): the single source
-# of truth is daemon/solana_ids.py — never redefine these literals.
+# of truth is daemon/solana_ids.py, never redefine these literals.
 try:
     from daemon import solana_ids as _solana_ids
 except ImportError:  # bare-file import without the repo root on path
@@ -101,9 +101,9 @@ _pairs: Optional[List[Any]] = None
 
 
 def _rpc_endpoint_pairs() -> List[Any]:
-    """[(url, bucket)] — Helius keys first, public endpoint last.
+    """[(url, bucket)], Helius keys first, public endpoint last.
 
-    bucket is the shared-guard id for the key (sha256 prefix — never
+    bucket is the shared-guard id for the key (sha256 prefix, never
     the key itself); None for the public endpoint, which is unguarded.
     _rpc_endpoints() is the URL-only view of this list."""
     global _pairs
@@ -154,7 +154,7 @@ _KNOWN_SAFE_EXTENSIONS = frozenset((
     "groupMemberPointer", "tokenMetadata", "tokenGroup",
     "tokenGroupMember"))
 
-# Concentration thresholds — mirrors of the RugCheck-path conventions
+# Concentration thresholds, mirrors of the RugCheck-path conventions
 # in safety.py (top-holder fails/flags) extended to the top-10 line
 # RugCheck itself marks danger (>70%).
 _TOP1_FAIL = 50.0
@@ -262,20 +262,20 @@ def _rpc(method: str, params: List[Any], timeout: float) -> Any:
     never logs a URL (the Helius URLs carry the key).
 
     2026-11-16 (RPC-burn fix, Lever 1): Helius legs whose key bucket
-    is cooling down fleet-wide are SKIPPED (the guard is hot — the
+    is cooling down fleet-wide are SKIPPED (the guard is hot, the
     keys are already dead, so attempting them only burns the quota
-    further). The public mainnet-beta leg is still tried — it is not
+    further). The public mainnet-beta leg is still tried, it is not
     Helius quota. Outcomes are reported to the pacer: a 429 engages
     progressive backoff + the single probe for that key, a success
     clears it (the pacer mirrors both into the shared guard, so the
     hot-bucket skip above keeps working off pacer state).
-    Screening outcomes when RPC is healthy are unchanged — only
+    Screening outcomes when RPC is healthy are unchanged, only
     which legs are attempted during exhaustion changes.
 
     2026-11-17 (pacing fix): a Helius leg is attempted only with a
     pacer token for its key's bucket. No token -> that leg is
     skipped (fail over to the next leg). Helius also spells rate
-    limits as a JSON-RPC error (code -32005) with HTTP 200 — those
+    limits as a JSON-RPC error (code -32005) with HTTP 200, those
     report to the pacer as 429s too."""
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                           "params": params}).encode()
@@ -296,7 +296,7 @@ def _rpc(method: str, params: List[Any], timeout: float) -> Any:
                                                      "replace"))
             if isinstance(data, dict) and data.get("error"):
                 # Helius also spells rate limits as a JSON-RPC error
-                # (code -32005) with HTTP 200 — engage the guard for
+                # (code -32005) with HTTP 200, engage the guard for
                 # those too, so the fleet backs off either way.
                 err = data.get("error") or {}
                 if isinstance(err, dict) and err.get("code") in (
@@ -423,8 +423,8 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
     # for unknown/malformed data, Phase 2 directive §7.2). Classic
     # SPL Token-program mints have no "extensions" list and skip this
     # entirely. Each entry is {"extension": <name>, "state": {...}}.
-    # An extension this parser cannot verify — unknown name,
-    # malformed entry, unreadable state — is NEVER silently passed:
+    # An extension this parser cannot verify, unknown name,
+    # malformed entry, unreadable state, is NEVER silently passed:
     # it is flagged for REVIEW (score -5, passed unchanged) so the
     # verdict stays honest. The known trap names below still fail
     # outright. Extension data must never crash the check.
@@ -438,23 +438,23 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
         pass  # classic SPL mint: no extensions key at all
     elif not isinstance(extensions, list):
         _ext_flag("Token-2022 extensions data unreadable "
-                  "(unverified — review)")
+                  "(unverified, review)")
     else:
         for ext in extensions:
             try:
                 if not isinstance(ext, dict):
                     _ext_flag("Token-2022 extension entry unreadable "
-                              "(unverified — review)")
+                              "(unverified, review)")
                     continue
                 name = ext.get("extension")
                 if not isinstance(name, str) or not name:
                     _ext_flag("Token-2022 extension entry unreadable "
-                              "(unverified — review)")
+                              "(unverified, review)")
                     continue
                 state = ext.get("state")
                 if not isinstance(state, dict):
                     _ext_flag("Token-2022 extension entry unreadable "
-                              "(unverified — review)")
+                              "(unverified, review)")
                     state = {}
                 ext_names.append(name)
                 if name == "permanentDelegate":
@@ -473,7 +473,7 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
                     st = state.get("state")
                     if not isinstance(st, str):
                         _ext_flag("Token-2022 default account state "
-                                  "unreadable (unverified — review)")
+                                  "unreadable (unverified, review)")
                     elif st.lower() == "frozen":
                         fails.append(
                             "Token-2022 new accounts frozen by "
@@ -491,7 +491,7 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
                                 % (bps / 100.0))
                     else:
                         _ext_flag("Token-2022 transfer fee unreadable "
-                                  "(unverified — review)")
+                                  "(unverified, review)")
                 elif name == "mintCloseAuthority":
                     if state.get("mintCloseAuthority"):
                         flags.append(
@@ -501,10 +501,10 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
                         "Token-2022 confidential transfer mint")
                 elif name not in _KNOWN_SAFE_EXTENSIONS:
                     _ext_flag("Token-2022 extension %r unrecognized "
-                              "(unverified — review)" % name)
+                              "(unverified, review)" % name)
             except Exception:
                 _ext_flag("Token-2022 extension entry unreadable "
-                          "(unverified — review)")
+                          "(unverified, review)")
                 continue
 
     # 2) Largest token accounts + their owners.
@@ -539,7 +539,7 @@ def _check_inner(mint: str, timeout: float) -> Dict[str, Any]:
     for i, a in enumerate(accounts):
         # RAW amounts on both sides: mint info's `supply` is raw, and
         # uiAmount (decimal-adjusted) against it understates every
-        # share by 10^decimals — the first live test read 0.0% for
+        # share by 10^decimals, the first live test read 0.0% for
         # every holder because of exactly that mismatch.
         amt = _f(a.get("amount"))
         if amt <= 0:

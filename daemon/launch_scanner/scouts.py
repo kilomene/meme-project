@@ -1,4 +1,4 @@
-"""Scout engine (Phase 3, user decision 2026-10-09 — judgment mode).
+"""Scout engine (Phase 3, user decision 2026-10-09, judgment mode).
 
 Tiny paper entries (default 0.01 SOL) on proof-passing EARLY coins
 (pre-confirmation), so the bot is already inside when a runner
@@ -7,29 +7,29 @@ the existing launch pipeline; the ``scout`` tag keeps the books
 separate so scout performance is measurable on its own.
 
 Judgment-mode qualification (the Friday verdict earned no gates):
-  (a) safety score >= 1/100 with no hard-gate failures — the same bar
+  (a) safety score >= 1/100 with no hard-gate failures, the same bar
       as the early card that triggers the scout (re-checked here,
       defense in depth);
-  (b) the holder-concentration proof check must not FAIL — a fail
+  (b) the holder-concentration proof check must not FAIL, a fail
       blocks the scout, "unknown" is allowed at scout size (tiny stake
       = tiny risk). The LP check is dead (0% coverage, ignored); the
       distribution check is WATCH-only (never fires, not gated on).
 
 Controls (all ``degen.*`` knobs):
   scout_enabled, scout_size_sol (0.01), scout_max_open (10),
-  scout_daily_loss_budget_sol (0.05 — halts NEW scouts for the day),
+  scout_daily_loss_budget_sol (0.05, halts NEW scouts for the day),
   scout_cooldown_hours (6.0, per-coin).
 
 Kill criterion (the math is the boss): with 0.01 SOL scouts and a -30%
 stop, the ~2% that run must average ~14.5x gross for breakeven.
 ``weekly_summary()`` reports count / closes / avg winner multiple
-from the journal + fills — measurement only, no auto-kill.
+from the journal + fills, measurement only, no auto-kill.
 
 Safety: scouts ride the PROVEN exit machinery (two-tier + profit-lock
 v2) via ``_paper_enter`` with ``tag="scout"``, respect the broker kill
 switch (``submit_order`` raises when engaged), and compose with
 ``max_positions`` and the 4/hour instant cap (scouts only fire after a
-published early card — they can never exceed the alert rate).
+published early card, they can never exceed the alert rate).
 
 Never raises into the scanner loop. Pure logic + cheap local reads.
 """
@@ -98,7 +98,7 @@ def _safety_ok(report: Optional[Dict[str, Any]], degen: Any) -> Tuple[bool, str]
     """Defense-in-depth re-check of the early-card safety bar.
 
     The scout only ever fires after a published ``launch.early`` card,
-    which already passed ``_instant_verdict`` — this re-check guards
+    which already passed ``_instant_verdict``, this re-check guards
     the scout path against future refactors that move the hook.
     """
     try:
@@ -189,7 +189,7 @@ def qualify(state: Dict[str, Any], degen: Any, mint: str, chain: str,
         if open_scout_count(state.get("degen_positions")) >= max_open:
             return False, "max open scouts (%d)" % max_open, rec
 
-        # Daily scout loss budget — halts NEW scouts, never closes.
+        # Daily scout loss budget, halts NEW scouts, never closes.
         budget = _f(_cfg(degen, "scout_daily_loss_budget_sol", 0.05), 0.05)
         if budget > 0:
             try:
@@ -234,12 +234,12 @@ def _journal_closes(db_path: str, since_ts: float
     """position.closed journal rows for scout-tagged tickets since ts.
 
     Reads the persistent delivery journal (``journal``, kind='event'),
-    NOT the drainable ``event_queue`` — the health monitor deletes
+    NOT the drainable ``event_queue``, the health monitor deletes
     queue rows as it syncs them to the Worker, so the queue can go
     blind silently and must never be the record of close events.
     Journal rows wrap the event in
     ``{'kind': 'event', 'payload': {...}}``; legacy rows carry the
-    event flat — both shapes are handled.
+    event flat, both shapes are handled.
     """
     out: List[Dict[str, Any]] = []
     try:
@@ -295,7 +295,7 @@ def weekly_summary(db_path: str, fills_path: str,
                    now: Optional[float] = None) -> Dict[str, Any]:
     """Lightweight scout ledger: closes, winners, avg winner multiple.
 
-    Measurement only — no auto-kill. Multiples come from fills.jsonl
+    Measurement only, no auto-kill. Multiples come from fills.jsonl
     (CLOSE price / BUY price per ticket); tickets without both sides
     count in closes/pnl but not in the multiple average.
     """

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Tests for the 2026-11-21 security fixes (audit follow-up).
 
-Plain script — run directly with the venv python, one suite at a time:
+Plain script, run directly with the venv python, one suite at a time:
     python3 tests/test_security_fixes.py
 
-Covers (no network, no real secrets — every secret-shaped value below
+Covers (no network, no real secrets, every secret-shaped value below
 is built at runtime from parts, never written out as a literal, so
 this file itself stays clean under the push guard):
   * HIGH-1: push guard patterns match synthetic keypair arrays, UUID
@@ -71,7 +71,7 @@ def _join(parts, sep="-"):
 
 
 # ----------------------------------------------------------------------
-# HIGH-1 — push guard
+# HIGH-1, push guard
 # ----------------------------------------------------------------------
 def test_guard():
     pr = _load_push_repo()
@@ -121,7 +121,7 @@ def test_guard():
     self_bytes = open(os.path.abspath(__file__), "rb").read()
     check("guard: this test file does not match", not has_secret(self_bytes))
     # Deliberate omission (audit 2026-11-21): a bare 88-char base58
-    # string is NOT flagged — it is indistinguishable from a public
+    # string is NOT flagged, it is indistinguishable from a public
     # transaction signature, and the tree legitimately holds those.
     check("guard: bare 88-char base58 is not flagged (omitted by design)",
           not has_secret(bytes([65]) * 88))
@@ -140,7 +140,7 @@ def test_guard():
 
 
 # ----------------------------------------------------------------------
-# MEDIUM-2 — curl argv carries no key
+# MEDIUM-2, curl argv carries no key
 # ----------------------------------------------------------------------
 class _FakeProc:
     def __init__(self, returncode=0, stdout=b"", stderr=b""):
@@ -217,7 +217,7 @@ def test_curl_argv_no_key():
 
 
 # ----------------------------------------------------------------------
-# LOW-2 — confirm code length
+# LOW-2, confirm code length
 # ----------------------------------------------------------------------
 def test_confirm_code_len():
     check("confirm: CONFIRM_CODE_LEN is 8",
@@ -229,7 +229,7 @@ def test_confirm_code_len():
 
 
 # ----------------------------------------------------------------------
-# MEDIUM-1 — /repair
+# MEDIUM-1, /repair
 # ----------------------------------------------------------------------
 CHAT, USER = 6883056760, 111222333
 WRONG_CHAT, WRONG_USER = 999888777, 444555666
@@ -328,7 +328,7 @@ def test_repair():
 
 
 # ----------------------------------------------------------------------
-# MEDIUM-3 — verify before save; 0600 pid-unique tmp
+# MEDIUM-3, verify before save; 0600 pid-unique tmp
 # ----------------------------------------------------------------------
 def test_sethelius_verify_first():
     home = tempfile.mkdtemp(prefix="secfixes-helius-")
@@ -406,7 +406,7 @@ def test_sethelius_verify_first():
 
 
 # ----------------------------------------------------------------------
-# LOW-1 — _post_json strips the query string from logs
+# LOW-1, _post_json strips the query string from logs
 # ----------------------------------------------------------------------
 def test_post_json_redacts_query():
     records = []
@@ -441,7 +441,7 @@ def test_post_json_redacts_query():
 
 
 # ----------------------------------------------------------------------
-# LOW-3 — killswitch-check redacts the token
+# LOW-3, killswitch-check redacts the token
 # ----------------------------------------------------------------------
 def test_killswitch_check_redact():
     home = tempfile.mkdtemp(prefix="secfixes-ks-")
@@ -486,7 +486,7 @@ def test_killswitch_check_redact():
 
 
 # ----------------------------------------------------------------------
-# LOW-4 — .gitignore
+# LOW-4, .gitignore
 # ----------------------------------------------------------------------
 def test_gitignore():
     lines = [ln.strip() for ln in

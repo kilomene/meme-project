@@ -2,18 +2,18 @@
 
 Two-stage pipeline:
 
-  1. CANDIDATE — loose detection (fresh launch, velocity spike,
+  1. CANDIDATE, loose detection (fresh launch, velocity spike,
      graduation, DexScreener boost). No alert, no trade. Just tracked.
-  2. CONFIRMED — only when sustained, multi-poll evidence proves real
+  2. CONFIRMED, only when sustained, multi-poll evidence proves real
      demand. Everything else is dropped silently.
 
 Confirmation requires ALL of:
-  * momentum   — mcap up >= gain_mult from first sighting AND price
+  * momentum, mcap up >= gain_mult from first sighting AND price
                  rising in >= rising_polls CONSECUTIVE polls
                  (sustained climb, not a one-poll wick)
-  * volume     — 5-minute volume >= min_m5_volume_usd (real money moving)
-  * liquidity  — >= min_liquidity_usd (tradable, harder to rug)
-  * buy pressure — 5m buys >= min_buys_m5 and buys/sells >= min ratio
+  * volume, 5-minute volume >= min_m5_volume_usd (real money moving)
+  * liquidity, >= min_liquidity_usd (tradable, harder to rug)
+  * buy pressure, 5m buys >= min_buys_m5 and buys/sells >= min ratio
                  (demand, not distribution)
 
 Rejection (silent drop):
@@ -21,7 +21,7 @@ Rejection (silent drop):
   * no DexScreener pair after max_no_pair_polls (can't analyze it)
   * confirm_window_minutes passes without confirming (went nowhere)
 
-Pure logic — no I/O, fully unit-testable. The daemon feeds it
+Pure logic, no I/O, fully unit-testable. The daemon feeds it
 DexScreener pair stats each cycle.
 """
 
@@ -108,11 +108,11 @@ class RunnerJudge:
         if mcap > _f(cand.get("peak_mcap")):
             cand["peak_mcap"] = mcap
         if mcap < _f(cand.get("peak_mcap")) * 0.4:
-            return REJECT  # rugged / died — drop silently
+            return REJECT  # rugged / died, drop silently
 
         # Cadence guard: the daemon throttles pair-stats refreshes (~30s)
         # while the judge runs every cycle. A cached/duplicate observation
-        # (identical price AND mcap) must be neutral — it must NOT reset
+        # (identical price AND mcap) must be neutral, it must NOT reset
         # the rising streak, or real runners can never confirm.
         prev_price = _f(cand.get("last_price"))
         if (prev_price > 0 and price == prev_price
@@ -154,7 +154,7 @@ def upside_band(mcap_usd: float) -> str:
     if mcap_usd <= 0:
         return "n/a"
     if mcap_usd < 50_000:
-        return "micro-cap — 10x = $%.0fk" % (mcap_usd * 10 / 1000)
+        return "micro-cap, 10x = $%.0fk" % (mcap_usd * 10 / 1000)
     if mcap_usd < 300_000:
-        return "small-cap — 10x = $%.1fM" % (mcap_usd * 10 / 1_000_000)
-    return "mid-cap — 10x = $%.1fM" % (mcap_usd * 10 / 1_000_000)
+        return "small-cap, 10x = $%.1fM" % (mcap_usd * 10 / 1_000_000)
+    return "mid-cap, 10x = $%.1fM" % (mcap_usd * 10 / 1_000_000)

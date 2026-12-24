@@ -1,4 +1,4 @@
-"""Mimic-edge2 lane — faster TWAP (4/poll + 8/poll below 0.90x),
+"""Mimic-edge2 lane, faster TWAP (4/poll + 8/poll below 0.90x),
 engine policy, killswitch registration, roster/watchdog wiring.
 Plain script: run with the repo venv python (never pytest). Uses
 a temp FOREX_AGENT_HOME so no live ledger, killswitch state, or

@@ -1,18 +1,18 @@
-"""Liquidity mirage detection — MEASUREMENT/DISPLAY ONLY (safe batch 2).
+"""Liquidity mirage detection, MEASUREMENT/DISPLAY ONLY (safe batch 2).
 
 The trick: liquidity appears (a big add, a "locked" claim, depth that
-looks safe) and vanishes around buys — the pool looks deep when you
+looks safe) and vanishes around buys, the pool looks deep when you
 enter and shallow when you try to leave.
 
-Detection: from pool liquidity snapshots (ts, liquidity_usd) — read
-from the in-memory fingerprint series, no extra HTTP — flag a
+Detection: from pool liquidity snapshots (ts, liquidity_usd), read
+from the in-memory fingerprint series, no extra HTTP, flag a
 MIRAGE when liquidity spikes >= spike_mult (default 3.0x) over the
 trailing median and collapses back below 1.5x median within
 collapse_minutes (default 30), while volume stays flat (so it wasn't
 a real inflow driven by trading).
 
 DISPLAY ONLY: a "🌊 liquidity mirage?" warning line, rendered ONLY
-when a mirage is actually detected — quiet otherwise. Never gates,
+when a mirage is actually detected, quiet otherwise. Never gates,
 never scores, never touches exits. Never raises; a dead module never
 affects the scan cycle.
 """
@@ -118,7 +118,7 @@ def assess(degen: Any, observations: Any) -> Dict[str, Any]:
 def card_line(degen: Any, observations: Any) -> Optional[str]:
     """Warning line, rendered ONLY on a detected mirage.
 
-    Quiet otherwise — a warning that fires on "unknown" would be
+    Quiet otherwise, a warning that fires on "unknown" would be
     noise. Never gates.
     """
     try:

@@ -5,18 +5,18 @@ Two phantom-entry guards from the pumpfun-bonkfun-bot reference
 (docs/listeners-and-geyser.md; verify_create_log_gate.py,
 verify_logs_listener_skips_failed_tx.py):
 
-1. meta.err gating — a CreateEvent can survive in a REVERTED
+1. meta.err gating, a CreateEvent can survive in a REVERTED
    transaction's logs, and reverted transactions still carry
    token balances. Any parse that reads a transaction's logs or
    balances must refuse the transaction when meta.err is not
    None. A reverted create never becomes a candidate, a reverted
    oldest-tx never names a deployer, a reverted migration tx
    never prices an entry. Missing meta is UNKNOWN, not success:
-   fail closed (refuse) — a load-balanced node may not have the
+   fail closed (refuse), a load-balanced node may not have the
    tx yet, and treating "not seen" as "succeeded" is how
    phantom closes are born.
 
-2. Whole-line log matching — match "Program log: Instruction:
+2. Whole-line log matching, match "Program log: Instruction:
    Create" as a WHOLE line. Substring matching also matches
    CreateTokenAccount / CreatePool / CreateFeeSharingConfig, so
    a pool-create log would be misread as a token create. Route
@@ -29,7 +29,7 @@ CREATE_LOG_LINE = "Program log: Instruction: Create"
 
 
 def _meta_of(tx):
-    """The meta dict of a getTransaction result — or the dict
+    """The meta dict of a getTransaction result, or the dict
     itself when a bare meta was passed. None when unreadable."""
     try:
         if not isinstance(tx, dict):
@@ -51,7 +51,7 @@ def tx_succeeded(tx):
     ``tx`` is a getTransaction result (or its meta dict). True
     exactly when meta is a dict AND meta.get("err") is None.
     Missing meta, a non-dict meta, or any err value (including a
-    dict err) is NOT success — fail closed. Never raises."""
+    dict err) is NOT success, fail closed. Never raises."""
     meta = _meta_of(tx)
     if meta is None:
         return False
@@ -76,7 +76,7 @@ def whole_line_match(logs, target):
     """True when target appears as a WHOLE log line.
 
     ``logs`` is meta.logMessages (a list of strings) or None.
-    Equality per line — never substring: "Program log:
+    Equality per line, never substring: "Program log:
     Instruction: Create" must not match "Program log:
     Instruction: CreateTokenAccount". Never raises."""
     try:
@@ -111,7 +111,7 @@ def log_messages(tx):
     """meta.logMessages as a list, or [] when absent/unreadable.
 
     Never raises. Callers route on the returned lines with
-    whole_line_match — never with ``in`` on a joined blob."""
+    whole_line_match, never with ``in`` on a joined blob."""
     try:
         if not isinstance(tx, dict):
             return []

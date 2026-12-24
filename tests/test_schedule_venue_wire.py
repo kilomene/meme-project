@@ -184,7 +184,7 @@ check("scan_once: COLD main-loop scan skipped, reason journaled",
       res.get("scan_skipped") is not None
       and res.get("scan_mode") == "REST")
 # fresh_only=True is never gated: the same cold lane proceeds
-# (empty feed, so nothing opens — but no scan_skipped either).
+# (empty feed, so nothing opens, but no scan_skipped either).
 out2 = {"stream": 0, "pools": 0, "watching": 0, "opened": 0,
         "skipped": 0, "dead": 0, "select_rejected": 0,
         "select_reasons": {}}
@@ -195,7 +195,7 @@ check("scan_once: fire-first loop never gated",
 # Backfill bypass (regression: 2026-11-21 the FULL 5s cadence
 # skipped a backfill scan and lost a fresh entry). A COLD lane
 # that is NOT bleeding (win rate 20%, last 5 closes all wins)
-# would REST on the schedule gate — but a scan carrying gt_rows
+# would REST on the schedule gate, but a scan carrying gt_rows
 # must reach the filter stage anyway. The evaluator is patched
 # so no RPC is attempted.
 _reset_sched()

@@ -1,4 +1,4 @@
-"""Tests for FIX A — digest honesty & coverage.
+"""Tests for FIX A, digest honesty & coverage.
 
 Covers:
   * tier split correctness: items_safe = top 15 by safety score,
@@ -185,7 +185,7 @@ class NoSilentDropsTests(unittest.TestCase):
         for m in queued_mints:
             self.assertIn(m, dump)
         # After the flush: the card's tiers cover 30 of the 40, with an
-        # honest footer — nothing silently dropped from the card.
+        # honest footer, nothing silently dropped from the card.
         card = _flush(state, _degen())
         tier_mints = ({d["mint"] for d in card["items_safe"]}
                       | {d["mint"] for d in card["items_fresh"]})
@@ -293,7 +293,7 @@ class DigestPauseSwitchTests(unittest.TestCase):
     """early_digest_enabled switch.
 
     2026-10-02: user paused the digest (firehose).
-    2026-10-09: user decision (miss-catch rebuild) — the digest is back
+    2026-10-09: user decision (miss-catch rebuild), the digest is back
     as the honest WATCH lane: only re-scored >= 25 coins, cap-tripped
     tier-1 cards, and the strict lanes. The switch itself still works;
     only the YAML default flipped.
@@ -344,7 +344,7 @@ class DigestPauseSwitchTests(unittest.TestCase):
 
     def test_yaml_default_is_enabled_after_rebuild(self):
         # Miss-catch rebuild (user decision 2026-10-09): the digest is
-        # the honest WATCH lane again — strict re-score bar, compact,
+        # the honest WATCH lane again, strict re-score bar, compact,
         # never a firehose. The pause switch still works (see
         # test_disabled_drops_queue_silently); only the default flipped.
         import yaml

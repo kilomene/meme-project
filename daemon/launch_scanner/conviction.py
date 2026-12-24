@@ -15,9 +15,9 @@ closes; lessons log bands):
   * mcap <$50k wins 57.9% (+$30,855, n=1,418); $50-250k is dead
     weight (+$19, n=411); $1M+ wins 30.3% (-$1,846, n=145).
   * deployer 1-2 launches wins 72.9% (+$8,079, n=258); 0 launches
-    wins 28.1% (-$894, n=242) — the lessons log.
+    wins 28.1% (-$894, n=242), the lessons log.
   * fast entries (age <=30s) +$7,974/281 (69.0%) vs slow
-    -$789/219 (28.3%) — the lessons log.
+    -$789/219 (28.3%), the lessons log.
   * bear_score >=40 is confounded with Rule A (old coins score
     bearish); it only ever subtracts, never blocks alone.
 
@@ -45,7 +45,7 @@ Tiers:
 Gate: BLOCK/SKIP reject (conviction_block / conviction_skip),
 WEAK reviews (conviction_review), STANDARD/STRONG pass
 (conviction_standard / conviction_strong). The gate NEVER
-weakens the existing filters or Rule A — it runs only AFTER
+weakens the existing filters or Rule A, it runs only AFTER
 they pass, so it can only remove entries, never add one.
 
 Pure Python, stdlib only. Every public function never raises.

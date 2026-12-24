@@ -1,4 +1,4 @@
-"""``/check <CA>`` — lane-visibility lookup (2026-10-25).
+"""``/check <CA>``, lane-visibility lookup (2026-10-25).
 
 Read-only: answers whether any paper lane entered a given mint, and
 what happened to the position. This closes the visibility gap the
@@ -137,7 +137,7 @@ def check_mint(mint, home=None):
                    _fmt_price(p.get("entry_price")), peak_s))
     if not hits:
         return (
-            "❌ Not in our paper book — no lane entered %s.\n"
+            "❌ Not in our paper book, no lane entered %s.\n"
             "Checked: %s."
             % (mint, ", ".join(checked) if checked else "no ledgers readable"))
     return "🔍 %s\n%s" % (mint, "\n".join(hits))

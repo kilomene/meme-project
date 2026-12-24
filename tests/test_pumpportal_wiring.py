@@ -38,7 +38,7 @@ class QualifyPumpPortalTest(unittest.TestCase):
             "logstream")
 
     def test_migration_qualifies_like_logstream(self):
-        # A graduation carries no USD mcap on the WS event — it must
+        # A graduation carries no USD mcap on the WS event, it must
         # NOT be held to the "graduated" mcap floor; the judge prices
         # it from the new pool's DexScreener stats.
         c = parse_migration({
@@ -81,7 +81,7 @@ class NoteMigrationTest(unittest.TestCase):
             state, "MIGMINT1", {"migration_pool": "pumpswap"})
         rec = milestones.tracked(state)["MIGMINT1"]
         self.assertEqual(rec["migration_pool"], "pumpswap")
-        # The anchor is untouched — annotation only, no retracking.
+        # The anchor is untouched, annotation only, no retracking.
         self.assertEqual(rec["anchor"], 50000.0)
 
     def test_unknown_mint_is_noop(self):

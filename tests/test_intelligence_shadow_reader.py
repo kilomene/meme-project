@@ -3,7 +3,7 @@
 live-wiring follow-up).
 
 Covers daemon/intelligence/signals/shadow_reader.py:
-  * the standalone loader guard (veto.py is refused — it has
+  * the standalone loader guard (veto.py is refused, it has
     relative imports that only resolve inside the monolith;
     conviction / regime / instant_safety load without importing
     daemon.launch_scanner);
@@ -70,7 +70,7 @@ check("loader: loading them did NOT import the monolith package",
       and "daemon.launch_scanner.veto" not in sys.modules
       and "daemon.launch_scanner.conviction" not in sys.modules)
 
-# --- veto translator (results only — veto_check is never called) ---------
+# --- veto translator (results only, veto_check is never called) ---------
 obs = SR.veto_observation({"passed": False,
                            "vetoes": ["wash_trade"],
                            "flags": [], "details": {}})
@@ -205,7 +205,7 @@ check("close: filters + conviction + band pass on good values",
       and by_name["conviction"]["outcome"] == "pass"
       and by_name["deployer_band"]["outcome"] == "pass")
 check("close: veto + safety are unknown (nothing stamped on a "
-      "close — never invented)",
+      "close, never invented)",
       by_name["veto"]["outcome"] == "unknown"
       and by_name["instant_safety"]["outcome"] == "unknown")
 check("close: every observation carries verification provenance",

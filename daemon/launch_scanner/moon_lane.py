@@ -4,26 +4,26 @@
 The experiment isolates ONE variable against grad_raw: the final-leg
 exit (the moon bag). Everything else is grad_raw, copied exactly:
 
-- Buys EVERY pump.fun graduation — no safety check, no veto, no
+- Buys EVERY pump.fun graduation, no safety check, no veto, no
   runner rule, no score. Detection is the LIVE PumpPortal migration
   stream + GeckoTerminal 60s backfill over a 30-min window, with
   grad_raw's FIRE-FIRST migration-tx pricing, dedupe-ever, and
   $100 paper bankroll as the only volume limit (NO daily cap).
 - Cost model copied EXACTLY from grad_raw: honest (adverse) fills,
-  venue fees, cost gate — so the comparison is clean.
+  venue fees, cost gate, so the comparison is clean.
 - THE ONLY DIFFERENCES (the experiment):
   (a) final-leg trail 30% -> 50%: the last 25% rides on a 50%
       trailing stop from its peak instead of 30%;
   (b) NO 24h time stop: TIME_STOP_H is float("inf") on this
       instance only, so the hygiene backstop never fires. (None
       would crash grad.py's `TIME_STOP_H * 3600` arithmetic, so
-      infinity is the clean disable — same semantics, no crash.)
+      infinity is the clean disable, same semantics, no crash.)
   Legs A (50%@2x) and B (25%@3x) and the -50% hard stop are
   EXACTLY grad_raw's. Leg-C close records still carry grad.py's
-  hardcoded reason label "leg_c_trail_30pct" — label only; the
+  hardcoded reason label "leg_c_trail_30pct", label only; the
   executed trail is 0.50 (see tests/test_moon_lane.py).
 - STAKE: $1 per coin (new-lane standard). grad_raw's $25 CEO
-  override is deliberately NOT applied — raw dollars are not
+  override is deliberately NOT applied, raw dollars are not
   comparable across lanes, so the verdict compares expectancy per
   close and win rate (stake-independent metrics).
 - PRE-REGISTERED VERDICT (stamped into the ledger header): at 100
@@ -32,13 +32,13 @@ exit (the moon bag). Everything else is grad_raw, copied exactly:
   Head-to-head vs grad_raw is reported on expectancy/close and
   win rate, never raw dollars. grad_raw's closes list is capped
   at the latest 500, so same-window comparisons must respect it.
-- NO cards in v1 — measurement only, like grad_raw v1.
+- NO cards in v1, measurement only, like grad_raw v1.
 
 Implementation: grad.py's engine loaded as an ISOLATED module
 instance via importlib, with lane policy overridden on that
 instance only (LEG_C_TRAIL, TIME_STOP_H, ledger, lane, stake).
 The gated lane, grad_raw, and grad_select module instances are
-untouched — lanes run in separate processes with separate state.
+untouched, lanes run in separate processes with separate state.
 
 Paper only. Nothing here touches real money, keys, or wallets.
 Free-only: PumpPortal public stream + GeckoTerminal/DexScreener.
@@ -114,10 +114,9 @@ CHAIN = "solana"
 
 BANKROLL_START = 100.00
 NOTIONAL_USD = 1.00       # new-lane standard; grad_raw's $25 CEO
-                           # override is deliberately NOT applied —
-                           # cross-lane comparison uses expectancy/
+                           # override is deliberately NOT applied, # cross-lane comparison uses expectancy/
                            # close and win rate, never raw dollars
-MAX_OPEN = 150            # headroom only — the bankroll binds first
+MAX_OPEN = 150            # headroom only, the bankroll binds first
 DAILY_ENTRY_CAP = 100000  # NO daily cap by design; bankroll is the limit
 MAX_GRAD_AGE_S = 1800.0   # 30-min window (backfill must survive GT lag)
 VERDICT_SAMPLE_CLOSES = 100
@@ -130,8 +129,7 @@ _GRAD_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 def _no_safety_gate(mint):
     """The defining policy of this lane: there is NO safety gate.
-    Signature matches grad._safety_ok. Returns a pass with no report
-    — the entry snapshot therefore honestly shows no safety data."""
+    Signature matches grad._safety_ok. Returns a pass with no report, the entry snapshot therefore honestly shows no safety data."""
     return True, "", None, False
 
 
@@ -155,7 +153,7 @@ def _preregistration():
         "terms": {
             "notional_usd": NOTIONAL_USD,
             "max_open": MAX_OPEN,
-            "daily_entry_cap": None,  # none — bankroll-bound by design
+            "daily_entry_cap": None,  # none, bankroll-bound by design
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "runner_rule_applies": False,
             "safety_gate": "NONE (grad_raw's no-gate graduation game, "
@@ -176,7 +174,7 @@ def _preregistration():
 def make_engine():
     """Load grad.py as a fresh, isolated module and override its lane
     policy for the MOON lane. The gated lane's own module instance is
-    never touched. Never raises on import shape — grad.py's deps are
+    never touched. Never raises on import shape, grad.py's deps are
     resolved by its own import block."""
     spec = importlib.util.spec_from_file_location("moon_engine",
                                                   _GRAD_PY)
@@ -219,7 +217,7 @@ def migration_to_candidate(item, now=None):
         extra = item.get("extra") or {}
         dex = str(extra.get("migration_pool") or "").lower()
         # Venue aliases (2026-10-23 repair): live PumpPortal payloads
-        # say "pump-amm" for PumpSwap — normalize here too so a raw
+        # say "pump-amm" for PumpSwap, normalize here too so a raw
         # (unparsed-by-pumpportal.py) item still folds. Fail closed on
         # anything genuinely unknown.
         if dex in ("pump-amm", "pump-fun-amm"):
@@ -238,7 +236,7 @@ def migration_to_candidate(item, now=None):
             "pool_address": str(extra.get("market_id") or ""),
             # FIRE-FIRST: real PumpPortal payloads carry NO market_id
             # and NO price fields (762 recorded migrations, 2026-10-23:
-            # market_cap_sol always 0, market_id always empty) — but
+            # market_cap_sol always 0, market_id always empty), but
             # the payload's signature identifies the migration
             # transaction, whose own balances price the entry.
             "migration_sig": str(extra.get("signature") or ""),
@@ -252,7 +250,7 @@ def migration_to_candidate(item, now=None):
 
 def _stamp_detection(engine, mint, source, ff=None):
     """Record HOW this entry was detected (stream vs backfill) and
-    that no gate applied, on the open position — so the two entry
+    that no gate applied, on the open position, so the two entry
     classes can be scored separately at verdict time. `ff` (optional)
     stamps the FIRE-FIRST price provenance: entry_price_source plus
     the payload price fields, or the fallback reason when the
@@ -288,10 +286,9 @@ def _stamp_detection(engine, mint, source, ff=None):
 # ---- FIRE-FIRST: migration-transaction instant entry -----------------
 # Baseline measured 2026-10-23 from this lane's own ledger (228
 # stream-stamped entries, P5 stamps): entry - migration median
-# 101.0s (p90 265.7s). Decomposition: (a) drain wait median 83.3s —
-# the daemon's single loop is saturated by sequential exit-quote
+# 101.0s (p90 265.7s). Decomposition: (a) drain wait median 83.3s, # the daemon's single loop is saturated by sequential exit-quote
 # polling, so stream items sit in the feed queue; (b) decide queue
-# median 4.4s (p90 49.1s) — candidates are considered serially and
+# median 4.4s (p90 49.1s), candidates are considered serially and
 # each pays (c) tape + quote round-trips, median 3.3s (p90 5.9s,
 # max 13.5s: DexScreener pairs fetch, tape fallback, a 2.0s retry
 # sleep). FIRE-FIRST removes (c) for stream candidates and the
@@ -301,7 +298,7 @@ def _stamp_detection(engine, mint, source, ff=None):
 # PumpPortal payload carries no usable price data (762 recorded
 # migrations: market_cap_sol always 0, market_id always empty), and
 # the PumpSwap pool address cannot be derived from the mint (the
-# pool creator varies per pool — verified against 35 real pairs).
+# pool creator varies per pool, verified against 35 real pairs).
 # But the payload's signature names the migration transaction, and
 # that transaction's post-token-balances ARE the new pool's initial
 # reserves: the account that ends the tx holding both the mint and
@@ -317,8 +314,7 @@ def _stamp_detection(engine, mint, source, ff=None):
 # live quote is fetched through the ORIGINAL quote path; the
 # deviation is journaled into the position's entry_features
 # (payload_verify). Deviation > FF_DEVIATION_FLAG_PCT, or no live
-# quote obtainable inside the verification window, sets entry_dq —
-# a data-quality flag ONLY: history is never rewritten and exits
+# quote obtainable inside the verification window, sets entry_dq, # a data-quality flag ONLY: history is never rewritten and exits
 # keep working off live quotes exactly as before.
 
 FF_TOTAL_SUPPLY = 1_000_000_000.0   # pump.fun fixed total supply
@@ -331,7 +327,7 @@ FF_VERIFY_TRIES = 3
 FF_VERIFY_PER_SCAN = 2              # bound the work per scan cycle
 _FF_VERIFY_LOCK = threading.Lock()
 # Canonical wSOL mint (Phase 2): the single source of truth is
-# daemon/solana_ids.py — never redefine the literal here.
+# daemon/solana_ids.py, never redefine the literal here.
 try:
     from daemon import solana_ids as _solana_ids
 except ImportError:  # bare-file import without the repo root on path
@@ -371,7 +367,7 @@ def _ff_parse_tx_price(res, mint, sol_usd=0.0):
     Never raises."""
     try:
         # meta.err gate (2026-11-17, Batch 3): a reverted
-        # migration tx still carries token balances — pricing it
+        # migration tx still carries token balances, pricing it
         # would invent a phantom entry price. Refuse reverted
         # AND unknown (missing meta) txs alike.
         if not _txg.tx_succeeded(res):
@@ -469,7 +465,7 @@ def _ff_install(engine):
     """Install the fire-first wrappers on ONE raw engine instance.
 
     The wrappers serve the migration-tx price ONLY while scan_once
-    holds an entry context (_ff_ctx) for that exact mint — a window
+    holds an entry context (_ff_ctx) for that exact mint, a window
     of milliseconds around that candidate's consider call. Every
     other caller (exit polling via the daemon's price_fn, retries
     through the main loop, the gated lane's separate module
@@ -508,7 +504,7 @@ def _ff_install(engine):
 def _ff_build_ctx(engine, cand):
     """Entry context for one fresh stream candidate. Returns a ctx
     dict always (info=None + why when the instant path cannot price
-    this candidate — the caller then runs the classic path and the
+    this candidate, the caller then runs the classic path and the
     why is journaled on any entry that results). On success the
     candidate's pool_address is filled from the migration tx when
     the payload left it empty. Never raises."""
@@ -543,7 +539,7 @@ def _ff_register_pending(engine, mint, info, entry_ts):
 
 def _ff_sweep_pending(engine, now):
     """Re-register verification for payload-priced positions that
-    still lack a verdict — the pending set is in-memory, the ledger
+    still lack a verdict, the pending set is in-memory, the ledger
     is durable, and this VM reboots: without the sweep a restart
     would silently drop verifications. Never raises."""
     try:
@@ -571,7 +567,7 @@ def _ff_stamp_verify(engine, mint, verdict):
     """Write a payload_verify verdict into the open position (its
     entry_features ride into the close record at finalize), or into
     the close record when the position already exited. entry_dq is
-    set on dq_* verdicts. Flag only — nothing is rewritten and no
+    set on dq_* verdicts. Flag only, nothing is rewritten and no
     exit path reads it. Never raises."""
     try:
         dq = str(verdict.get("status") or "").startswith("dq")
@@ -666,7 +662,7 @@ def scan_once(engine, feed=None, gt_rows=None, now=None,
     items (births + migrations) for observers like the dossier
     builder. `fresh_only` (FIRE-FIRST: the daemon's stream-wake
     thread) restricts entry attempts to candidates drained in THIS
-    call — watchlist retries stay the main loop's business, at the
+    call, watchlist retries stay the main loop's business, at the
     main loop's cadence. Returns counters. Never raises."""
     out = {"stream": 0, "pools": 0, "watching": 0, "opened": 0,
            "skipped": 0, "dead": 0}
@@ -685,13 +681,13 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("moon scan: lane halted by killswitch "
-                           "— no entries (exits still run)")
+                           ", no entries (exits still run)")
             return out
     except Exception:
         pass
 
     # FIRE-FIRST: post-entry payload verification (bounded). Main-
-    # loop scans only — the stream-wake thread's fresh_only scans
+    # loop scans only, the stream-wake thread's fresh_only scans
     # never pay verification latency ahead of a fresh entry.
     if not fresh_only:
         _ff_verify_pending(engine, now)
@@ -733,7 +729,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
             if mint in d["watchlist"]:
                 # Pool-address merge (2026-10-23): an empty pool
                 # address blocks entry (phantom guard). A later row
-                # (GT backfill) may carry the real pool — merge it in
+                # (GT backfill) may carry the real pool, merge it in
                 # without disturbing the first-detection stamp, so a
                 # stream row that arrived without market_id does not
                 # cost the lane a real graduation.
@@ -763,7 +759,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     ff_ready = getattr(engine, "_ff_installed", False)
     # FIRE-FIRST: entry contexts for this cycle's stream candidates
     # are built BEFORE the consider loop, in parallel when a drain
-    # brings a burst — each build is one RPC round-trip and serial
+    # brings a burst, each build is one RPC round-trip and serial
     # builds would re-queue the burst behind its own fetches.
     ff_ctxs = {}
     if ff_ready and fresh_mints:
@@ -788,7 +784,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
         if fresh_only and mint not in fresh_mints:
             continue
         # A candidate drained from the stream in THIS cycle gets its
-        # prebuilt entry context — the consider call below then
+        # prebuilt entry context, the consider call below then
         # prices from the migration transaction (no tape call, no
         # DexScreener quote chain) and fills the pool address the
         # payload never carries. Any failure leaves the classic path

@@ -3,7 +3,7 @@
 Free, stdlib-only, never raises. Answers one question for the card:
 "is this pool's liquidity provably out of anyone's hands?"
 
-How it checks (Uniswap-V2-style pools only — the pair contract IS the
+How it checks (Uniswap-V2-style pools only, the pair contract IS the
 ERC-20 LP token there):
 
     eth_call totalSupply()          on the pair contract
@@ -14,18 +14,18 @@ ERC-20 LP token there):
 
 Concentrated-liquidity pools (Uniswap V3/V4, Aerodrome Slipstream) have
 no LP token at all, so there is nothing to verify on-chain without a
-paid indexer — the badge says so honestly instead of guessing.
+paid indexer, the badge says so honestly instead of guessing.
 
 Design notes:
   - Display-only. This NEVER gates a card: "unverified" is not "bad",
     and locker-held LP (Unicrypt/TeamFinance/...) also counts as locked
-    but is not auto-checked in v1 — the badge says "unverified", not
+    but is not auto-checked in v1, the badge says "unverified", not
     "unlocked". Absence of a lock remains a safety-pipeline concern,
     not a card-blocker.
   - Runs at most ~1/day per feed (only for the winning candidate, after
     all gates pass), so free public RPCs are fine. curl-first through
     the VM egress proxy (same quirk as safety.py), urllib fallback.
-  - Every failure mode returns {"status": "unverified"} — a card with
+  - Every failure mode returns {"status": "unverified"}, a card with
     no badge info is better than a crashed feed.
 """
 
@@ -55,7 +55,7 @@ _V2_DEXES = {
 # Base endpoints are intermittently unreachable from this network
 # (egress-level: on 2026-10-18 all 8 candidates below timed out on a
 # live probe while api.hyperliquid.xyz stayed reachable). The list is
-# deliberately wide — _v2_burned_share tries each with 1 retry and stays
+# deliberately wide, _v2_burned_share tries each with 1 retry and stays
 # fail-soft, so a dead endpoint only costs its timeouts. Re-probe live
 # before reordering "fastest-first".
 _RPCS = {
@@ -180,7 +180,7 @@ def check_lp_lock(chain: str, dex_id: str, pair_address: str,
             # Concentrated-liquidity pool: no LP token exists, nothing to
             # verify without an indexer. Honest "n/a", not a guess.
             return {"status": "na",
-                    "detail": "concentrated-liquidity pool — no LP token"}
+                    "detail": "concentrated-liquidity pool, no LP token"}
         if not _ADDR_RE.match(pair):
             return {"status": "unverified",
                     "detail": "LP lock unverified (no pair address)"}
@@ -192,7 +192,7 @@ def check_lp_lock(chain: str, dex_id: str, pair_address: str,
             return {"status": "locked",
                     "detail": "LP burned %.0f%%" % (100 * share)}
         # NOTE: locker-held LP (Unicrypt etc.) also counts as locked but is
-        # not auto-checked in v1 — "unverified" is honest, not "unlocked".
+        # not auto-checked in v1, "unverified" is honest, not "unlocked".
         return {"status": "unverified",
                 "detail": "LP lock unverified (%.0f%% burned)" % (100 * share)}
     except Exception as exc:  # fail-soft: never break card flow

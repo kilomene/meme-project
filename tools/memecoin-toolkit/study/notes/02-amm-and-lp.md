@@ -1,4 +1,4 @@
-# AMM and LP Lock Checks — study notes
+# AMM and LP Lock Checks, study notes
 
 ## Core ideas (teach-back: explain it as if teaching a smart beginner; the actual concepts from THIS toolkit, with its real numbers/thresholds)
 
@@ -18,12 +18,12 @@ central lesson is that they are not the same number:
 
 The default fee is 25 bps, taken from the input side of the swap.
 A `Pool` is frozen; swaps return a new pool, so a sequence of
-trades must be threaded through successive states — exactly like
+trades must be threaded through successive states, exactly like
 the bonding-curve lab, and exactly like reality.
 
 On the LP side: whoever provides liquidity receives LP tokens.
 If the deployer still holds those LP tokens in their own wallet,
-they can withdraw the pool's assets at any moment — the classic
+they can withdraw the pool's assets at any moment, the classic
 rug. LP counts as "secured" only when it is burned (destroyed) or
 held by a locker contract. LP in the deployer wallet is reported
 but never counted as secured, whatever the deployer promises [S].
@@ -31,10 +31,10 @@ but never counted as secured, whatever the deployer promises [S].
 The verdict rule: secured ≥ threshold → `"locked"` (default
 threshold 90.0%); otherwise `"unlocked"`. And there is a third
 verdict beginners forget: `"unverifiable"`, returned with
-passed=False whenever data is missing or contradictory — a None
+passed=False whenever data is missing or contradictory, a None
 supply, burn balance, or locker list, a non-positive supply, or
 balances that together claim more than 100% of supply. Missing
-data is never a guessed "locked" — and it is not "unlocked"
+data is never a guessed "locked", and it is not "unlocked"
 either, because "unlocked" is a positive claim too [S].
 
 Two supporting ideas round out the lab. Impermanent loss prices
@@ -51,7 +51,7 @@ Constant-product quote with fee on the input [S]:
     amount_out   = reserve_out × in_after_fee
                    / (reserve_in + in_after_fee)
 
-Exact-out inverse — gross input needed for an exact output [S]:
+Exact-out inverse, gross input needed for an exact output [S]:
 
     in_after_fee = reserve_in × amount_out
                    / (reserve_out − amount_out)
@@ -64,10 +64,8 @@ negative [S].
 Impact vs slippage, for an x-in trade [S]:
 
     spot_out        = amount_x_in × (reserve_y / reserve_x)
-    price_impact %  = 100 × (spot_out_at_zero_fee_fill gap)
-                      — curve movement alone
-    slippage %      = 100 × (spot_out − actual_out) / spot_out
-                      — fee included; always ≥ impact
+    price_impact %  = 100 × (spot_out_at_zero_fee_fill gap), curve movement alone
+    slippage %      = 100 × (spot_out − actual_out) / spot_out, fee included; always ≥ impact
 
 Hand values pinned by tests: impact is 50% when amount_in equals
 the input reserve, 20% at a quarter of it [S]. With a fee, k
@@ -108,13 +106,13 @@ fee 25 bps [S]:
   0.99% / 1.24%; 10 SOL → 9.09% / 9.30%; 50 SOL → 33.33% /
   33.44%. Watch slippage sit just above impact throughout.
 - Min-out guard: demanding 9,975.246912 out for the 1 SOL swap is
-  refused — actual output 9,876.482091 is below min_out.
+  refused, actual output 9,876.482091 is below min_out.
 - LP verdicts: 95% burned → locked (95.0% ≥ 90%). 50% secured
   with the rest deployer-held → unlocked. Missing supply →
   unverifiable, secured n/a.
-- Sandwich: deep pool (100 SOL) — victim normally gets 9,876,
+- Sandwich: deep pool (100 SOL), victim normally gets 9,876,
   sandwiched 9,495, extra loss 3.86%, attacker profit +0.0290
-  SOL. Thin pool (10 SOL) — normally 9,070, sandwiched 6,398,
+  SOL. Thin pool (10 SOL), normally 9,070, sandwiched 6,398,
   extra loss 29.46%, attacker profit +0.3052 SOL.
 
 Boundary fixtures from the tests: exactly 90% secured is locked;
@@ -123,7 +121,7 @@ a locker balance tipping 89.9% to exactly 90.0% flips the verdict;
 unverifiable; a custom threshold flips the same 60%-secured
 fixture between locked and unlocked [S].
 
-## Trap log (numbered T1, T2, … — the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
+## Trap log (numbered T1, T2, …, the failure modes/misconceptions this toolkit exists to catch, each 1–3 lines)
 
 - T1. Conflating impact and slippage. Impact is curve shape;
   slippage is the trader's real cost including the fee. A min-out
@@ -131,7 +129,7 @@ fixture between locked and unlocked [S].
 - T2. Counting deployer-held LP as locked. A promise is not a
   burn. Deployer LP is reported, never counted as secured.
 - T3. Returning "unlocked" when data was never fetched. Missing
-  locker data is unverifiable with passed=False — fail-closed,
+  locker data is unverifiable with passed=False, fail-closed,
   distinct from a measured unlock.
 - T4. Trusting totals that exceed supply. Balances summing past
   100% of LP supply are a contradiction → unverifiable.
@@ -139,24 +137,23 @@ fixture between locked and unlocked [S].
   swap must run on the state the previous swap left (the
   sandwich sim makes the cost of forgetting this visible).
 - T6. Assuming depth doesn't matter at the same spot price. The
-  thin pool's sandwich loss is 29.46% vs 3.86% deep — spot is
+  thin pool's sandwich loss is 29.46% vs 3.86% deep, spot is
   the same, the danger is not.
 - T7. Expecting a round trip to break even. Fees plus impact
   guarantee a loss; any backtest showing a gain has a bug.
 - T8. Trying to buy the whole reserve. Exact-out quotes at or
-  beyond the reserve raise — the curve never fully drains.
+  beyond the reserve raise, the curve never fully drains.
 
 ## Source flags (mark key claims [S] = proven in the toolkit's own tests/source, [R] = reasoned/derived here, [M] = mirrors live-bot practice per the README)
 
 - Quote formula, 25 bps default, impact hand values (50% at
-  in == reserve), IL = −20% at r = 4 and r = 0.25: [S] — pinned
+  in == reserve), IL = −20% at r = 4 and r = 0.25: [S], pinned
   by the 45-test suite.
 - ≥90% secured rule, deployer exclusion, unverifiable shapes:
-  [S] — including the 120%-claims contradiction case.
-- Demo numbers (9,876.5 out, sandwich 3.86% vs 29.46%): [S] —
-  verbatim captured output.
+  [S], including the 120%-claims contradiction case.
+- Demo numbers (9,876.5 out, sandwich 3.86% vs 29.46%): [S], verbatim captured output.
 - The same ≥90% / fail-closed shape gating live locked-liquidity
-  cards, and honest-fill quoting for paper entries: [M] — per
+  cards, and honest-fill quoting for paper entries: [M], per
   README; the lab shares no code with the live bot.
 
 ## One-paragraph verdict (what this toolkit proves and what it does NOT prove)
@@ -165,7 +162,7 @@ This toolkit proves the mechanics of post-graduation trading:
 constant-product quotes in both directions (exact-in and
 exact-out), the impact/slippage split, multi-hop compounding,
 impermanent loss, sandwich cost as a function of depth, and a
-fail-closed LP-lock verdict at a 90% default threshold — all
+fail-closed LP-lock verdict at a 90% default threshold, all
 hand-checked in 45 tests [S]. It does not prove any real pool is
 safe: locker balances here are synthetic inputs, a "locked"
 verdict is only as good as the on-chain data fed in, and the lab

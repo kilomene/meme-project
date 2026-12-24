@@ -3,20 +3,20 @@
 This module holds every rule that keeps a chat interface to a trading bot
 from becoming an attack surface:
 
-* **Pairing / allowlist** — exactly one Telegram chat and one Telegram user
+* **Pairing / allowlist**, exactly one Telegram chat and one Telegram user
   may ever command the bot. Pairing happens from the first ``/start`` (the
   user proves possession of the chat); optional hard-coded allowlists via
   environment override it. Every other chat/user is ignored and audited.
-* **Replay protection** — every processed Telegram ``update_id`` is recorded
+* **Replay protection**, every processed Telegram ``update_id`` is recorded
   in durable daemon state; redelivered updates are dropped silently.
-* **Alert deduplication** — every journal ``event_id`` fanned out as an
+* **Alert deduplication**, every journal ``event_id`` fanned out as an
   alert is recorded; restarts never re-send an alert.
-* **Two-step confirmation** — every mutating command (trade / close /
+* **Two-step confirmation**, every mutating command (trade / close /
   kill-switch release) parks a pending intent with a short-lived single-use
   code; execution only happens on an explicit ``/confirm <code>`` (or the
   inline button) from the paired chat within the TTL.
-* **Rate limiting** — per-chat token buckets keep floods and loops cheap.
-* **Fail closed** — malformed, expired, or unauthorized commands are
+* **Rate limiting**, per-chat token buckets keep floods and loops cheap.
+* **Fail closed**, malformed, expired, or unauthorized commands are
   refused; nothing in this module can enable live/mainnet trading (no such
   command exists, and the words "live"/"mainnet" are refused explicitly).
 
@@ -78,7 +78,7 @@ class SecurityContext:
     def matches_env_allowlist(self, chat_id: Any, user_id: Any) -> bool:
         """True only when the env allowlist is configured AND this
         requester matches every allowlist value that is set. With no
-        allowlist configured nobody matches — /repair is never open."""
+        allowlist configured nobody matches, /repair is never open."""
         env_chat, env_user = self._env_allowlist()
         if not env_chat and not env_user:
             return False

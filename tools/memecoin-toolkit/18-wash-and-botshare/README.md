@@ -1,25 +1,25 @@
 # Wash & Bot-Share Detection (lab)
 
-A from-scratch, pure-stdlib lab for the manipulation detectors that run over a token's early trade stream: wash trading (the same wallets round-tripping volume to fake demand), bot share (transactions showing machine patterns), and bump farming (repeated dust buys meant to push a token up a trending list). Everything here is synthetic — no network, no live bot code, no real token data — so every share can be checked by hand and every failure mode can be exercised safely.
+A from-scratch, pure-stdlib lab for the manipulation detectors that run over a token's early trade stream: wash trading (the same wallets round-tripping volume to fake demand), bot share (transactions showing machine patterns), and bump farming (repeated dust buys meant to push a token up a trending list). Everything here is synthetic, no network, no live bot code, no real token data, so every share can be checked by hand and every failure mode can be exercised safely.
 
 ## What it does
 
-Module `wash.py` — one frozen dataclass, `Trade(wallet, side, amount_sol, ts=0.0, slot=None)`, plus stream functions over lists of trades:
+Module `wash.py`, one frozen dataclass, `Trade(wallet, side, amount_sol, ts=0.0, slot=None)`, plus stream functions over lists of trades:
 
-- `Trade(...)` — a single synthetic trade. Fail-closed: construction raises `ValueError` on an empty wallet, a side other than `"buy"`/`"sell"`, a non-positive/`None` amount, a negative timestamp, or a negative slot.
-- `total_volume(trades) -> float` / `trade_count(trades) -> int` / `distinct_wallets(trades) -> int` — stream basics. All stream functions raise `ValueError` on `None` or empty input rather than returning a plausible-looking zero.
-- `wallet_volumes(trades) -> dict` — `{wallet: (buy_volume, sell_volume)}`.
-- `roundtrip_volume(trades) -> float` — summed over wallets as `2 * min(buy, sell)`: the round-tripped part of each wallet's flow, both legs counted.
-- `wash_share(trades) -> float` — round-trip volume / total volume, in `[0, 1]`. Pure one-sided buying scores 0; a stream where every wallet buys and sells the same size scores 1.
-- `is_tiny(amount_sol) -> bool` — strictly below 0.10 SOL. Raises `ValueError` on non-positive input.
-- `bot_like_mask(trades) -> list[bool]` — a trade is bot-like when *any* bot pattern holds: tiny size (< 0.10 SOL), a high-frequency wallet (≥ 8 trades in the stream), or a crowded slot (≥ 3 trades sharing one slot; `None` slots never cluster).
-- `bot_share(trades) -> float` — the *count* share of bot-like transactions. This is a NEGATIVE signal only: `negative_signal_score(trades) -> float` maps it to a penalty in `[-100, 0]` and can never go positive.
-- `bot_volume_share(trades) -> float` — the volume-weighted counterpart, which can diverge sharply from the count share (one whale trade plus nine dust bots: 90% by count, < 1% by volume).
-- `bump_mask(trades) -> list[bool]` / `bump_share(trades) -> float` — a bump trade is a small buy (< 0.10 SOL) from a wallet with ≥ 3 such small buys; small *sells* never count.
-- `same_slot_clusters(trades) -> int` — number of slots carrying ≥ 3 trades.
-- `toxicity_score(trades) -> float` — combined burden in `[0, 100]`: `50·wash + 30·bot + 20·bump`, capped at 100.
-- `flags_for(wash, bot, bump) -> list[str]` — threshold flags `WASH_SKEW` (≥ 0.40), `BOT_SWARM` (≥ 0.50), `BUMP_FARM` (≥ 0.50); a share exactly *at* the threshold flags. Raises `ValueError` on shares outside `[0, 1]`.
-- `assess(trades, min_trades=10) -> dict` — the fingerprint verdict, with fail-open semantics: `None` or fewer than `min_trades` trades returns `{"status": "unknown", "flags": [], ...}` with all shares `None` — missing data is **never a pass and never a veto**. Only a sufficiently large stream can return `"clean"` (fires nothing) or `"flagged"`.
+- `Trade(...)`, a single synthetic trade. Fail-closed: construction raises `ValueError` on an empty wallet, a side other than `"buy"`/`"sell"`, a non-positive/`None` amount, a negative timestamp, or a negative slot.
+- `total_volume(trades) -> float` / `trade_count(trades) -> int` / `distinct_wallets(trades) -> int`, stream basics. All stream functions raise `ValueError` on `None` or empty input rather than returning a plausible-looking zero.
+- `wallet_volumes(trades) -> dict`, `{wallet: (buy_volume, sell_volume)}`.
+- `roundtrip_volume(trades) -> float`, summed over wallets as `2 * min(buy, sell)`: the round-tripped part of each wallet's flow, both legs counted.
+- `wash_share(trades) -> float`, round-trip volume / total volume, in `[0, 1]`. Pure one-sided buying scores 0; a stream where every wallet buys and sells the same size scores 1.
+- `is_tiny(amount_sol) -> bool`, strictly below 0.10 SOL. Raises `ValueError` on non-positive input.
+- `bot_like_mask(trades) -> list[bool]`, a trade is bot-like when *any* bot pattern holds: tiny size (< 0.10 SOL), a high-frequency wallet (≥ 8 trades in the stream), or a crowded slot (≥ 3 trades sharing one slot; `None` slots never cluster).
+- `bot_share(trades) -> float`, the *count* share of bot-like transactions. This is a NEGATIVE signal only: `negative_signal_score(trades) -> float` maps it to a penalty in `[-100, 0]` and can never go positive.
+- `bot_volume_share(trades) -> float`, the volume-weighted counterpart, which can diverge sharply from the count share (one whale trade plus nine dust bots: 90% by count, < 1% by volume).
+- `bump_mask(trades) -> list[bool]` / `bump_share(trades) -> float`, a bump trade is a small buy (< 0.10 SOL) from a wallet with ≥ 3 such small buys; small *sells* never count.
+- `same_slot_clusters(trades) -> int`, number of slots carrying ≥ 3 trades.
+- `toxicity_score(trades) -> float`, combined burden in `[0, 100]`: `50·wash + 30·bot + 20·bump`, capped at 100.
+- `flags_for(wash, bot, bump) -> list[str]`, threshold flags `WASH_SKEW` (≥ 0.40), `BOT_SWARM` (≥ 0.50), `BUMP_FARM` (≥ 0.50); a share exactly *at* the threshold flags. Raises `ValueError` on shares outside `[0, 1]`.
+- `assess(trades, min_trades=10) -> dict`, the fingerprint verdict, with fail-open semantics: `None` or fewer than `min_trades` trades returns `{"status": "unknown", "flags": [], ...}` with all shares `None`, missing data is **never a pass and never a veto**. Only a sufficiently large stream can return `"clean"` (fires nothing) or `"flagged"`.
 
 `demo.py` runs a clean stream, a wash stream, a bot stream, and the missing-data case through the detectors.
 
@@ -57,13 +57,13 @@ Empty stream correctly rejected: trades must not be empty
 
 ## What this mirrors in the live bot
 
-This mirrors the live bot's manipulation layer: the `toxicity.py` fingerprints (the `BUMP_FARM` / `WASH_SKEW` / `BOT_SWARM`-style patterns measured over early trade streams) and the veto engine's wash-trade check, which treats a high same-wallet round-trip share as hard evidence of manufactured volume. It also mirrors the bot's fingerprint philosophy: these detectors run in measure/fingerprint mode where missing data reads as "unknown" — a token is never cleared *or* condemned on evidence that was never collected — and bot share only ever counts *against* a token, never for it. It is a teaching/checking model of those detectors only; it shares no code with the live bot.
+This mirrors the live bot's manipulation layer: the `toxicity.py` fingerprints (the `BUMP_FARM` / `WASH_SKEW` / `BOT_SWARM`-style patterns measured over early trade streams) and the veto engine's wash-trade check, which treats a high same-wallet round-trip share as hard evidence of manufactured volume. It also mirrors the bot's fingerprint philosophy: these detectors run in measure/fingerprint mode where missing data reads as "unknown", a token is never cleared *or* condemned on evidence that was never collected, and bot share only ever counts *against* a token, never for it. It is a teaching/checking model of those detectors only; it shares no code with the live bot.
 
 ## Self-exam
 
 1. Why is wash volume for one wallet `2 * min(buy, sell)` rather than the wallet's total volume, and what does a wallet that only buys contribute?
 2. Why can bot share by transaction count and bot share by volume tell opposite stories about the same stream, and which one does the toxicity score use?
 3. A stream has 9 trades, all obvious wash round-trips. Why does `assess` still return `"unknown"`, and why is that the safe answer in *both* directions?
-4. The high-frequency bot pattern flags every trade from a wallet with ≥ 8 trades — including its large, ordinary-looking ones. What false positive does that create, and why is the pattern still useful?
-5. Why must bot share be a negative-only signal — what would go wrong if a scoring system ever *rewarded* a stream for bot-like activity?
+4. The high-frequency bot pattern flags every trade from a wallet with ≥ 8 trades, including its large, ordinary-looking ones. What false positive does that create, and why is the pattern still useful?
+5. Why must bot share be a negative-only signal, what would go wrong if a scoring system ever *rewarded* a stream for bot-like activity?
 6. A bump farmer splits dust buys across 20 wallets, 2 buys each. Which detector here goes blind, and what stream feature would you add to catch it?

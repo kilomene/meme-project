@@ -183,8 +183,7 @@ def get_json(url, timeout=DEFAULT_TIMEOUT, tries=8,
             delay = backoff_base * (2 ** min(attempt, 4)) + random.uniform(0, 1.0)
             time.sleep(delay)
 
-    # urllib exhausted: last-resort curl fallback (egress proxy quirk —
-    # urllib intermittently drops bodies that curl fetches fine).
+    # urllib exhausted: last-resort curl fallback (egress proxy quirk, # urllib intermittently drops bodies that curl fetches fine).
     _curl = _curl_json(url, timeout, hdrs)
     if _curl is not None:
         _record_success(host)

@@ -1,4 +1,4 @@
-"""Mimic lane — launch filter, candidate conversion, engine policy,
+"""Mimic lane, launch filter, candidate conversion, engine policy,
 killswitch registration, roster/watchdog wiring. Plain script: run
 with the repo venv python (never pytest). Uses a temp
 FOREX_AGENT_HOME so no live ledger, killswitch state, or verdict

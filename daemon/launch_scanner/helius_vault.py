@@ -7,15 +7,15 @@ feed those files, so a fresh key handed over through secure entry
 can never reach the bot. This module is the bridge: it obtains a
 short-lived surrogate (``hsurr:*``) for ``custom.helius`` from
 authd and builds the Helius RPC URL with the surrogate as the
-``api-key`` query parameter — the placement the credential is
-registered with — exactly as the connector CLI does. Sentinel/authd
+``api-key`` query parameter, the placement the credential is
+registered with, exactly as the connector CLI does. Sentinel/authd
 replace the surrogate with the real key on approved egress; the
 raw key never enters this process, a log line, or a file.
 
-STATUS — QUERY-PARAM SWAP PROVEN 2026-11-22 (supersedes BLOCKED 2026-11-18):
+STATUS, QUERY-PARAM SWAP PROVEN 2026-11-22 (supersedes BLOCKED 2026-11-18):
   A Helius ``getHealth`` call carrying the surrogate URL returned
   HTTP 200, result ok (first ~02:02 PST, reproduced the same
-  morning) — the egress proxy DOES swap query-param surrogates.
+  morning), the egress proxy DOES swap query-param surrogates.
   The 2026-11-18 HTTP 401 was therefore almost certainly the
   stored ``custom.helius`` credential being invalid/stale at the
   time (a fresh vault key was wired in 2026-11-20), not a missing
@@ -24,12 +24,12 @@ STATUS — QUERY-PARAM SWAP PROVEN 2026-11-22 (supersedes BLOCKED 2026-11-18):
   provider echoes the received credential, so a broken path-segment
   swap and a wrong/inactive key cannot be distinguished here.
   This module is still NOT wired into the live path:
-  ``reserves.rpc`` keeps disk keys — wiring it in is a router
+  ``reserves.rpc`` keeps disk keys, wiring it in is a router
   decision, not a swap problem. Never work around this by
   extracting or handling the raw key in any form.
 
 Fail-soft throughout: any failure returns None and callers fall
-back to disk keys. This module never performs HTTP itself — it
+back to disk keys. This module never performs HTTP itself, it
 only builds a URL; the HTTP call is made by the paced
 ``reserves.rpc``. Never logs a URL (it carries the surrogate).
 """
@@ -81,14 +81,14 @@ def vault_surrogate_url(base: str = HELIUS_RPC_BASE):
     """Helius RPC URL carrying a vault surrogate, or None.
 
     None means: no helper, no vault credential, or the surrogate
-    could not be issued — callers must fall back to disk keys.
+    could not be issued, callers must fall back to disk keys.
     The returned URL carries only the ``hsurr:*`` surrogate, never
     a raw key. Never raises; never logs the URL."""
     helper = _load_helper()
     if helper is None:
         _warn_once("no-helper",
                    "helius_vault: dynamic_credentials helper "
-                   "unavailable — vault auth disabled, disk keys "
+                   "unavailable, vault auth disabled, disk keys "
                    "in use")
         return None
     try:
@@ -96,7 +96,7 @@ def vault_surrogate_url(base: str = HELIUS_RPC_BASE):
             base, CREDENTIAL_NAME, allowed_hosts=ALLOWED_HOSTS)
     except Exception as exc:
         _warn_once("issue-failed",
-                   "helius_vault: surrogate issuance failed (%s) — "
+                   "helius_vault: surrogate issuance failed (%s), "
                    "vault auth disabled, disk keys in use"
                    % type(exc).__name__)
         return None

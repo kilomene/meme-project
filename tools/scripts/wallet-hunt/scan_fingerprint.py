@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""scan_fingerprint.py — scan the REPAIRED buyer sets (originals + v1 sidecars)
+"""scan_fingerprint.py, scan the REPAIRED buyer sets (originals + v1 sidecars)
 for the friend's fingerprint and near misses:
   strict: window net in [4.2M, 5.8M] AND gross >= 4.2M AND sol_spent in
           [1.2, 4.0]  (his ~4.97M KIMCHI @ ~2.24 SOL, held)
   loose:  window net in [4.0M, 6.2M] regardless of SOL (SOL attribution is
-          unreliable in routed/bundle txs) — 'held' judged by net ~= gross
+          unreliable in routed/bundle txs), 'held' judged by net ~= gross
           (no net selling inside the window)
 Also reports any loose/strict wallet's presence in the other coins' sets.
 Uses diff_v1.build(True) so conventions match funding_candidates.py exactly.

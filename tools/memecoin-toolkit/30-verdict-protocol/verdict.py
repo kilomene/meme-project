@@ -141,7 +141,7 @@ def decide(lane: LaneRecord, gates: Gates) -> Verdict:
         return Verdict("KILL", lane.name, reasons)
     # 2. Insufficient sample for any verdict -> refuse, keep measuring.
     if lane.closes < MIN_N_ANY_VERDICT:
-        reasons.append(f"sample too small: {lane.closes} closes < {MIN_N_ANY_VERDICT} minimum — verdict refused")
+        reasons.append(f"sample too small: {lane.closes} closes < {MIN_N_ANY_VERDICT} minimum, verdict refused")
         reasons.append(f"full verdict needs {REQUIRED_N_FULL} closes (35% vs 30% WR separation)")
         return Verdict("KEEP-MEASURING", lane.name, reasons)
     # 3. Deep negative expectancy at sufficient kill sample -> KILL/halt.
@@ -153,9 +153,9 @@ def decide(lane: LaneRecord, gates: Gates) -> Verdict:
     if lane.expectancy < 0 and lane.closes < REQUIRED_N_FULL:
         reasons.append(f"negative expectancy {lane.expectancy:+.3f} but only {lane.closes} closes (< {REQUIRED_N_FULL} full / kill needs {MIN_N_KILL} at deep-negative)")
         if lane.closes < MIN_N_KILL:
-            reasons.append("below kill sample — keep measuring before any kill call")
+            reasons.append("below kill sample, keep measuring before any kill call")
             return Verdict("KEEP-MEASURING", lane.name, reasons)
-        reasons.append("negative but not deep-negative — fix entries/exits, re-measure")
+        reasons.append("negative but not deep-negative, fix entries/exits, re-measure")
         return Verdict("KEEP-FIXING", lane.name, reasons)
     # 5. Fund-eligible: ALL gates green AND full sample AND positive expectancy.
     if gates.all_green():
@@ -173,9 +173,9 @@ def decide(lane: LaneRecord, gates: Gates) -> Verdict:
     red = gates.red_gates()
     reasons.append(f"red gates: {', '.join(red)}")
     if lane.expectancy > 0:
-        reasons.append(f"expectancy positive ({lane.expectancy:+.3f}) — fix the red gates, do not fund yet")
+        reasons.append(f"expectancy positive ({lane.expectancy:+.3f}), fix the red gates, do not fund yet")
     else:
-        reasons.append(f"expectancy {lane.expectancy:+.3f} — no funding case until gates and expectancy agree")
+        reasons.append(f"expectancy {lane.expectancy:+.3f}, no funding case until gates and expectancy agree")
     return Verdict("KEEP-FIXING", lane.name, reasons)
 
 

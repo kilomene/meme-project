@@ -18,7 +18,7 @@ stop, 24h time stop, F2. Own ledger (watcher_v2_ledger.json), own
 killswitch lane ('watcher_v2'), fresh 100-close verdict. v1 is
 untouched and still runs to its own verdict.
 
-Paper only. NO Telegram cards — smart-watcher already sends them.
+Paper only. NO Telegram cards, smart-watcher already sends them.
 Nothing here touches real money or keys.
 """
 
@@ -51,7 +51,7 @@ def _preregistration():
         "terms": {
             "notional_usd": _eng.NOTIONAL_USD,
             "max_open": _eng.MAX_OPEN,
-            "daily_entry_cap": None,  # none — bankroll-bound by design
+            "daily_entry_cap": None,  # none, bankroll-bound by design
             "candidate_source": "smart-watcher convergence fires on "
                                 "the signal bus (source "
                                 "'smart-watcher', >= 2 independent "

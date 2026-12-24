@@ -19,7 +19,7 @@ daemon/launch_scanner/grad_select.py:
   * throttle: two calls inside the check window send at most once.
 No network: DexScreener lookup and the Telegram send are stubbed.
 The trading engine is a fake ledger dict; no lane code runs.
-Plain script — run directly, not via pytest.
+Plain script, run directly, not via pytest.
 """
 import json
 import os

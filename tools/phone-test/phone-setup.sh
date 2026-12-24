@@ -7,7 +7,7 @@
 #   1. Installs Python (if missing) and the ONE package the live
 #      trader needs: solders (Solana signing).
 #   2. Creates ~/.forex-agent/live/
-#   3. Creates a FRESH dedicated wallet (keypair.json, 0600) — ONLY
+#   3. Creates a FRESH dedicated wallet (keypair.json, 0600), ONLY
 #      if one does not already exist. It NEVER overwrites an
 #      existing wallet. The secret never leaves this phone and is
 #      never printed.
@@ -26,7 +26,7 @@ LIVE_DIR="$HOME/.forex-agent/live"
 mkdir -p "$LIVE_DIR"
 KEYFILE="$LIVE_DIR/keypair.json"
 if [ -f "$KEYFILE" ]; then
-  echo "Wallet already exists at $KEYFILE — keeping it, NOT overwriting."
+  echo "Wallet already exists at $KEYFILE, keeping it, NOT overwriting."
 else
   python3 - "$KEYFILE" <<'PYEOF'
 import json, os, sys
@@ -42,10 +42,10 @@ PYEOF
 fi
 MARKER="$LIVE_DIR/deployment.json"
 if [ -f "$MARKER" ]; then
-  echo "Deployment marker already exists at $MARKER — keeping it."
+  echo "Deployment marker already exists at $MARKER, keeping it."
 else
   printf '{\n  "machine": "phone-termux",\n  "armed": false\n}\n' > "$MARKER"
-  echo "Wrote $MARKER (armed: false — dry-run only for now)."
+  echo "Wrote $MARKER (armed: false, dry-run only for now)."
 fi
 echo ""
 echo "NEXT STEPS:"

@@ -2,7 +2,7 @@
 
 _http_get_json prefers curl (reliable through this VM's MITM egress
 proxy) and falls back to stdlib urllib. All network interaction is
-mocked — these tests never touch the network.
+mocked, these tests never touch the network.
 """
 
 import io

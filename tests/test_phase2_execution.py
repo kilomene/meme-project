@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 tests (plain script — run with the repo venv python,
+"""Phase 2 tests (plain script, run with the repo venv python,
 never pytest):
 
     ~/workspace/Forex-agent/.venv/bin/python tests/test_phase2_execution.py

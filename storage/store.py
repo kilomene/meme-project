@@ -1,6 +1,6 @@
 """Local SQLite persistence for the forex-agent subsystem.
 
-This is the LOCAL store (TARGET_ARCHITECTURE.md §5) — it is NOT the Worker
+This is the LOCAL store (TARGET_ARCHITECTURE.md §5), it is NOT the Worker
 D1 schema. It holds risk state, the kill-switch latch, the event queue, the
 audit log, and the journal. It must survive Worker/cloud outage: local risk
 controls keep working with no network.
@@ -51,7 +51,7 @@ SCHEMA_VERSION = 1
 BUSY_TIMEOUT_S = 30.0
 
 # Retry budget for journal_add when the DB is locked (2026-10-31): the
-# 30s busy timeout alone was not always enough — 27 daemon-state
+# 30s busy timeout alone was not always enough, 27 daemon-state
 # persist failures were logged on 2026-10-30 alone, all fail-soft but
 # lossy. A failed INSERT/COMMIT leaves nothing written (the _txn guard
 # rolls back), so a retry is a clean re-attempt, never a duplicate.
@@ -86,7 +86,7 @@ class Store:
             self._ensure_schema()
 
     def _current_schema_version(self) -> int:
-        """Read-only version check (shared lock only — backup-safe)."""
+        """Read-only version check (shared lock only, backup-safe)."""
         try:
             row = self._conn.execute("PRAGMA user_version").fetchone()
             return int(row[0]) if row else 0
@@ -137,8 +137,8 @@ class Store:
         """Write-transaction guard: roll back on ANY failure.
 
         Python's sqlite3 opens an implicit transaction on the first write
-        statement; if anything fails before commit() — including commit()
-        itself raising 'database is locked' after the busy timeout — the
+        statement; if anything fails before commit(), including commit()
+        itself raising 'database is locked' after the busy timeout, the
         transaction stays open and this connection keeps holding the DB
         write lock indefinitely. That single leak wedged every daemon's
         writes until a manual kill -9 (2026-09-29: four incidents in one
@@ -385,7 +385,7 @@ class Store:
     def event_journal_add(self, event_id: str, event: str, severity: str,
                           ts: str, payload: dict) -> int:
         """Record a published event. Duplicate event_id is ignored
-        (INSERT OR IGNORE) — the existing row id is returned. Returns the
+        (INSERT OR IGNORE), the existing row id is returned. Returns the
         journal row id."""
         if not event_id:
             raise ValueError("event_id is required")
@@ -451,7 +451,7 @@ class Store:
         return row["event_id"] if row else None
 
     def event_journal_ack(self, event_id: str) -> int:
-        """Mark `event_id` — and every event recorded at/before it — as
+        """Mark `event_id`, and every event recorded at/before it, as
         acknowledged (cumulative receipt, stream semantics). Returns the
         number of rows marked, or 0 when `event_id` is unknown."""
         ts = _utcnow()
@@ -484,8 +484,7 @@ class Store:
         Deletes rows older than `retention_days`, then caps the table at
         `max_events` newest rows. The bound is on *event_id* order (the
         SSE replay order), so resume_from semantics stay intact: the
-        newest events — the ones a reconnecting consumer asks about —
-        are always kept. Returns {"pruned": n, "remaining": m}.
+        newest events, the ones a reconnecting consumer asks about, are always kept. Returns {"pruned": n, "remaining": m}.
 
         Pruning is config-driven (events.journal_retention_days /
         events.journal_max_events) and runs from the supervisor safety
@@ -520,7 +519,7 @@ class Store:
 
         Record shape: {"request_id", "operation", "decision" (dict),
         "created_at"}. Used by the execution gateway; the first stored
-        decision for a request_id is the original — never overwritten.
+        decision for a request_id is the original, never overwritten.
         """
         with self._lock:
             row = self._conn.execute(

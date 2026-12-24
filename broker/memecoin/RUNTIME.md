@@ -1,10 +1,10 @@
-# Memecoin provider — runtime contract
+# Memecoin provider, runtime contract
 
 `broker/memecoin/` is the multi-chain memecoin broker backend. It is
 **self-contained**: the paper trading engine, fill journal, idempotency
 store and market-data transports all live in this package. There is no
 external bot dependency, and private keys are only ever read at runtime
-from the operator's own machine (see WALLET_SECURITY.md) — the wallet
+from the operator's own machine (see WALLET_SECURITY.md), the wallet
 secret must never leave the operator's custody.
 
 ## Modes
@@ -12,7 +12,7 @@ secret must never leave the operator's custody.
 |                | paper (default) | devnet (testing) | live |
 |----------------|-----------------|------------------|------|
 | Selected by    | `mode: dry_run` (or `DRY_RUN=true`) | `MEMECOIN_DEVNET=true` (+ `MEMECOIN_DEVNET_RPC_URL`, `MEMECOIN_WALLET_PUBKEY`) | `mode: live` (`DRY_RUN=false` / `MODE=live`) |
-| `connect()`    | always succeeds, no credentials | connects to **devnet only**; verifies expected pubkey | **always raises** `BROKER_UNAVAILABLE` — fail-closed by design |
+| `connect()`    | always succeeds, no credentials | connects to **devnet only**; verifies expected pubkey | **always raises** `BROKER_UNAVAILABLE`, fail-closed by design |
 | `submit_order` | virtual fill at the live public quote | real devnet SOL self-transfer + paper ledger; every fill carries its devnet tx signature | unreachable (connect refuses first); raises `BROKER_UNAVAILABLE` defensively |
 | Balance        | virtual SOL, default 10.0 (`memecoin.paper_start_sol`) | real devnet SOL balance (read-only) + virtual ledger | n/a |
 
@@ -23,7 +23,7 @@ doing nothing.
 
 ### Devnet mode (testing only)
 
-`MEMECOIN_DEVNET=true` selects the devnet execution path — the only
+`MEMECOIN_DEVNET=true` selects the devnet execution path, the only
 mode that signs and sends real (devnet) transactions. Design:
 
 * **Devnet-pinned RPC.** `DevnetRPC` refuses any host that is not
@@ -38,13 +38,13 @@ mode that signs and sends real (devnet) transactions. Design:
   devnet; the self-transfer proves the plumbing, not swap correctness.
 * **Jupiter client is future-only.** `execution/jupiter.py` targets the
   mainnet Jupiter v6 API and is deliberately not wired into the devnet
-  path — live/mainnet remains a separate deliberate gate.
+  path, live/mainnet remains a separate deliberate gate.
 
 Manual smoke test: `scripts/devnet-smoke` (requires devnet RPC egress
 and a funded devnet keypair; the Hatch sandbox VM's egress proxy
-blackholes `api.devnet.solana.com` specifically — verified 2026-09-22:
+blackholes `api.devnet.solana.com` specifically, verified 2026-09-22:
 other hosts return 200, devnet RPC hangs and times out, no approval
-pending — so run the smoke test from a machine with direct network
+pending, so run the smoke test from a machine with direct network
 access, e.g. the future VPS).
 
 ### Live prerequisites (necessary, not sufficient)
@@ -61,18 +61,18 @@ Missing 2–3 raises `CONFIG_INVALID` at `connect()`; with 2–4 satisfied,
 
 * **Spot only.** `BUY` spends SOL to open a token position; `SELL`
   reduces open long exposure FIFO; a naked `SELL` (no holdings) is
-  rejected with `INVALID_ORDER` — shorting is unsupported.
+  rejected with `INVALID_ORDER`, shorting is unsupported.
 * **`volume` is denominated in SOL** on both sides (BUY: SOL to spend;
   SELL: SOL worth of tokens to sell).
 * **Fills are priced from live public quotes** (DexScreener token price
   → SOL via the SOL/USD leg). If market data is unreachable, the fill is
-  **refused** with `BROKER_UNAVAILABLE` — paper fills are never priced
+  **refused** with `BROKER_UNAVAILABLE`, paper fills are never priced
   from stale or invented data.
 * Every fill is appended to `fills.jsonl`; `deal_history()` reads back
   from that journal.
 * `account_info()`: `balance` = virtual SOL (realized),
   `equity` = balance + unrealized P/L at live quotes, `currency` = "SOL".
-* `orders()` is always empty — the paper book has no pending orders;
+* `orders()` is always empty, the paper book has no pending orders;
   fills are immediate.
 * `modify_order()` adjusts SL/TP on a paper position (stop triggering is
   not simulated; the exit manager closes positions via `close_position`).
@@ -83,14 +83,14 @@ Missing 2–3 raises `CONFIG_INVALID` at `connect()`; with 2–4 satisfied,
 
 `submit_order` with an `idempotency_key` stores the resulting
 `OrderResult` in `idempotency.json`. A repeated key **replays the
-original result** — the position is never opened twice and the balance
+original result**, the position is never opened twice and the balance
 is never charged twice. Keys are scoped to the data dir.
 
 ## Kill-switch file
 
 If `<data_dir>/killswitch` exists, `submit_order` raises
 `BROKER_UNAVAILABLE` (`detail.reason = "kill_switch_engaged"`).
-Risk-reducing `close_position` calls are **not** blocked — an emergency
+Risk-reducing `close_position` calls are **not** blocked, an emergency
 brake must never trap open positions (core `KillSwitch.close_all()`
 relies on this). This is defense-in-depth alongside the core kill switch
 (`core.execution.kill_switch`, which the gateway checks first): an
@@ -123,13 +123,13 @@ Keyless public endpoints over stdlib `urllib` (no new dependencies):
   The forming candle is dropped (closed-candle contract, same as live).
 
 Any fetch failure degrades to `None` / `BROKER_UNAVAILABLE` with
-`detail.reason = "market_data_unreachable"` — never a fake price.
+`detail.reason = "market_data_unreachable"`, never a fake price.
 
 ## `broker_status()` fields
 
 * `provider`: `"memecoin"`, `mode`: `"paper"` | `"live"`
 * `configured`: a provider is selected (always true here)
-* `reachable`: the paper engine answers (local — always true in paper)
+* `reachable`: the paper engine answers (local, always true in paper)
 * `connected`: `connect()` was called (paper)
 * `account_available`: virtual account readable (paper: true)
 * `market_data_available`: a live SOL quote probe succeeded
@@ -155,7 +155,7 @@ Unknown names are rejected at config load; chains tracked without an
 implemented adapter (sui, aptos) raise a clear "not implemented" error.
 
 * **`solana`** is this adapter's native engine (SOL-settled, described
-  above). `submit_order(req)` — or `chain="solana"` — takes the native
+  above). `submit_order(req)`, or `chain="solana"`, takes the native
   path; `req.volume` is denominated in SOL.
 * **Every other chain** is served by a `ChainAdapter`
   (`broker/memecoin/chains/`): a USDC-settled spot paper book with
@@ -172,7 +172,7 @@ implemented adapter (sui, aptos) raise a clear "not implemented" error.
   chain at once. `chain_status()` returns per-chain fragments;
   `broker_status()` reports the enabled chains in `detail.chains`.
 
-Adding a chain is a one-line `ChainDef` in the registry — no code
+Adding a chain is a one-line `ChainDef` in the registry, no code
 changes.
 
 ## Wallet key pattern
@@ -185,11 +185,11 @@ live path, `memecoin.wallet` selects where a wallet secret is read from
 |---|---|
 | `none` (default) | no key is read |
 | `env` | `MEMECOIN_PRIVATE_KEY_<CHAIN>` (e.g. `MEMECOIN_PRIVATE_KEY_BASE`), fallback `MEMECOIN_PRIVATE_KEY` |
-| `file` | `memecoin.wallet.key_file` (`MEMECOIN_WALLET_KEY_FILE`); the file must be a regular file owned by the operator with mode `0600` or stricter — anything group/world-readable is **refused** |
+| `file` | `memecoin.wallet.key_file` (`MEMECOIN_WALLET_KEY_FILE`); the file must be a regular file owned by the operator with mode `0600` or stricter, anything group/world-readable is **refused** |
 
 Enforced in code: key material never appears in logs, exceptions, or
 `repr` (tested); the key is consulted transiently and never stored.
 Live chain swaps require an armed key **and then still fail closed**
-(`BROKER_UNAVAILABLE`, `live_not_implemented`) — the checks exist so
+(`BROKER_UNAVAILABLE`, `live_not_implemented`), the checks exist so
 misconfiguration is reported honestly, but there is no execution path
 at this stage. Operator guide: `broker/memecoin/WALLET_SECURITY.md`.

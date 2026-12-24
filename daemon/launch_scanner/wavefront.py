@@ -10,7 +10,7 @@ gap first:
 2. ``settle`` joins settled waves (older than 24h) with the milestone
    watch's peak multiples -> forward multiple FROM the wave card.
 3. ``analyze`` proposes trigger-knob adjustments from the settled
-   ledger — proposals only, never applies.
+   ledger, proposals only, never applies.
 
 Pure + dependency-free. Never raises. NOT wired: the daemon would call
 ``record_wave`` where ``launch.second_wave`` publishes and ``settle``
@@ -147,7 +147,7 @@ def settle(state: Dict[str, Any],
 def report(state: Dict[str, Any]) -> Dict[str, Any]:
     """Honest summary of the second-wave lane: signals, settled, hits.
 
-    This is the number the user asked for — is the lane earning a
+    This is the number the user asked for, is the lane earning a
     bigger bet? Never raises.
     """
     try:
@@ -166,7 +166,7 @@ def report(state: Dict[str, Any]) -> Dict[str, Any]:
             "hit_rate": round(hits / n, 3) if n else 0.0,
             "median_forward_mult": round(med, 2),
             "max_forward_mult": round(fwds[-1], 2) if n else 0.0,
-            "verdict": ("unproven — %d settled waves, need %d" % (n, _MIN_SETTLED)
+            "verdict": ("unproven, %d settled waves, need %d" % (n, _MIN_SETTLED)
                         if n < _MIN_SETTLED else
                         ("earning a bigger bet" if hits / n >= 0.3
                          else "not earning a bigger bet")),
@@ -183,7 +183,7 @@ def analyze(degen: Any,
     Compares the 2x-hit rate of waves in the top vs bottom half of each
     trigger dimension (pullback depth, re-gain strength). A knob is
     proposed only when one side clearly outperforms with >= 10 settled
-    waves. Proposals only — same shape as feedback proposals, but this
+    waves. Proposals only, same shape as feedback proposals, but this
     module never writes them anywhere; wiring decides the store.
     Never raises.
     """

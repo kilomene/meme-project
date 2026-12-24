@@ -13,7 +13,7 @@
   "block_time": 1795254121,
   "transaction_version": "legacy",
   "captured_at_utc": "2026-11-22T08:49:39Z",
-  "provider": "daemon/launch_scanner/reserves.py rpc() \u2014 Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (provider for this call was not recorded)",
+  "provider": "daemon/launch_scanner/reserves.py rpc(),  Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (provider for this call was not recorded)",
   "mint": "8bGA7uQRGURruJLacPopiTSJtzS49VvLL7C5yDBpump",
   "kind": "buy",
   "evidence": "Signer BW5FCNbncgs6UsXFcK5g token balance for NOTAI rose by 163,914,309,400 (pre 261,523,723,787 -> post 425,438,033,187) while the PumpSwap pool vault fell by the same amount; WSOL paid to the pool. Legacy transaction."

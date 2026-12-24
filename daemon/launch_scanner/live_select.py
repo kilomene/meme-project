@@ -3,24 +3,24 @@
 
 The paper grad_select lane, but its fills are REAL: entries buy
 $1 of the token on mainnet via Jupiter (MainnetExecutor) and exits
-sell real token legs back to SOL. Everything else — the four
+sell real token legs back to SOL. Everything else, the four
 evidence filters, the ladder (50%@2x / 25%@3x / 25% trail 30% /
--50% stop / 24h), the killswitch lane, the verdict terms — mirrors
+-50% stop / 24h), the killswitch lane, the verdict terms, mirrors
 paper grad_select exactly, so the live ledger differs from paper
 ONLY in that its fills are executed, not modeled.
 
 Hard rules (see live-executor-plan.md):
 - Dry-run by default. Live sends need the deployment marker armed
-  AND executor.arm_live() — both deliberate, both reversible.
+  AND executor.arm_live(), both deliberate, both reversible.
 - This module REFUSES to run on the build VM: make_live_engine
   requires a deployment marker (FOREX_AGENT_HOME/live/
-  deployment.json) — the build VM has none, so connect() fails
+  deployment.json), the build VM has none, so connect() fails
   closed there. The live trader ALSO refuses unless the marker
   names the deployment machine.
 - Paper is untouched: the live ledger lives in its own subdir
   (FOREX_AGENT_HOME/live/live_grad_select_ledger.json) so its
   verdict chain never mixes with paper's, and the engine is a
-  FRESH grad.py instance — paper's module instance is never
+  FRESH grad.py instance, paper's module instance is never
   modified.
 - Exits execute swaps while _poll_exits holds the ledger flock
   (the paper decision code is reused untouched). Single-process
@@ -64,7 +64,7 @@ LAMPORTS_PER_SOL = 1_000_000_000
 
 # On-chain dedupe: refuse an entry when the wallet already holds
 # more than 1% of the expected buy in this token (a previous live
-# buy of the same mint — ledger dedupe should have caught it, but
+# buy of the same mint, ledger dedupe should have caught it, but
 # the chain is the ground truth).
 HELD_MAX_FRAC_OF_BUY = 0.01
 
@@ -87,7 +87,7 @@ def live_ledger_path(home):
 def today_pnl_usd(engine, now=None):
     """Realized P&L of closes whose close_ts falls on the current
     UTC date (same day boundary as grad.py's entries_day). Used by
-    the trader's daily-loss-cap gate. Never raises — an unreadable
+    the trader's daily-loss-cap gate. Never raises, an unreadable
     ledger returns 0.0 (the trader's preflight treats an unreadable
     ledger as its own separate failure)."""
     try:
@@ -124,8 +124,8 @@ def _preregistration():
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "daily_loss_cap_usd": DAILY_LOSS_CAP_USD,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — mirrors paper grad_select)",
-            "veto": "NONE (by design — mirrors paper grad_select)",
+            "safety_gate": "NONE (by design, mirrors paper grad_select)",
+            "veto": "NONE (by design, mirrors paper grad_select)",
             "ladder": "50%@2x / 25%@3x / 25% trail 30% / -50% stop / 24h",
             "execution": "mainnet Jupiter swaps via MainnetExecutor; "
                          "dry-run default; armed only on the "
@@ -138,8 +138,8 @@ def _preregistration():
 # -- executor failure accounting --------------------------------------
 # Skip reasons are NOT failures (the plan: quote rejections are
 # skipped cycles, not fail-streak events). Everything else a swap
-# raises — send failure, confirm timeout, failed simulate, RPC
-# errors — counts. Step 5 halts entries at 5 consecutive.
+# raises, send failure, confirm timeout, failed simulate, RPC
+# errors, counts. Step 5 halts entries at 5 consecutive.
 SKIP_REASONS = frozenset({"no_route", "price_impact_over_cap",
                           "fee_over_cap", "price_impact_unknown"})
 
@@ -178,10 +178,8 @@ class LiveFills:
 
     honest_entry executes the REAL buy swap through the executor
     and returns the executed USD/token price (so the position's
-    token count equals the tokens actually received). Any failure
-    — no route, over-cap impact, failed simulate, dry-run mode,
-    unknown SOL price, unknown decimals, on-chain dedupe hit —
-    returns 0.0, which the paper entry path treats as "bad fill
+    token count equals the tokens actually received). Any failure, no route, over-cap impact, failed simulate, dry-run mode,
+    unknown SOL price, unknown decimals, on-chain dedupe hit, returns 0.0, which the paper entry path treats as "bad fill
     price" and skips WITHOUT opening a position. The swap must
     never be followed by a modeled fill.
 
@@ -205,7 +203,7 @@ class LiveFills:
     def honest_entry(self, quoted, eff_notional, liquidity):
         ctx = self._entry_ctx
         if not ctx or not ctx.get("mint"):
-            logger.warning("live fills: no entry context — refusing")
+            logger.warning("live fills: no entry context, refusing")
             return 0.0
         mint = ctx["mint"]
         ex = self._executor
@@ -229,7 +227,7 @@ class LiveFills:
                     HELD_MAX_FRAC_OF_BUY * expected:
                 logger.warning(
                     "live fills: wallet already holds %.4g of %s "
-                    "on-chain — refusing duplicate buy",
+                    "on-chain, refusing duplicate buy",
                     held_tokens, mint[:12])
                 return 0.0
             stake = self._stake_lamports(eff_notional)
@@ -240,7 +238,7 @@ class LiveFills:
             det = getattr(exc, "detail", {}) or {}
             _swap_failed(self._fail_streak, exc)
             logger.warning("live fills: buy swap for %s refused/failed "
-                           "(%s) — no position opened",
+                           "(%s), no position opened",
                            mint[:12], det.get("reason") or exc)
             return 0.0
         except Exception:
@@ -289,7 +287,7 @@ def _usd_value(executor, pos, sol_lamports, tokens_sold,
                exit_price):
     """USD value of a confirmed sale. Prefer the live SOL price;
     fall back to the entry-time SOL price (flagged stale); last
-    resort is the decision quote price. Never raises — a confirmed
+    resort is the decision quote price. Never raises, a confirmed
     sale must always be markable, or the next poll would sell the
     same leg twice."""
     sol_price = None
@@ -310,7 +308,7 @@ def _reconcile_sale(executor, mint, sol_before_lamports,
                     token_before_base, min_sold_base):
     """After an UNKNOWN send, read the balances again. Returns
     (sold_base, sol_received_lamports) when the sale demonstrably
-    happened, else None (still unknown — retry next poll)."""
+    happened, else None (still unknown, retry next poll)."""
     try:
         token_now = executor.get_token_balance(mint)
         sol_now = int(round(executor.get_balance_sol()
@@ -378,7 +376,7 @@ def _make_close_leg(engine, executor, fail_streak):
                         executor)
                 logger.warning(
                     "live close leg %s %s: send %s unconfirmed and "
-                    "unreconciled — leg stays open for next poll",
+                    "unreconciled, leg stays open for next poll",
                     mint[:12], leg_key, det["signature"][:12])
             _swap_failed(fail_streak, exc)
             raise  # nothing sent (or still unknown): retry next poll
@@ -433,7 +431,7 @@ def _make_close_remaining(engine, executor, fail_streak):
                         executor)
                 logger.warning(
                     "live close remaining %s: send %s unconfirmed "
-                    "and unreconciled — legs stay open",
+                    "and unreconciled, legs stay open",
                     mint[:12], det["signature"][:12])
             _swap_failed(fail_streak, exc)
             raise
@@ -478,7 +476,7 @@ def stamp_entry_execution(engine, mint, details):
     real execution details into it and charge the entry priority
     fee against realized_usd so _finalize's pnl includes it.
     details: the fills adapter's last_entry dict. Returns True on
-    success. Never raises — a failed stamp is logged loudly (the
+    success. Never raises, a failed stamp is logged loudly (the
     position is real and must be findable either way)."""
     try:
         with engine._ledger_lock():
@@ -487,7 +485,7 @@ def stamp_entry_execution(engine, mint, details):
             if pos is None:
                 logger.error(
                     "LIVE STAMP FAILED: no open position for %s "
-                    "after executed buy sig=%s — position record "
+                    "after executed buy sig=%s, position record "
                     "missing, reconcile from the chain",
                     mint[:12], str(details.get("signature"))[:12])
                 return False
@@ -522,14 +520,14 @@ def make_live_engine(home, executor):
 
     The executor must already be connected (connect() enforces
     the deployment marker), so this refuses on any machine
-    without one — including the build VM.
+    without one, including the build VM.
     """
     if not isinstance(executor, MainnetExecutor):
         raise TypeError("live engine needs a MainnetExecutor")
     if not executor.wallet_pubkey:
         raise BrokerError("broker_unavailable",
                           "live engine needs a connected executor "
-                          "(connect() first — deployment marker "
+                          "(connect() first, deployment marker "
                           "required)")
     spec = importlib.util.spec_from_file_location(
         "grad_live_engine", _GRAD_PY)
@@ -564,7 +562,7 @@ def make_live_engine(home, executor):
     # the moment it opens. The wrapper is the ONLY place a live
     # position is created; a position that opens without a recorded
     # executed buy is logged as a critical error (it would be
-    # unbacked — no swap happened — and needs manual reconciliation).
+    # unbacked, no swap happened, and needs manual reconciliation).
     _orig_consider = eng.consider_candidate
 
     def _live_consider(cand, now=None):
@@ -580,7 +578,7 @@ def make_live_engine(home, executor):
             else:
                 logger.error(
                     "LIVE ENTRY WITHOUT EXECUTION: %s opened with no "
-                    "recorded buy swap — position is UNBACKED, "
+                    "recorded buy swap, position is UNBACKED, "
                     "reconcile from the chain before trusting it",
                     mint[:12])
         return opened, why, final

@@ -7,12 +7,12 @@ Covers the switches wiring:
     12h) and journals the engage to switch_log.jsonl; below
     threshold it engages nothing. Tested end-to-end with real
     pacer 429 events in a temp home (no live state, no Telegram
-    token — the ping fails gracefully, as designed).
+    token, the ping fails gracefully, as designed).
 (b) reserves._try_public journals the public-RPC fallback
     transition ONCE per outage (engage), and the next Helius
-    success journals the restore — not once per call.
+    success journals the restore, not once per call.
 
-Plain script — run directly with the venv python, not pytest.
+Plain script, run directly with the venv python, not pytest.
 """
 import json
 import os

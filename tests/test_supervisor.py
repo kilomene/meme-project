@@ -1,4 +1,4 @@
-"""Resident supervisor — restart policy, storm guard, death handling.
+"""Resident supervisor, restart policy, storm guard, death handling.
 Loads scripts/supervisor as a module; spawns nothing real."""
 
 import importlib.util
@@ -40,7 +40,7 @@ check("sup: roster has no smart-select-trader",
 # = 27. Mimic family (mimic, mimic-edge, mimic-edge2) REMOVED
 # 2026-11-02 on the user's permanent-kill order (unprofitable).
 # + live10-demo-mirror (2026-11-02 $10 split across live lanes;
-# paper-live-trader superseded same day, 0 trades — roster stays 28).
+# paper-live-trader superseded same day, 0 trades, roster stays 28).
 check("sup: roster size 28", len(S.ROSTER) == 28)
 
 # backoff ladder: 1,2,5,15,60,60...

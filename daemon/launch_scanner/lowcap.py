@@ -1,11 +1,10 @@
-"""Low-cap runner hunter — catch running coins at LOW mcap, pre-viral.
+"""Low-cap runner hunter, catch running coins at LOW mcap, pre-viral.
 
 Tracks mints whose market cap sits under ``lowcap_mcap_ceiling_usd`` and
 baselines each one at its first sub-ceiling sighting. When the run from
 the baseline lands inside [lowcap_min_run_pct, lowcap_max_run_pct]
 (default 70–100%) AND the fast quality gate passes (known safety report,
-no hard fails, min score), it emits a ``launch.lowcap_runner`` event —
-an UNCONFIRMED, alert-only tripwire with the CA.
+no hard fails, min score), it emits a ``launch.lowcap_runner`` event, an UNCONFIRMED, alert-only tripwire with the CA.
 
 Rules that keep the user's standing instructions:
 
@@ -14,7 +13,7 @@ Rules that keep the user's standing instructions:
   and the hunter stands down for that mint (the strict confirmed-runner
   pipeline in runner.py still applies independently).
 * The coin must still be at/below the low-mcap ceiling when the band
-  hits — no chasing coins that already left low-cap territory.
+  hits, no chasing coins that already left low-cap territory.
 * Evidence may be boosted by HOT early fingerprints (see
   fingerprints.py): extreme buy/volume acceleration counts as one
   rising poll, so 1 real rising poll + HOT fingerprints clears the
@@ -26,7 +25,7 @@ Rules that keep the user's standing instructions:
 * Rugged/died coins (mcap < 40% of tracked peak) are dropped silently.
 * One alert per mint, ever. Tracking expires after lowcap_window_minutes.
 
-No paper entry happens here — runner.py's confirmed pipeline remains the
+No paper entry happens here, runner.py's confirmed pipeline remains the
 only path to a paper entry. Pure logic, no I/O: the daemon injects the
 quality-verdict callable.
 """
@@ -35,7 +34,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional, Tuple
 
-# (allow, reason, report) — same shape as
+# (allow, reason, report), same shape as
 # LaunchScanner._instant_verdict.
 VerdictFn = Callable[[Dict[str, Any]], Tuple[bool, str, Optional[Dict[str, Any]]]]
 
@@ -149,7 +148,7 @@ class LowcapHunter:
             _note("bad_base")
             return None
 
-        # Peak tracking + death check: rugged / died — drop silently.
+        # Peak tracking + death check: rugged / died, drop silently.
         peak = _f(t.get("peak")) or mcap
         if mcap > peak:
             t["peak"] = peak = mcap
@@ -167,16 +166,16 @@ class LowcapHunter:
         run_pct = (mcap - base) / base * 100.0
         if run_pct < self.min_run:
             _note("waiting_run")
-            return None  # not running hard enough yet — keep watching
+            return None  # not running hard enough yet, keep watching
         if run_pct > self.max_run:
-            # Ran past the pre-viral window — too late for this hunter.
+            # Ran past the pre-viral window, too late for this hunter.
             t["alerted"] = True
             _note("past_window")
             return None
 
         # Demand evidence: a real climb, real money, buy-side pressure.
         # A HOT fingerprint (extreme buy/volume acceleration) counts as
-        # one rising poll of evidence — never a free pass, the streak
+        # one rising poll of evidence, never a free pass, the streak
         # floor stays at 1 and every other gate is unchanged.
         fp_hot = self.fp_boost and (fp_score or {}).get("verdict") == "HOT"
         need_streak = max(1, self.rising_polls - (1 if fp_hot else 0))
@@ -197,7 +196,7 @@ class LowcapHunter:
             _note("buys")
             return None
 
-        # Quality gate — the single choke point. Unknown, hard-failed,
+        # Quality gate, the single choke point. Unknown, hard-failed,
         # or low-score coins are held silently and NEVER drop a CA.
         allow, reason, report = verdict_fn({"mint": mint, "chain": chain})
         if not allow:
@@ -237,7 +236,7 @@ class LowcapHunter:
                 } if fp_score else None),
                 "fp_boost": bool(fp_hot),
             },
-            "note": ("Low-cap runner: +%.0f%% from $%s base — UNCONFIRMED "
+            "note": ("Low-cap runner: +%.0f%% from $%s base, UNCONFIRMED "
                      "pre-viral window signal (%s). High risk.%s"
                      % (run_pct, _fmt_mcap(base), reason,
                         _fp_note_line(fp_score))),

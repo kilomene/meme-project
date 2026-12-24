@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 acquisition tests — shadow.py + benchmark.py.
+"""Phase 2 acquisition tests, shadow.py + benchmark.py.
 
 Plain script, no network. Covers (§11): shadow agreement reporting,
 live result returned unchanged (nothing downstream consumes a shadow
@@ -7,7 +7,7 @@ answer), disagreement as evidence (not a skip), ground-truth
 validation (a shadow answer disagreeing with the on-chain record is
 a failure, not a tie), removal criteria, transaction-decoding
 agreement at the comparison level (creator / migrate-instruction
-fields from a jsonParsed fixture — the full decoders are Phase 3),
+fields from a jsonParsed fixture, the full decoders are Phase 3),
 benchmark latency summaries.
 """
 import json

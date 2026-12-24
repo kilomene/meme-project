@@ -1,4 +1,4 @@
-# INSTALL — forex-agent subsystem
+# INSTALL, forex-agent subsystem
 
 Linux-first. Python 3.12+, no new pip dependencies (stdlib only).
 
@@ -11,7 +11,7 @@ cat ~/.forex-agent/install-result.json
 ```
 
 `--agent` (alias `--json`) prints the structured install result on
-stdout and stores it in `$FOREX_AGENT_HOME/install-result.json` — the
+stdout and stores it in `$FOREX_AGENT_HOME/install-result.json`, the
 machine-readable contract a host agent consumes (see "Install states").
 
 Then start the background daemons:
@@ -48,9 +48,9 @@ Then start the background daemons:
 
 ## Install states
 
-Two files, two vocabularies — both always written:
+Two files, two vocabularies, both always written:
 
-- `$FOREX_AGENT_HOME/install-state.json` — the legacy simple state:
+- `$FOREX_AGENT_HOME/install-state.json`, the legacy simple state:
 
   | state | meaning | next step |
   |---|---|---|
@@ -58,7 +58,7 @@ Two files, two vocabularies — both always written:
 | `needs_credentials` | installed, but live memecoin mode lacks arming | arm live mode (`MEMECOIN_LIVE_ARMED` + `MEMECOIN_WALLET_PUBKEY`, public key only), re-run |
   | `error` | `{"code","step","message"}` | fix the named step, re-run |
 
-- `$FOREX_AGENT_HOME/install-result.json` — the contract a host agent
+- `$FOREX_AGENT_HOME/install-result.json`, the contract a host agent
   reads (`schema: "forex-agent.install-result/1"`). `status` is derived
   from real probes, never invented:
 
@@ -67,11 +67,11 @@ Two files, two vocabularies — both always written:
   | `installed` | verified install, disconnected analysis mode | operate; broker calls return honest `BROKER_UNAVAILABLE` |
   | `configured` | broker credentials present, daemons not started | `scripts/forex-daemons start` |
   | `operational` | daemons running | normal operation (see the `broker`/`trading` fields) |
-  | `broker_disconnected` | broker expected (`provider != disconnected`) but the probe failed | **honest status, not an error** — fix the terminal/gateway, re-run |
+  | `broker_disconnected` | broker expected (`provider != disconnected`) but the probe failed | **honest status, not an error**, fix the terminal/gateway, re-run |
   | `broker_connected` | broker probe: logged in, trading not available | check terminal trade permissions |
   | `trading_disabled` | broker up but dry-run default or kill switch engaged | set `MODE=live` / disengage kill switch deliberately |
   | `trading_ready` | broker up + `trading_available` + `MODE=live` + kill switch clear | live trading is possible |
-| `needs_credentials` | live memecoin mode requested but `MEMECOIN_LIVE_ARMED` / `MEMECOIN_WALLET_PUBKEY` missing/blank | arm live mode (public key only), re-run — result carries a `required` list |
+| `needs_credentials` | live memecoin mode requested but `MEMECOIN_LIVE_ARMED` / `MEMECOIN_WALLET_PUBKEY` missing/blank | arm live mode (public key only), re-run, result carries a `required` list |
   | `error` | a step failed (`error.code`/`step`/`message`) | fix the named step, re-run |
 
   Example (fresh install, no broker):
@@ -110,7 +110,7 @@ duplicating. The double-run proof lives in
   blind.
 - **Live memecoin:** set `BROKER_PROVIDER=memecoin` plus
   `MEMECOIN_LIVE_ARMED=1` and `MEMECOIN_WALLET_PUBKEY` (wallet
-  **public** address only — private keys are never handled), then re-run
+  **public** address only, private keys are never handled), then re-run
   the installer. Live mode is intentionally fail-closed with
   `BROKER_UNAVAILABLE` until real execution exists.
   real terminal/gateway, the adapter reports `BROKER_UNAVAILABLE`.
@@ -129,7 +129,7 @@ export WORKER_API_KEY='...'
 
 The Worker is cloud/sync only: signal ledger, performance snapshots,
 kill-switch mirror for the mobile app. It is never on the local safety
-path — an outage is logged as `WORKER_UNAVAILABLE` and changes nothing
+path, an outage is logged as `WORKER_UNAVAILABLE` and changes nothing
 locally.
 
 ## Uninstall
@@ -156,7 +156,7 @@ scripts/forex-daemons health --json
 ```
 
 `broker_disconnected` in the install result or all-`false` flags in
-`broker-status` is **honest status, not an error** — it means the broker
+`broker-status` is **honest status, not an error**, it means the broker
 runtime isn't there. Analysis subsystems still work; trading calls
 report `BROKER_UNAVAILABLE`.
 
@@ -164,7 +164,7 @@ report `BROKER_UNAVAILABLE`.
 
 | Symptom | Action |
 |---|---|
-| `needs_credentials` | live memecoin mode but `MEMECOIN_LIVE_ARMED` / `MEMECOIN_WALLET_PUBKEY` missing/blank — arm live mode (public key only) and re-run. |
+| `needs_credentials` | live memecoin mode but `MEMECOIN_LIVE_ARMED` / `MEMECOIN_WALLET_PUBKEY` missing/blank, arm live mode (public key only) and re-run. |
 | `broker_disconnected` | Broker expected but unreachable: check network access to DexScreener/GeckoTerminal, or fall back to `BROKER_PROVIDER=disconnected` analysis mode. |
 | Install status `error` | Read `install-result.json` → `error.code`/`step`/`message`; fix; re-run (idempotent). |
 | `scripts/forex-daemons status` shows stopped | Start them: `scripts/forex-daemons start`; logs in `$FOREX_AGENT_HOME/log/`. |

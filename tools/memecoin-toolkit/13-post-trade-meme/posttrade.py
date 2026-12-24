@@ -6,16 +6,15 @@ of the form::
     {"lane": str, "mint": str, "realized_mult": float,
      "peak_mult": float, "exit_reason": str, "was_rug": bool}
 
-Definitions (fixed, documented — do not silently move them):
+Definitions (fixed, documented, do not silently move them):
   * WIN:  realized_mult >= 1.5  (win_rate uses this; breakeven_rate
     separately reports the share >= 1.0)
   * expectancy = mean(realized_mult) - 1, i.e. profit per $1 shot
-  * round-tripper: peaked >= 2.0x but closed < 1.0x — the position saw
+  * round-tripper: peaked >= 2.0x but closed < 1.0x, the position saw
     a double and still lost money; that gap is exit leakage
   * rug rate: share of closes flagged was_rug
 
-Fail-closed / empty-ledger behaviour: an empty ledger never crashes —
-rates return 0.0, round_trippers returns count 0 with mean None,
+Fail-closed / empty-ledger behaviour: an empty ledger never crashes, rates return 0.0, round_trippers returns count 0 with mean None,
 leakage averages are None, the scorecard is {} and the rendered table
 says so. A record missing a required field raises KeyError: a corrupt
 ledger row must be loud, not silently averaged away.
@@ -62,7 +61,7 @@ def expectancy(closes: list[dict]) -> float:
 def round_trippers(closes: list[dict]) -> dict:
     """Closes that peaked >= 2.0x yet realized < 1.0x.
 
-    Returns {"count": int, "mean_realized": float | None} — the mean
+    Returns {"count": int, "mean_realized": float | None}, the mean
     is None when there are no round-trippers (nothing to average).
     """
     _check(closes)

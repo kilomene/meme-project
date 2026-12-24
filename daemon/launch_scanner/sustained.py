@@ -1,11 +1,11 @@
 """Sustained-velocity tier (idea #4).
 
-The confirmed-runner alert fires on multi-poll chart proof — but a
+The confirmed-runner alert fires on multi-poll chart proof, but a
 proof can go stale minutes later. This module answers one question:
 **is the run still alive?** A runner that is still holding most of its
 peak N minutes after confirmation earns a second, louder tier
 (``SUSTAINED RUNNER``); one that already faded stays at the normal
-tier. Nothing here blocks the first alert — it only decides whether
+tier. Nothing here blocks the first alert, it only decides whether
 the top tier fires.
 
 Pure + dependency-free. All inputs are plain dicts / series lists of
@@ -97,7 +97,7 @@ def classify(hold_pct: float, trend_pct: float, drawdown_pct: float,
              max_drawdown_pct: float = 30.0) -> Tuple[str, str]:
     """Verdict + reason from pre-computed stats.
 
-    Pure function — the shared rule for both series-based ``assess``
+    Pure function, the shared rule for both series-based ``assess``
     and snapshot-based checks. ``hold_pct`` is current-as-%-of-peak;
     ``trend_pct`` the short-window trend; ``drawdown_pct`` the peak
     drawdown. Never raises.
@@ -112,7 +112,7 @@ def classify(hold_pct: float, trend_pct: float, drawdown_pct: float,
                     "holding %.0f%% of peak, trend %+.0f%%" %
                     (hold_pct, trend_pct))
         return ("FADING",
-                "holding %.0f%% of peak, trend %+.0f%% — weakening" %
+                "holding %.0f%% of peak, trend %+.0f%%, weakening" %
                 (hold_pct, trend_pct))
     except Exception:
         return "DEAD", "classify error"

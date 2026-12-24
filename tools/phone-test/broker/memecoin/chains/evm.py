@@ -1,11 +1,11 @@
-"""Generic EVM chain adapter — one class serves every EVM-family chain.
+"""Generic EVM chain adapter, one class serves every EVM-family chain.
 
 Per-chain behavior comes from the ChainDef (chain id, native currency,
 DexScreener chain id). The RPC URL is read from the chain's env var at
 runtime (reserved for the future live path; paper mode needs no RPC).
 
 Paper quotes: DexScreener token lookup filtered to this chain
-(stdlib urllib, graceful degradation — any failure yields None and the
+(stdlib urllib, graceful degradation, any failure yields None and the
 paper swap is refused). Tests inject `quotes` instead (dict or callable)
 so no network is ever touched.
 

@@ -1,6 +1,6 @@
 """Tests for smart-buy fast-track and wallet PnL grading.
 
-No network — the safety verdict is injected as a callable, the grades
+No network, the safety verdict is injected as a callable, the grades
 file is patched to tmp, and launch_scanner state is synthetic dicts."""
 
 import time

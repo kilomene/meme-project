@@ -247,8 +247,7 @@ def test_restart_safety_sequence_restores_state(fx_home, monkeypatch):
     from agent.tools import backend
 
     # Hermetic broker expectation: this test asserts the *disconnected*
-    # path (honest report + reconcile skipped). Pin the provider here —
-    # another test module (test_iface_mcp) sets BROKER_PROVIDER at import
+    # path (honest report + reconcile skipped). Pin the provider here, # another test module (test_iface_mcp) sets BROKER_PROVIDER at import
     # time, which used to leak in and make this pass only by accident.
     monkeypatch.setenv("BROKER_PROVIDER", "disconnected")
     backend.reset_adapter_cache()

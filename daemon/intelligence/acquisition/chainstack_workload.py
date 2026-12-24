@@ -1,6 +1,6 @@
 """Chainstack historical + recovery workload (Phase 6, spec §5).
 
-Chainstack's PERMANENT workload in the three-provider program — it
+Chainstack's PERMANENT workload in the three-provider program, it
 does not sit idle as an emergency backup:
 
 - Historical retrieval WITHIN the retention window: transaction
@@ -8,18 +8,18 @@ does not sit idle as an emergency backup:
   wallet/token activity (signature rows + transactions),
   market reconstruction (signatures -> transactions -> normalized
   event rows), replay datasets, and backfilling missed events (via
-  the ``event_backfill`` driver — the router carries the workload
+  the ``event_backfill`` driver, the router carries the workload
   as missed-event recovery).
 - Risk-based INDEPENDENT VERIFICATION: selected transactions and
   account states are re-read via Chainstack and compared field by
   field against the primary provider's answer. Only a SAMPLE is
-  verified — prioritised by risk (new token creation, important
+  verified, prioritised by risk (new token creation, important
   buys/sells, liquidity changes, pool creation, bonding-curve
   graduation, token migration, high-priority trading decisions,
   conflicting decoder results). Routine traffic is NEVER verified:
   verifying every transaction from every provider would burn the
   3M RU/month Developer allowance for no signal.
-- Yellowstone gRPC: INVESTIGATED ONLY — see
+- Yellowstone gRPC: INVESTIGATED ONLY, see
   ``yellowstone_grpc_status()``. It is PAID on all three providers
   and this plan does not support it. No gRPC client is built, no
   dependency is added, nothing is enabled.
@@ -30,9 +30,9 @@ DEEP-HISTORY retrieval goes to Alchemy (full archive back to
 genesis), NOT Chainstack. Chainstack's free role is recent-read
 verification + event recovery within its retention window +
 independent verification. Two methods Chainstack can never serve
-on Developer Free — ``getSignaturesForAddress`` (always
+on Developer Free, ``getSignaturesForAddress`` (always
 archive-billed, 2 RU, returns -32002) and ``getProgramAccounts``
-(paid-only) — are never routed to it: signature history is
+(paid-only), are never routed to it: signature history is
 Alchemy's leg (see ``fetch_signatures``), enforced by the
 capability config in ``provider_capabilities.py``, not by
 assumption here.
@@ -47,36 +47,36 @@ UNMEASURED until a live probe on the AGT target measures it.
 
 ROUTING: this module never picks a provider. Every call goes
 through the central router (``provider_router``) with a workload
-declaration — ``historical_range`` for history reads,
+declaration, ``historical_range`` for history reads,
 ``missed_event_recovery`` for backfill, ``independent_verification``
 for verification. The router is the ONLY place routing decisions
 live.
 
-ROUTER BUG — FIXED 2026-11-22 by the coordinator (snapshot
+ROUTER BUG, FIXED 2026-11-22 by the coordinator (snapshot
 20261122T102120Z-20261122T102700Z-router-tx-verification-fix):
 ``classify_workload`` used to REFUSE getTransaction + declared
 ``independent_verification`` ("contradicts method") because the
 ROUTINE_TX override tuple omitted INDEPENDENT_VERIFICATION.
 The tuple now includes it, so transaction verification declares
 ``independent_verification`` and routes Chainstack-first as
-verifier (Helius excluded — it is the subject, not the verifier),
+verifier (Helius excluded, it is the subject, not the verifier),
 and the usage journal records it as independent_verification.
 
 VERIFICATION DISCIPLINE: a comparison that cannot run (provider
-error, timeout, unconfigured) is reported ``unverified`` — it is
+error, timeout, unconfigured) is reported ``unverified``, it is
 NOT a match and NOT a conflict. A field-level difference is a
 CONFLICT: it is flagged with the differing fields and never
 silently resolved in either direction.
 
 LIVE STATUS: live Alchemy/Chainstack verification from this VM is
-OUTSTANDING, not failed — the url_path_segment surrogate swap is
+OUTSTANDING, not failed, the url_path_segment surrogate swap is
 unproven here and the keys cannot be proven from this VM (strongest
 evidence 2026-11-22 ~02:11 PST: an Alchemy key copied straight
 from the dashboard with Solana enabled still 401s). This module is
 verified here with mocked transport + recorded fixtures only;
 live verification is DEFERRED to the AGT target. Timing figures
 in this module are MOCKED-TRANSPORT timings and are labelled as
-such — never quote them as provider latency.
+such, never quote them as provider latency.
 
 Paper-only throughout; mainnet stays disabled. No secrets in Git
 or logs. Backfill is detection-only, never enters (Rule 1).
@@ -106,7 +106,7 @@ logger = logging.getLogger(
 TX_FETCH_OPTIONS = {"encoding": "jsonParsed",
                     "maxSupportedTransactionVersion": 1}
 
-# Methods Chainstack can never serve on Developer Free — derived
+# Methods Chainstack can never serve on Developer Free, derived
 # from provider_capabilities.FREE_TIER_REFUSALS (the single
 # source), never a second copy.
 CHAINSTACK_UNSERVED_METHODS = frozenset(
@@ -117,12 +117,12 @@ CHAINSTACK_UNSERVED_METHODS = frozenset(
 # MIN_VERIFY_PRIORITY are eligible for independent verification;
 # routine traffic (priority 10) is never verified.
 VERIFY_KIND_PRIORITY = {
-    "conflicting_decoder": 100,   # two decoders disagree — verify first
+    "conflicting_decoder": 100,   # two decoders disagree, verify first
     "token_migration": 90,        # migration changes where the market is
     "bonding_curve_graduation": 85,
     "pool_creation": 80,
     "liquidity_change": 75,
-    "token_creation": 70,         # new mint — the riskiest single event
+    "token_creation": 70,         # new mint, the riskiest single event
     "important_trade": 60,        # buy/sell at/above IMPORTANT_TRADE_SOL
     "high_priority_decision": 55,  # influenced a high-priority decision
     "routine": 10,
@@ -130,14 +130,14 @@ VERIFY_KIND_PRIORITY = {
 MIN_VERIFY_PRIORITY = 50
 DEFAULT_VERIFY_BUDGET = 10
 # "Important" buy/sell threshold (SOL). A sampling heuristic for
-# the verification budget — operator-tunable, not a market claim.
+# the verification budget, operator-tunable, not a market claim.
 IMPORTANT_TRADE_SOL = 1.0
 
 # --- Yellowstone gRPC investigation (recorded finding) -------------------
 YELLOWSTONE_FINDING = (
     "Yellowstone gRPC is PAID on all three providers and this plan "
     "does not support it: Helius LaserStream gRPC mainnet is Business "
-    "($499/mo) / Professional ($999/mo) — Devnet only on Developer; "
+    "($499/mo) / Professional ($999/mo), Devnet only on Developer; "
     "Alchemy Yellowstone gRPC is usage-priced ($75/TB), NOT part of "
     "the free CU allowance; Chainstack Yellowstone Geyser gRPC is a "
     "$49/mo add-on on Growth+ (2 streams), not on Developer. No "
@@ -154,7 +154,7 @@ def yellowstone_grpc_status():
     Reads the support value from ``provider_capabilities`` (the
     single source) for each provider and reports the plan finding.
     ``supported_by_plan`` is False and ``client_built`` is False by
-    construction — this function is the record that the investigation
+    construction, this function is the record that the investigation
     happened and the client was deliberately NOT built.
     """
     per_provider = {}
@@ -179,7 +179,7 @@ def retention_window():
 
     Returns {"window_slots": None|int, "measured": bool, "note"}.
     The window is UNMEASURED (None) until a live probe on the AGT
-    target measures it — no published slot depth exists, so no
+    target measures it, no published slot depth exists, so no
     number is invented here. Callers that HAVE measured it pass
     ``window_slots`` explicitly to the fetch functions.
     """
@@ -187,7 +187,7 @@ def retention_window():
             "measured": False,
             "note": ("Chainstack Developer retains a 400M-shred ledger "
                      "with NO published slot/time depth; coverage is "
-                     "never assumed — the router defaults to Alchemy "
+                     "never assumed, the router defaults to Alchemy "
                      "(archive) unless the caller asserts recent or "
                      "supplies a measured window + slot hints.")}
 
@@ -200,7 +200,7 @@ def historical_completeness():
     no archive). Alchemy: full archive back to genesis per docs
     (UNVERIFIED by live probe). Historical account-state reads are
     paid-only on Alchemy and are not available via standard RPC on
-    any free tier — this workload does not pretend otherwise.
+    any free tier, this workload does not pretend otherwise.
     """
     return {
         "chainstack": {
@@ -253,7 +253,7 @@ def fetch_transaction(router, signature, recent=False, window_slots=None,
     Routed as ``historical_range``: Chainstack first when the
     caller asserts recent (or the measured window covers the
     target), else Alchemy (archive). Returns the router's RpcResult
-    as-is — callers fail closed on non-ok. ``recent`` must only be
+    as-is, callers fail closed on non-ok. ``recent`` must only be
     asserted for targets actually inside the retention window.
     """
     hints = {"workload": HISTORICAL_RANGE}
@@ -267,7 +267,7 @@ def fetch_block(router, slot, recent=False, window_slots=None,
                 latest_slot=None, transaction_details="signatures",
                 priority=PRIORITY_CARD):
     """Historical block retrieval for one slot (default:
-    transactionDetails "signatures" — the block's signature list,
+    transactionDetails "signatures", the block's signature list,
     which is what market reconstruction consumes)."""
     hints = {"workload": HISTORICAL_RANGE}
     hints.update(_recent_hints(recent, window_slots, slot, latest_slot))
@@ -285,8 +285,7 @@ def fetch_signatures(router, address, limit=100, before=None,
     Routed as ``historical_range`` WITHOUT a recent assertion:
     ``getSignaturesForAddress`` is always archive-billed and is a
     free-tier refusal on Chainstack, so the capability gate drops
-    Chainstack and Alchemy (archive) serves it. This is deliberate
-    — signature history is Alchemy's leg on Free, never
+    Chainstack and Alchemy (archive) serves it. This is deliberate, signature history is Alchemy's leg on Free, never
     Chainstack's. Returns the router's RpcResult as-is.
     """
     options = {"limit": limit}
@@ -301,8 +300,7 @@ def fetch_signatures(router, address, limit=100, before=None,
 
 def fetch_account_state(router, address, priority=PRIORITY_CARD):
     """CURRENT account state for an address (routine account read).
-    There is no historical account-state read on any free tier —
-    callers must not treat this as a point-in-time state."""
+    There is no historical account-state read on any free tier, callers must not treat this as a point-in-time state."""
     return router.call("getAccountInfo", [address, {"encoding": "jsonParsed"}],
                        priority=priority, hints={})
 
@@ -312,11 +310,11 @@ def reconstruct_market_activity(router, address, limit=100, recent=False,
                                 priority=PRIORITY_CARD):
     """Market reconstruction for one address (wallet / mint / pool).
 
-    Signatures (Alchemy archive leg — Chainstack cannot serve them)
+    Signatures (Alchemy archive leg, Chainstack cannot serve them)
     -> one transaction read per signature (Chainstack first when
     recent, else Alchemy) -> normalized event rows. Returns
     {"events", "stats", "completeness"}; a failed transaction
-    fetch produces NO event row — the signature is listed in
+    fetch produces NO event row, the signature is listed in
     stats["failed"] so the gap is visible, never silently dropped.
     """
     sig_result = fetch_signatures(router, address, limit=limit,
@@ -363,7 +361,7 @@ def reconstruct_market_activity(router, address, limit=100, recent=False,
 def build_replay_dataset(events, path, metadata=None):
     """Write a replay dataset (normalized event rows) to ``path``
     atomically. The metadata records the sources and the
-    completeness statement — a dataset never claims coverage the
+    completeness statement, a dataset never claims coverage the
     providers do not provide."""
     payload = {
         "metadata": {
@@ -407,13 +405,13 @@ def classify_verification_event(event):
                 "reason": "graduation is the entry trigger"}
     if kind == "pool_creation":
         return {"kind": kind, "priority": 80,
-                "reason": "new pool — liquidity facts matter"}
+                "reason": "new pool, liquidity facts matter"}
     if kind == "liquidity_change":
         return {"kind": kind, "priority": 75,
                 "reason": "liquidity change moves the safety verdict"}
     if kind == "token_creation":
         return {"kind": kind, "priority": 70,
-                "reason": "new mint — the riskiest single event"}
+                "reason": "new mint, the riskiest single event"}
     if kind in ("buy", "sell"):
         amount = event.get("amount_sol")
         if isinstance(amount, (int, float)) \
@@ -467,7 +465,7 @@ def canonical_tx_digest(tx_result):
     pre/post balances. None when there is no result to digest.
     Two providers returning the same transaction produce the same
     digest; any field difference is a conflict, never a rounding
-    artifact (no floats are compared — fee/balances are ints).
+    artifact (no floats are compared, fee/balances are ints).
     """
     if not isinstance(tx_result, dict):
         return None
@@ -517,10 +515,10 @@ def verify_transaction(router, signature, primary_tx,
     against ``primary_tx`` (the primary provider's answer).
 
     Declares ``independent_verification`` (Chainstack first as
-    verifier when in-window; Helius excluded — it is the subject,
+    verifier when in-window; Helius excluded, it is the subject,
     not the verifier). ``recent`` must only be True for targets
     actually inside Chainstack's retention window; with
-    recent=False the verifier is Alchemy (archive) — Chainstack
+    recent=False the verifier is Alchemy (archive), Chainstack
     cannot serve old transactions on Developer Free (archive
     -32002).
 
@@ -530,7 +528,7 @@ def verify_transaction(router, signature, primary_tx,
     - status "conflict": digests differ; ``differences`` names the
       fields. Flagged, never silently resolved.
     - status "unverified": the re-read could not run (error /
-      timeout / unconfigured) — NOT a match and NOT a conflict.
+      timeout / unconfigured), NOT a match and NOT a conflict.
     """
     hints = {"workload": INDEPENDENT_VERIFICATION}
     hints.update(_recent_hints(recent, target_slot=target_slot))
@@ -569,7 +567,7 @@ def verify_account_state(router, address, primary_account,
     data payload (base64 string equality when both sides return
     [data, encoding]). Same verdict shape as verify_transaction;
     "unverified" when the re-read could not run. This is current
-    state only — there is no historical account-state read on any
+    state only, there is no historical account-state read on any
     free tier.
     """
     result = router.call(
@@ -651,7 +649,7 @@ def measure_backfill_performance(recover_fn):
     BackfillDriver report dict (e.g. ``lambda: driver.recover_gap(...)``).
     Returns the report's counts plus elapsed_s, events_per_s, and
     an explicit timing label: this measures the router + transport
-    overhead in the test harness, NOT provider latency — never quote
+    overhead in the test harness, NOT provider latency, never quote
     it as provider performance.
     """
     t0 = time.monotonic()
@@ -664,7 +662,7 @@ def measure_backfill_performance(recover_fn):
             "pages": report.get("pages", 0),
             "events_per_s": (round(events / elapsed, 2)
                              if elapsed > 0 else None),
-            "timing": ("MOCKED TRANSPORT — router + fake-opener "
+            "timing": ("MOCKED TRANSPORT, router + fake-opener "
                        "overhead only; NOT provider latency; do not "
                        "quote as provider performance"),
             "report": report}

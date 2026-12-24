@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 7 tests — Helius specialized streaming/parsing
+"""Phase 7 tests, Helius specialized streaming/parsing
 (helius_streams.py, helius_parsed_events.py, helius_preprocessed.py).
 
 Plain script, no live network: the WebSocket transport is a fake
@@ -22,7 +22,7 @@ decoder -> unverifiable), Parsed Events selective-use refusal,
 preprocessed two-stage lifecycle with the stream DISABLED
 (preliminary data can NEVER reach confirmed state or authorize a
 trade), LaserStream evaluation (WSS standard is raw-only, gRPC
-paid — not built), and router P0–P3 enforcement for the Helius
+paid, not built), and router P0–P3 enforcement for the Helius
 workloads (preprocessed P0 refused, parsed stream P1/P0, complex
 parse P2, P3 routed elsewhere).
 """
@@ -501,7 +501,7 @@ check("LaserStream WSS standard is Free but RAW-only (no "
       is True and "RAW" in ev["laserstream_wss_standard"]["delivers"])
 check("LaserStream WSS extensions are PAID (Developer+)",
       ev["laserstream_wss_extensions"]["included_on_free"] is False)
-check("LaserStream gRPC is PAID-GATED — not built",
+check("LaserStream gRPC is PAID-GATED, not built",
       ev["laserstream_grpc"]["included_on_free"] is False
       and "no grpc client built" in ev["laserstream_grpc"]["note"].lower())
 check("LaserStream evaluation agrees with capability config",

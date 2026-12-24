@@ -2,7 +2,7 @@
 
 Jupiter's public swap API serves mainnet. There is no devnet swap
 liquidity for memecoins, so this client exists for the FUTURE live
-path only — it is deliberately not wired into DevnetExecutor and not
+path only, it is deliberately not wired into DevnetExecutor and not
 reachable from adapter devnet mode.
 
 Kept thin and honest: quote -> swap-transaction, both against the

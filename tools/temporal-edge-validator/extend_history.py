@@ -4,7 +4,7 @@
 fetch_data.backfill() walks backward from *now*, so on a DB that already
 holds the most recent N candles it just re-fetches the cached range.
 This helper instead starts from the oldest cached candle and walks back
-from there until target_candles is reached. Additive only — fetch_data.py
+from there until target_candles is reached. Additive only, fetch_data.py
 itself is untouched.
 """
 import os

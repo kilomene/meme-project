@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""X/Twitter signal feed — TEST-DATA-ONLY parser (Phase 3, 2026-11-17).
+"""X/Twitter signal feed, TEST-DATA-ONLY parser (Phase 3, 2026-11-17).
 
 Pure parser: post dicts in, normalized candidates out (the sources.py
 shape). NO network calls in this module, NO X API client, NO bearer
@@ -40,7 +40,7 @@ def extract_mints(text):
     """All base58 32-44-char tokens in text, in order, deduped.
 
     A token is accepted only if the whole token is base58 of the right
-    length — a too-short string or one containing 0/O/I/l never
+    length, a too-short string or one containing 0/O/I/l never
     matches. Never raises."""
     try:
         if not isinstance(text, str):
@@ -202,7 +202,7 @@ def parse_posts(posts):
                 seen_tags[tag] = cand
                 candidates.append(cand)
                 stats["cashtag_only"] += 1
-            # else: no mint, no cashtag — noise, yields nothing.
+            # else: no mint, no cashtag, noise, yields nothing.
         except Exception:
             stats["malformed_skipped"] += 1
             continue

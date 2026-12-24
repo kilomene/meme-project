@@ -5,12 +5,12 @@ Covers grad_select.py + grad_raw.py _stamp_detection arm stamping
 ("A+B" when deployer_launches_24h >= 1, else "A"), the HARD RULE that
 an A-only candidate (0 launches) still PASSES evaluation when Rule A
 passes (no gating, no skip, no deprioritization on the B arm), and the
-ab-forward-report math on fixture closes — including verdict refusal
+ab-forward-report math on fixture closes, including verdict refusal
 below 100 forward closes.
 
 No network, no live ledgers (report math runs on in-memory fixtures;
 the evaluate test stubs every data source in-process, same pattern as
-tests/test_grad_select.py). Plain script — run directly, not via pytest.
+tests/test_grad_select.py). Plain script, run directly, not via pytest.
 """
 import contextlib
 import importlib.util
@@ -95,7 +95,7 @@ _stamp_check(GS, "grad_select")
 _stamp_check(GR, "grad_raw")
 
 # grad_raw with values=None (pre-filter entry): no select measurement,
-# so no arm stamp — the report counts it as unstamped, never as A.
+# so no arm stamp, the report counts it as unstamped, never as A.
 eng4 = _FakeEngine()
 _mint4 = "StampMintNone11111111111111111111111111111pump"
 eng4.d["positions"][_mint4] = {"mint": _mint4}
@@ -220,7 +220,7 @@ check("report: arm_of returns None for unstamped close",
       RPT.arm_of(_close(START + 1, "A", 1.0, stamped=False)) is None)
 
 # Verdict refusal below 100 closes: summarize() carries no verdict
-# logic at all — the gate lives in main(), which prints NO VERDICT
+# logic at all, the gate lives in main(), which prints NO VERDICT
 # while total < required. Prove the numbers never carry a verdict:
 # even a 5-close fixture with one arm deeply negative yields stats
 # only, and the required threshold is 100.
@@ -229,7 +229,7 @@ check("report: verdict threshold is 100 forward closes",
 check("report: 5-close fixture is below threshold (no verdict possible)",
       s["total"] < RPT.VERDICT_CLOSES_REQUIRED)
 
-# 100-close fixture: math still only — summarize returns stats, and
+# 100-close fixture: math still only, summarize returns stats, and
 # main() at >= 100 prints numbers + a human-decision note, never an
 # adopt/reject verdict (verified by reading main(); no verdict branch
 # exists in summarize or in this module's helpers).

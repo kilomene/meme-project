@@ -6,10 +6,10 @@ The router (``provider_router.py``) feeds every call outcome into
 down / unconfigured state and the latency/error/429 surfacing.
 
 Two gaps this closes (audit file E §5):
-1. Silent provider degradation — no alert fires when the bot runs on
+1. Silent provider degradation, no alert fires when the bot runs on
    the public-RPC fallback only. ``public_fallback_only_alert()``
    now surfaces exactly that condition.
-2. No per-provider latency/error tracking surfaced — ``snapshot()``
+2. No per-provider latency/error tracking surfaced, ``snapshot()``
    reports latency samples (median/p95), error and 429 rates per
    provider, with WSS handshake 429s counted SEPARATELY from RPC
    429s (the audit finding: WSS 429s are invisible to the spike
@@ -87,7 +87,7 @@ class ProviderHealth:
 
     def record_wss_handshake_429(self):
         """A WebSocket handshake refused with 429. Counted here and
-        ONLY here — never folded into rpc_429s."""
+        ONLY here, never folded into rpc_429s."""
         self.wss_handshake_429s += 1
         self.last_error = time.time()
 
@@ -228,7 +228,7 @@ class HealthMonitor:
     # -- public-fallback-only alert -------------------------------------
     def public_fallback_only(self, configured_providers):
         """True when the ONLY configured provider is the keyless
-        public endpoint — the degraded mode the audit found silent.
+        public endpoint, the degraded mode the audit found silent.
         ``configured_providers`` is the live list (e.g. from
         rpc.configured_providers())."""
         configured = [p for p in configured_providers if p != "public"]

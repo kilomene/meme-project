@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests for the wallet intelligence system (5 components).
 
-1. wallet_grader.py — UCL gates, practitioner gates, wash-trading
-2. packdetect_v2.py — funding graph, union-find, pack signals
-3. deployer_tracker.py — deployer scoring, factory detection, top creators
-4. fresh_sniffer.py — insider/sniper/organic classification
-5. scripts/wallet-monitor — message handling, dedup, killswitch
+1. wallet_grader.py, UCL gates, practitioner gates, wash-trading
+2. packdetect_v2.py, funding graph, union-find, pack signals
+3. deployer_tracker.py, deployer scoring, factory detection, top creators
+4. fresh_sniffer.py, insider/sniper/organic classification
+5. scripts/wallet-monitor, message handling, dedup, killswitch
 """
 import sys
 import os
@@ -294,7 +294,7 @@ check("marked wallet not fresh", not is_fresh("brand_new_wallet_xyz"))
 # ============================================================
 print("\n=== wallet-monitor ===")
 sys.path.insert(0, "/home/hatch/workspace/Forex-agent/Forex-agent-main/scripts")
-# Import as module (script has no .py extension — use SourceFileLoader)
+# Import as module (script has no .py extension, use SourceFileLoader)
 import importlib.util
 from importlib.machinery import SourceFileLoader
 loader = SourceFileLoader(

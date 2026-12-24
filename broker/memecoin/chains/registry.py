@@ -1,6 +1,6 @@
 """Data-driven chain registry for the multi-chain memecoin provider.
 
-Adding a new chain is a one-line ChainDef addition — no code changes.
+Adding a new chain is a one-line ChainDef addition, no code changes.
 Each entry declares:
 
   name            canonical lowercase name (used in config + env vars)
@@ -10,7 +10,7 @@ Each entry declares:
   rpc_env_var     env var holding the chain's RPC URL (read at runtime)
   explorer_url    block explorer (display only)
   adapter         "evm" | "solana" | "hyperliquid" | None
-                  None = tracked but no adapter implemented yet — the
+                  None = tracked but no adapter implemented yet, the
                   factory raises a clear error instead of silently
                   misrouting.
   dexscreener_id  DexScreener chainId for public paper quotes, or None
@@ -107,6 +107,6 @@ def get_chain_def(name: str) -> ChainDef:
     if cdef is None:
         raise BrokerError(
             CONFIG_INVALID,
-            f"unknown memecoin chain {name!r} — valid chains: "
+            f"unknown memecoin chain {name!r}, valid chains: "
             f"{', '.join(chain_names())}")
     return cdef

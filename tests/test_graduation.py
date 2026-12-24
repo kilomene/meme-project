@@ -10,10 +10,10 @@ Test-repair note (2026-10-23): state isolation added at import time
 (same pattern as tests/test_killswitch.py, tests/test_mirror.py and
 tests/test_veto_log.py). _paper_enter's killswitch gate (added
 2026-10-15, after this suite was written) does a bare
-``import killswitch`` — resolvable only when daemon/launch_scanner is
+``import killswitch``, resolvable only when daemon/launch_scanner is
 on sys.path, which every production entry script arranges
 (scripts/grad-trader, scripts/degen-feed, ...) but this suite never
-did — and it reads $FOREX_AGENT_HOME/killswitch/state.json, where the
+did, and it reads $FOREX_AGENT_HOME/killswitch/state.json, where the
 live main lane has been halted since 2026-10-15. Without isolation
 every PaperEnterGraduationTests entry died at the gate with
 "killswitch gate error" before the graduation filter was reached.
@@ -184,7 +184,7 @@ class CheckTests(unittest.TestCase):
 
     def test_scale_up_path_is_filtered(self):
         # A scouted coin chart-confirming later re-enters with a
-        # non-scout tag — that IS the scale-up path, and it must be
+        # non-scout tag, that IS the scale-up path, and it must be
         # filtered like any full-size entry.
         card = _card(dex="pump")
         ok, _, _ = graduation.check({}, _degen(), "M1", card, "launch",
@@ -215,7 +215,7 @@ class PaperEnterGraduationTests(unittest.TestCase):
         # or fail (and take seconds-to-minutes) based on the network.
         # Established suite style: test_grad/test_ceo/test_mirror stub
         # their module's veto dependency to a passing result the same
-        # way. The killswitch gate is NOT stubbed — it reads the temp
+        # way. The killswitch gate is NOT stubbed, it reads the temp
         # FOREX_AGENT_HOME set at import, where no lane is halted.
         from daemon.launch_scanner import veto as veto_mod
         self._veto_patch = patch.object(
@@ -261,7 +261,7 @@ class PaperEnterGraduationTests(unittest.TestCase):
     def test_scout_bypasses_filter(self):
         d = _degen()
         state = self._state()
-        card = _card(dex="pump")  # bonding curve — scout still allowed
+        card = _card(dex="pump")  # bonding curve, scout still allowed
         ok = self.sc._paper_enter(None, self._adapter(), state, card, d,
                                   "M1", "TKN", tag="scout",
                                   volume_sol=0.01)
@@ -314,14 +314,14 @@ class EventSchemaTests(unittest.TestCase):
             "symbol": "TKN",
             "tag": "launch",
             "graduation_state": "unknown",
-            "reason": "graduation unknown — not proven graduated",
+            "reason": "graduation unknown, not proven graduated",
         })
         self.assertEqual(evt["event"], "graduation.blocked")
 
     def test_record_block_skipped_under_tests(self):
         # Must not touch the live journal from the suite.
         graduation.record_block("M1", "TKN", "launch", None, "unknown")
-        # No assertion needed — the call must simply not raise and not
+        # No assertion needed, the call must simply not raise and not
         # write. (FOREX_AGENT_TESTING=1 is set at module import.)
 
 

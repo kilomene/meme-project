@@ -1,8 +1,8 @@
 """Restore drill for the AGT deployment (Phase 13 finalize).
 
 Runs the documented restore procedure (deploy/agt/
-backup_recovery.md steps 1-9) against a SCRATCH home — never the
-live home — and records pass/fail per step. Usage:
+backup_recovery.md steps 1-9) against a SCRATCH home, never the
+live home, and records pass/fail per step. Usage:
 
   restore_drill.py --archive <forex-backup-*.tar.gz>
                    --home <scratch restore dir>
@@ -11,12 +11,12 @@ live home — and records pass/fail per step. Usage:
                    [--port N]
 
 Steps:
-  1. archive_exists — the archive + sha256 sidecar exist.
-  2. checksum — the sidecar matches the archive.
-  3. extract — the tarball extracts to the scratch home.
-  4. no_credential_material — no secrets ever land in a restore
+  1. archive_exists, the archive + sha256 sidecar exist.
+  2. checksum, the sidecar matches the archive.
+  3. extract, the tarball extracts to the scratch home.
+  4. no_credential_material, no secrets ever land in a restore
      (same forbidden list as backup_verify).
-  5. layout_normalize — the archive stores local.db at its ROOT
+  5. layout_normalize, the archive stores local.db at its ROOT
      and heartbeat.json at its root, while the live home expects
      storage/local.db and run/heartbeat.json. A naive "move the
      copy into place" would leave the deployment starting on a
@@ -25,18 +25,18 @@ Steps:
      them to their live paths and records each move. Both layouts
      are accepted (an archive that already has storage/local.db
      is left alone).
-  6. ledgers_parse — every *_ledger.json, live10_demo_ledger.json
+  6. ledgers_parse, every *_ledger.json, live10_demo_ledger.json
      and killswitch/state.json parses.
-  7. killswitch_shadow — killswitch/state.json.bak exists.
-  8. balances_match — bankrolls per lane + Live10 lane balances
+  7. killswitch_shadow, killswitch/state.json.bak exists.
+  8. balances_match, bankrolls per lane + Live10 lane balances
      match the --expected snapshot (recorded before the stop);
      skipped with a named reason when no --expected is given.
-  9. db_check — db_init.py --check passes on the restored home.
- 10. deployment_starts — credentials --preflight passes (env
+  9. db_check, db_init.py --check passes on the restored home.
+ 10. deployment_starts, credentials --preflight passes (env
      passed through) and the status dashboard answers /health
      against the restored home. This proves the restored copy
      boots; it does NOT prove new closes (that needs the traders
-     running on the phone — an on-phone drill step).
+     running on the phone, an on-phone drill step).
 
 Safety: --home must NOT be the live home (~/.forex-agent) unless
 --force-live-home is passed. The drill never passes it. The
@@ -133,7 +133,7 @@ class Drill(object):
         self.step("no_credential_material", not bad,
                   "forbidden members: %s" % ", ".join(bad) if bad
                   else "no forbidden members")
-        # 5. layout normalize (see module docstring — the drill's
+        # 5. layout normalize (see module docstring, the drill's
         # real find: local.db + heartbeat.json sit at the archive
         # root, not at their live paths).
         moves = []
@@ -187,7 +187,7 @@ class Drill(object):
         # 8. balances match the pre-stop snapshot
         if self.expected is None:
             self.step("balances_match", True,
-                      "SKIPPED — no --expected snapshot given "
+                      "SKIPPED, no --expected snapshot given "
                       "(balances not compared)")
         else:
             mismatches = []
@@ -268,7 +268,7 @@ class Drill(object):
                     detail = "dashboard not answering: %s" % exc
             self.step("deployment_starts", healthy,
                       "preflight ok; " + detail + " (new closes NOT "
-                      "proven here — traders run only on the phone)")
+                      "proven here, traders run only on the phone)")
         finally:
             server.terminate()
             try:
@@ -286,7 +286,7 @@ class Drill(object):
         result = {"archive": self.archive, "home": self.home,
                   "drilled_at_utc": stamp, "passed": self.passed,
                   "steps": self.steps}
-        lines = ["# Restore drill — %s" % stamp, "",
+        lines = ["# Restore drill, %s" % stamp, "",
                  "Archive: `%s`" % self.archive,
                  "Restore home (scratch): `%s`" % self.home,
                  "Result: **%s**" % ("PASS" if self.passed else "FAIL"),

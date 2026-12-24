@@ -2,12 +2,12 @@
 """Direct-reserve pricing for Solana pump venues (2026-10-23, P1).
 
 Why this exists: the exit-leakage audit found paper exits filling off
-DexScreener/GeckoTerminal REPUBLISHED quotes — a rugging pool's price
+DexScreener/GeckoTerminal REPUBLISHED quotes, a rugging pool's price
 gaps from >2x to ~0 between republishes, so legs B/C exited on dust
 prints. The fix is to price from the pool itself: PumpSwap vault
 balances and pump.fun bonding-curve reserves, read directly from
 chain state via Helius RPC (free tier). One account read is current
-as of the last slot — there is no republisher in between.
+as of the last slot, there is no republisher in between.
 
 Layout evidence (verified live 2026-10-23 against pool
 52PfZrMW8XMcEdK86qSBFK4bArj2rCqAUgQH8quxhz4M, owner = PumpSwap
@@ -28,7 +28,7 @@ real_sol_reserves @32, token_total_supply @40, complete bool @48.
 
 Free-only: Helius RPC (discovery key first, main key fallback, then
 public mainnet-beta). SOL/USD from DexScreener's SOL pairs (cached
-30s — a cache, not a poller: refreshed only when a price is computed
+30s, a cache, not a poller: refreshed only when a price is computed
 and the cache is older than the TTL). Never raises.
 """
 import base64
@@ -51,7 +51,7 @@ except ImportError:  # top-level import context (tests import the file directly)
     import helius_ratelimit as _helius_ratelimit  # type: ignore
 
 # Canonical Solana program IDs / mints (Phase 2, D-01): the single
-# source of truth is daemon/solana_ids.py — never redefine these
+# source of truth is daemon/solana_ids.py, never redefine these
 # literals here. The old TOKEN2022_PROGRAM literal in this file was
 # WRONG (``...QZWM1GjTbv...``); it queried a nonexistent program, so
 # Token-2022 pool vaults were never found by the scan_pool_vaults
@@ -67,7 +67,7 @@ except ImportError:  # bare-file import without the repo root on path
     from daemon import solana_ids as _solana_ids
 
 # Switch journal (advanced build, piece 10, 2026-11-21): fail-soft
-# import — a missing module leaves RPC behaviour byte-identical.
+# import, a missing module leaves RPC behaviour byte-identical.
 # JOURNAL-ONLY: the public-RPC fallback logs its engage/restore
 # transitions (once per outage, not per call) to switch_log.jsonl.
 try:
@@ -157,10 +157,10 @@ _URL_LOCK = threading.Lock()
 _URL_SEQ = [0]
 
 # 429 retry policy. 2026-11-16 (RPC-burn fix, Lever 2): the Helius
-# legs NO LONGER retry — a 429 now engages the fleet-wide pacer
+# legs NO LONGER retry, a 429 now engages the fleet-wide pacer
 # backoff and the call fails fast, so a retry would only re-burn an
 # exhausted bucket. 2026-11-18 (resilience build): the public leg
-# does not retry either — _try_public is a single budgeted attempt
+# does not retry either, _try_public is a single budgeted attempt
 # with a hard stop on 429, never a retry into a 429. (The old
 # _RETRY_* constants and the public fast-429 retry were removed
 # with that change.)
@@ -172,7 +172,7 @@ def _shared_guard():
     Still consulted by armed_watch (WSS gate) and instant_safety
     (hot-bucket skip); the pacer mirrors every outcome into it,
     so those readers see pacer cooldowns. reserves.rpc itself no
-    longer gates on it — the pacer is the admission path."""
+    longer gates on it, the pacer is the admission path."""
     return _helius_ratelimit.shared_guard()
 
 
@@ -185,7 +185,7 @@ def _pacer():
 # re-probe): the fresh vault key (custom.helius) is a third Helius
 # source alongside the two disk keys. The surrogate rotates on every
 # issuance, so the pacer bucket is keyed on the credential identity
-# (stable) — NOT on the surrogate value, or every call would get a
+# (stable), NOT on the surrogate value, or every call would get a
 # fresh bucket and the vault key would never be paced.
 _VAULT_BUCKET = _helius_ratelimit.bucket_id_for_key("vault:custom.helius")
 
@@ -209,7 +209,7 @@ def _vault_url():
 def rpc_url_pairs():
     """[(url, bucket)] with the Helius keys rotated per call.
 
-    bucket is the shared-guard id for the key (sha256 prefix — never
+    bucket is the shared-guard id for the key (sha256 prefix, never
     the key itself); None for the public endpoint, which is unguarded.
     rpc_urls() is the URL-only view of this list.
 
@@ -243,20 +243,20 @@ def rpc_urls():
 # ---- public-RPC fallback budget (2026-11-18, resilience build) --------
 # When Helius fails closed (429, or no pacer token on any key), the
 # entry-critical reads fall through to the public mainnet-beta
-# endpoint ONCE — but only under this budget: 1 call per 2s
+# endpoint ONCE, but only under this budget: 1 call per 2s
 # fleet-wide (cross-process, same flock + atomic-replace pattern as
 # the pacer/guard), hard stop on 429. The budget is what keeps the
 # fallback from becoming a second hammering path, and 2s is the
 # 2026-11-18 evening fix for burst-throttling: when a fresh
 # graduation arrives, 4 lanes evaluate it within seconds, but at
 # 7s only the first got the budget and the rest failed fast
-# ("budget spent") instead of trying — so a coin got one public
+# ("budget spent") instead of trying, so a coin got one public
 # attempt instead of up to four. At our demand (~60-100 calls/hr)
 # the absolute load stays far below the public endpoint's
 # documented limit (40 req/10s), so 2s is safe. Live probe
 # 2026-11-18:
 # getSignaturesForAddress on the pump program, 3 calls 7s apart,
-# 3x HTTP 200 in ~0.7s — the leg is viable at low volume (it
+# 3x HTTP 200 in ~0.7s, the leg is viable at low volume (it
 # supersedes the 2026-11-16 measurement of 0/4 IncompleteReads
 # while Helius 429d). Fail-soft: on any file/lock error the budget
 # degrades to an in-process throttle, never to unpaced calls.
@@ -351,7 +351,7 @@ def _public_budget():
 # (Phase 1 evaluates in a 4-worker pool, so thread-local is the
 # right scope). Grad-select's CurveStatsCheck reads it right after
 # _curve_stats and stamps ctx.values["curve_trades_source"], which
-# lands in the select journal — so the record shows whether Helius,
+# lands in the select journal, so the record shows whether Helius,
 # the public fallback, or the shared cache answered each curve read.
 _LAST_SOURCE = threading.local()
 
@@ -374,7 +374,7 @@ def _rpc_impl(method, params, timeout=12, exempt=False):
     hostname is ever logged, never the URL: the Helius URL carries
     an api-key query parameter.
 
-    2026-11-17 (pacing fix) — the Helius block is HTTP 429 rate
+    2026-11-17 (pacing fix), the Helius block is HTTP 429 rate
     limiting that FLAPS, not a spent monthly cap (measured: even
     1 req/5s/key succeeds only ~17%/8% under live load; 1 req/15s
     ~1/8 in a forced-quiet window). The old SharedGuard's 600s
@@ -385,7 +385,7 @@ def _rpc_impl(method, params, timeout=12, exempt=False):
     key (rotation order); no token -> no HTTP attempt, and the
     next key is tried. A 429 engages progressive backoff (30s,
     doubling to 300s) with a SINGLE probe call at expiry to test
-    recovery — one 429 no longer silences the bot for 10 minutes
+    recovery, one 429 no longer silences the bot for 10 minutes
     while Helius is actually answering. A success clears the
     cooldown fleet-wide at once. Non-429 failures still fail over
     to the next key / the public endpoint (a real outage, not a
@@ -397,20 +397,20 @@ def _rpc_impl(method, params, timeout=12, exempt=False):
     closed on None either way; the verdict is identical, only
     faster.
 
-    2026-11-18 (resilience build) — the public leg is now a REAL
+    2026-11-18 (resilience build), the public leg is now a REAL
     fallback, not a dead one: when Helius fails closed (429, or no
     pacer token on any key) the call tries api.mainnet-beta.solana.com
     ONCE under its own cross-process budget (1 call / 2s fleet-wide,
     hard stop on 429; one retry on a transport failure
-    (IncompleteRead/disconnect/timeout), never on a 429 — the
+    (IncompleteRead/disconnect/timeout), never on a 429, the
     2026-11-18 evening probe measured first-try 6/8, with one
     retry 7/8, and the fleet-wide first-try rate is ~60%). Live
     probe 2026-11-18:
     getSignaturesForAddress, 3 calls 7s apart, 3x HTTP 200 in
-    ~0.7s — viable at low volume; it supersedes the 2026-11-16
+    ~0.7s, viable at low volume; it supersedes the 2026-11-16
     0/4 IncompleteRead measurement that kept public out of the
     429 path. The vault-surrogate Helius key is WIRED (2026-11-20,
-    after the re-probe returned HTTP 200 — the 2026-11-18 401 is
+    after the re-probe returned HTTP 200, the 2026-11-18 401 is
     gone; see helius_vault.py and rpc_url_pairs) as a third Helius
     source: fallback order today is Helius disk keys + vault key
     -> public RPC.
@@ -418,9 +418,9 @@ def _rpc_impl(method, params, timeout=12, exempt=False):
     last_rpc_source() reports which provider answered, so the
     select journal records helius / public-rpc per curve read.
 
-    ``exempt`` (exit pricing only — see price_for_position): the
+    ``exempt`` (exit pricing only, see price_for_position): the
     call takes a PRIORITY pacer token (longer wait, may borrow
-    one token of debt) — it never bypasses the pacer. A delayed
+    one token of debt), it never bypasses the pacer. A delayed
     armed-position exit is the one place throttling costs money,
     and exit-pricing volume is tiny (armed positions only, and
     only when the watcher push is stale), so the priority lane
@@ -438,7 +438,7 @@ def _rpc_impl(method, params, timeout=12, exempt=False):
     # or down: fall through to the public leg once (own budget,
     # _try_public) instead of giving up. (When no Helius keys are
     # configured at all, helius_pairs is empty and public is
-    # still tried — the keyless fallback is unchanged.)
+    # still tried, the keyless fallback is unchanged.)
     acquired = None
     for url, bucket in helius_pairs:
         if not bucket:
@@ -493,7 +493,7 @@ def rpc(method, params, timeout=12, exempt=False):
     EXACTLY as before, the central router's routing decision for
     this call is recorded against the provider that actually served
     it (``daemon.intelligence.acquisition.shadow_observer``). The
-    observer asks the router for a PURE decision (``route()`` — no
+    observer asks the router for a PURE decision (``route()``, no
     transport, no network) and appends one JSONL line; it never
     sends, retries, or changes a request. The hook is best-effort
     and can never break the live path: any failure disables the
@@ -516,7 +516,7 @@ def rpc(method, params, timeout=12, exempt=False):
 # Public-RPC fallback transition journal (advanced build, piece 10,
 # 2026-11-21): the fallback switch decides for itself (Helius fails
 # closed -> public mainnet-beta), but it is JOURNALED once per
-# transition, not once per call — a sustained Helius outage would
+# transition, not once per call, a sustained Helius outage would
 # otherwise flood switch_log.jsonl with one line per curve read.
 # _PUBLIC_FALLBACK_ON is True from the first _try_public entry
 # until the next Helius success. Never gates a call; never raises.
@@ -561,7 +561,7 @@ def _try_public(body, method, public_urls, timeout):
     The last-resort leg when Helius fails closed: a single attempt
     under the cross-process 1-call-per-2s budget, hard stop on 429.
     A transport failure (IncompleteRead / disconnect / timeout) gets
-    ONE retry on the same URL in the same budget slot — a truncated
+    ONE retry on the same URL in the same budget slot, a truncated
     read is not a rate limit, and the 2026-11-18 probe measured
     first-try 6/8, with one retry 7/8 (fleet-wide first-try ~60%,
     so the retry lifts the fallback to ~85% per call). A 429 is
@@ -614,7 +614,7 @@ def _rpc_attempt(url, body, method, host, timeout):
 
     Transport is a curl subprocess (2026-11-20): urllib POSTs to
     these endpoints flap on this VM (HTTP 308, IncompleteRead,
-    RemoteDisconnected) while curl succeeds — the same flake that
+    RemoteDisconnected) while curl succeeds, the same flake that
     starved the entry path during the Helius quiet period.
     curl's exit code and the HTTP status drive the kind mapping;
     any curl failure is "fail" (fail-closed). No redirects are
@@ -684,7 +684,7 @@ def _rpc_attempt(url, body, method, host, timeout):
                            "error %s", method, host,
                            str(d["error"])[:160])
             # Helius also spells rate limits as a JSON-RPC error
-            # (code -32005/-32029) with HTTP 200 — treat those as
+            # (code -32005/-32029) with HTTP 200, treat those as
             # 429s so the pacer backs off instead of failing over
             # and re-burning the next key (2026-11-17 pacing fix).
             if code in (-32005, -32029):
@@ -699,8 +699,7 @@ def _rpc_attempt(url, body, method, host, timeout):
 def get_account(pubkey, exempt=False):
     """(owner, data_bytes) or (None, None). Never raises.
 
-    ``exempt`` takes a PRIORITY pacer token (exit pricing only)
-    — it never bypasses the pacer; see rpc()."""
+    ``exempt`` takes a PRIORITY pacer token (exit pricing only), it never bypasses the pacer; see rpc()."""
     try:
         res = rpc("getAccountInfo", [pubkey, {"encoding": "base64"}],
                   exempt=exempt)
@@ -786,8 +785,8 @@ def parse_pumpswap_vaults(data):
 
 def match_vaults(accounts, mint):
     """accounts: {pubkey: (owner, data)}. Returns (base_vault,
-    quote_vault) matched BY MINT — base holds `mint`, quote holds
-    WSOL — or (None, None)."""
+    quote_vault) matched BY MINT, base holds `mint`, quote holds
+    WSOL, or (None, None)."""
     base_v = quote_v = None
     for pk, (_owner, data) in (accounts or {}).items():
         ta = parse_token_account(data)
@@ -880,7 +879,7 @@ def amounts_price(base_amount, quote_amount, base_decimals,
 
 def pool_price_usd(pool, mint, exempt=False):
     """(price_usd, detail) from DIRECT PumpSwap vault balances.
-    (0.0, why) when unreadable — callers fall back. Never raises."""
+    (0.0, why) when unreadable, callers fall back. Never raises."""
     try:
         if not pool or not mint:
             return 0.0, "no pool/mint"
@@ -1036,12 +1035,12 @@ def price_for_position(pos):
     """(price_usd, source) for an open Solana position, direct from
     chain state: PumpSwap pool reserves when the position's pair is
     a PumpSwap pool; otherwise the bonding curve (pre-graduation
-    positions). (0.0, why) when neither reads — callers fall back
+    positions). (0.0, why) when neither reads, callers fall back
     to DexScreener/GT. Never raises.
 
     Exit pricing takes a PRIORITY pacer token (exempt=True below):
     it waits longer and may borrow one token of debt, but it never
-    bypasses the pacer — the old guard exemption that let exit
+    bypasses the pacer, the old guard exemption that let exit
     pricing fire while the fleet was rate-limited (and re-trip the
     limit) is closed (2026-11-17 pacing fix). A delayed
     armed-position exit is the one place throttling costs money,

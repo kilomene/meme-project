@@ -2,7 +2,7 @@
 """Rule A entry-age re-check (Item 6, 2026-11-16).
 
 Bug: Rule A gated the age at EVALUATION time, but the entry could
-land minutes later (entry-stage RPC delays) — 15 post-Rule-A stream
+land minutes later (entry-stage RPC delays), 15 post-Rule-A stream
 entries entered Nov 16 08:32-15:41 UTC at grad_age 51-261s with ZERO
 slow_entry ever journaled. The re-check (grad_select.
 recheck_entry_age, called from both lanes' _scan_once between the
@@ -40,7 +40,7 @@ FAILURES = []
 
 def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name
-          + ((" — " + detail) if detail and not cond else ""))
+          + ((", " + detail) if detail and not cond else ""))
     if not cond:
         FAILURES.append(name)
 
@@ -174,7 +174,7 @@ check("wiring: grad_raw _scan_once calls _select.recheck_entry_age",
 # gate, shared helper recheck_chain_age) into tranche.py and
 # tranche_protect.py _scan_once, mirroring grad_raw, and adds the
 # select_* out keys their _scan_once was missing (the helpers
-# write out["select_reasons"] directly — without the keys the
+# write out["select_reasons"] directly, without the keys the
 # first stale candidate would raise KeyError mid-scan).
 if not hasattr(gs, "recheck_chain_age"):
     print("FAIL chain-age gate helper missing "

@@ -3,7 +3,7 @@
 Problem: ``run_once()`` reloads the daemon state blob from the journal on
 every cycle while the full save is throttled to ``state_save_interval_seconds``
 (300s). A milestone record added between saves is dropped on the next cycle's
-reload — verified 2026-10-09: 3 mints tracked at 21:42–21:48 were absent from
+reload, verified 2026-10-09: 3 mints tracked at 21:42–21:48 were absent from
 the watch saved at 22:41. The slow-cooker (late-runner catcher) reads this
 watch, so it silently missed coins like QUBIT (tracked 22:13, record lost
 ~22:14, slow-cooker window 22:58–01:13 never saw it).
@@ -11,7 +11,7 @@ watch, so it silently missed coins like QUBIT (tracked 22:13, record lost
 Contract (mirrors measure_store.py):
   - persist(state): immediate write of ``state["milestone_watch"]`` to
     ``<home>/launch_scanner/watch.json``. Called from run_once's finally
-    block only when watch membership changed — same-cycle durability
+    block only when watch membership changed, same-cycle durability
     without the 6MB blob write amplification.
   - restore(state): per-mint newest-card_ts-wins merge of the durable
     records into the in-memory watch. Called at the top of run_once after
@@ -74,7 +74,7 @@ def _resolve_path(path: Optional[str]) -> Optional[str]:
 
 
 def membership(state: Dict[str, Any]) -> Set[str]:
-    """The set of tracked mints — cheap change detector for run_once."""
+    """The set of tracked mints, cheap change detector for run_once."""
     try:
         w = (state or {}).get(_WATCH_KEY)
         if isinstance(w, dict):

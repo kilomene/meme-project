@@ -1,6 +1,6 @@
 """Helius Parsed Events API client (Phase 7, spec §6).
 
-REST, on demand — used SELECTIVELY, never as the default parser
+REST, on demand, used SELECTIVELY, never as the default parser
 for every transaction. The Parsed Events API (Helius docs, read
 2026-11-22; GA on all plans including Free) decodes transactions
 for 3,600+ programs from the same IDL catalog as Parsed Streams,
@@ -10,17 +10,17 @@ so stream and API consumers share the processing code (see
 Methods (``https://mainnet.helius-rpc.com/v1/parsed-events``,
 auth = ``api-key`` query parameter, 10 credits per request):
 
-* ``POST /transactions`` — parse one or more signatures
+* ``POST /transactions``, parse one or more signatures
   (up to 100 per call).
-* ``POST /transaction-history`` — parsed history for an address.
-* ``POST /scan`` — search an address's history for transactions
+* ``POST /transaction-history``, parsed history for an address.
+* ``POST /scan``, search an address's history for transactions
   that call a program or touch a token mint; only parsed matches.
-* ``GET /idl/{programId}`` — every IDL version the catalog has
+* ``GET /idl/{programId}``, every IDL version the catalog has
   for a program, oldest first.
-* ``GET /idl/{programId}/{slot}`` — the IDL in effect at a slot.
+* ``GET /idl/{programId}/{slot}``, the IDL in effect at a slot.
 
 SELECTIVE USE ONLY. Every call must name a ``reason`` from the
-allowed set — complex transaction investigation, a transaction
+allowed set, complex transaction investigation, a transaction
 the own decoder cannot confidently interpret, high-value wallet
 analysis, historical transaction interpretation, or disputed /
 inconsistent event data. A call with reason "routine" (or no
@@ -28,14 +28,14 @@ reason) is REFUSED here, in code: the Parsed Events API must
 never become the default parser for every transaction. Routine
 parsing stays with the own decoders over standard RPC.
 
-TRUST MODEL: same as the stream — a parsed result is
+TRUST MODEL: same as the stream, a parsed result is
 ``parsed_unverified`` until ``verify_with_own_decoder`` (from
 ``helius_streams``) agrees with the own decoder on signature,
 slot, fee, status and program ids. A disagreement is a CONFLICT,
 flagged, never silently trusted.
 
 KEYS: the API key is supplied by the caller (constructor arg or
-``HELIUS_API_KEY`` env var) — this module never reads a key file.
+``HELIUS_API_KEY`` env var), this module never reads a key file.
 The key travels only in the request URL's query parameter; it is
 never logged, and URLs are never logged (only the host).
 Transport is injectable (``_opener``) so no test ever touches the
@@ -67,7 +67,7 @@ CREDITS_PER_REQUEST = 10
 MAX_SIGNATURES_PER_CALL = 100
 
 # The ONLY legitimate reasons to call Parsed Events. Anything else
-# — above all "routine" parsing of every transaction — is refused.
+#, above all "routine" parsing of every transaction, is refused.
 ALLOWED_REASONS = (
     "complex_investigation",      # complex tx investigation
     "decoder_unconfident",        # own decoder cannot interpret it
@@ -80,7 +80,7 @@ SELECTIVE_USE_REFUSAL = (
     "Parsed Events is SELECTIVE-USE only (complex investigation, "
     "decoder-unconfident tx, high-value wallet, historical "
     "interpretation, disputed event). It is never the default "
-    "parser for every transaction — routine parsing stays with the "
+    "parser for every transaction, routine parsing stays with the "
     "own decoders over standard RPC.")
 
 

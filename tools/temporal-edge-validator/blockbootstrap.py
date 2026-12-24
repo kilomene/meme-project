@@ -3,7 +3,7 @@
 
 Why not a plain shuffle (as in validator.py's permutation test)? A plain
 shuffle destroys the autocorrelation in hourly returns, so the null it
-builds is "whiter" than the real market — slightly rigging the test. The
+builds is "whiter" than the real market, slightly rigging the test. The
 circular block bootstrap (Politis & Romano) resamples *blocks* of 24
 consecutive hourly returns (one full daily cycle), which preserves local
 autocorrelation while breaking the hour-of-day -> return mapping under test.
@@ -61,7 +61,7 @@ def _prepare(candles, candidates):
         # weekday from the first candle's date (all same day)
         wd = candles[idxs[0]]["dt"].weekday()
         days.append((wd, idxs))
-    # unique (kind, key) pairs — direction irrelevant under |t|
+    # unique (kind, key) pairs, direction irrelevant under |t|
     uniq = []
     seen = set()
     for cand in candidates:

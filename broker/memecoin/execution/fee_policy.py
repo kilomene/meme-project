@@ -2,7 +2,7 @@
 
 PLAIN TRUTH, READ FIRST: a 0.001-0.01 SOL Jito tip eats a $1 trade.
 A $1 stake is ~0.01 SOL (at $100/SOL), so a 0.001 SOL tip is 10% of
-the stake and a 0.01 SOL tip is 100% of it — the tip alone is several
+the stake and a 0.01 SOL tip is 100% of it, the tip alone is several
 times the whole expected edge of a $1 memecoin trade. Bundles only
 make sense at stakes where the tip is a few percent or less. What
 stake that is, and whether bundles land at all, is decided by the
@@ -10,17 +10,17 @@ live shakedown test (buy ~$0.50, sell it through one ladder leg),
 NOT by this build. This module only does the math honestly and
 refuses (SKIP, never pay) when the math says no.
 
-What it does (pure logic — no network, no keys, no signing):
+What it does (pure logic, no network, no keys, no signing):
   * PriorityFeePolicy: picks a priority fee from recent
     prioritization-fee data (an injectable callable; by default it
     reads RPC getRecentPrioritizationFees through a passed rpc
-    object — the policy NEVER makes a live RPC call itself) and
+    object, the policy NEVER makes a live RPC call itself) and
     sorts the result into tiers: calm / normal / hot.
   * Percentile fallback tiers (port of the solana-agent-kit
     feeTiers shape, min 0.01 / mid 0.5 / max 0.95): fee_tiers()
     returns the 1st / 50th / 95th percentiles of the same
     getRecentPrioritizationFees list. That list is the ONLY fee
-    data the policy ever uses — there is no getPriorityFeeEstimate
+    data the policy ever uses, there is no getPriorityFeeEstimate
     call anywhere in the policy path (Helius or otherwise), so the
     estimate endpoint is dead by construction, not by config.
     The fees list is cached ~10s so repeated fee decisions in one
@@ -43,19 +43,19 @@ Phase 1 is UNPROVEN (one post-fix close, Helius quota spent, zero
 new entries) and the user waived the Phase 1 deep-test gate to order
 this build. Nothing here claims Phase 1 is proven or clean.
 
-v1 audit (2026-11-17, Batch 3 — pumpfun-bonkfun-bot gotchas):
+v1 audit (2026-11-17, Batch 3, pumpfun-bonkfun-bot gotchas):
 the fee this policy returns is TOTAL lamports, and the executor
 passes it to Jupiter as prioritizationFeeLamports, which Jupiter
-defines as total lamports — the policy's 5% cap is enforced in
+defines as total lamports, the policy's 5% cap is enforced in
 the same units it is computed in. Our send path never hand-builds
 a v1 message (Jupiter builds v0 swap txs; the Jito tip tx is
 legacy), so the v1 traps cannot bite today: (a) a v1 Message.config
-takes the fee as a TOTAL, not micro-lamports/CU — the solders
+takes the fee as a TOTAL, not micro-lamports/CU, the solders
 docstring saying micro-lamports is wrong, and writing a total
 into setComputeUnitPrice (or a per-CU price into a v1 config)
 misprices the fee by the CU limit; (b) a hand-built v1 tx must
 state its loaded-accounts data-size limit or the limit is 0 and
-the tx is rejected silently — v0/legacy txs have no such field.
+the tx is rejected silently, v0/legacy txs have no such field.
 Any future hand-built v1 path must write the TOTAL into the
 config and state the data-size limit; tx.compute_budget_summary
 reads a built tx's budget back so the model stays checkable.
@@ -72,7 +72,7 @@ logger = logging.getLogger("broker.memecoin.execution.fee_policy")
 LAMPORTS_PER_SOL = 1_000_000_000
 
 # Hard caps. A fee over either is a SKIP, never a paid fee.
-# MAX_FEE_FRAC_OF_STAKE mirrors the executor's 5% cap — keep the two
+# MAX_FEE_FRAC_OF_STAKE mirrors the executor's 5% cap, keep the two
 # in sync; the policy is the stricter-or-equal gate, never looser.
 MAX_FEE_FRAC_OF_STAKE = 0.05
 DEFAULT_ABSOLUTE_FEE_CAP_LAMPORTS = 1_000_000  # 0.001 SOL
@@ -93,7 +93,7 @@ TIER_NORMAL_MAX_LAMPORTS = 100_000
 # Percentile fallback tiers (port of the solana-agent-kit feeTiers
 # shape: min 0.01 / mid 0.5 / max 0.95). fee_tiers() reports the
 # 1st / 50th / 95th percentiles of the getRecentPrioritizationFees
-# list — the fallback that replaces any getPriorityFeeEstimate call.
+# list, the fallback that replaces any getPriorityFeeEstimate call.
 FEE_TIERS_PCTS = {"min": 0.01, "mid": 0.5, "max": 0.95}
 
 # Fees-list cache TTL (seconds). Repeated fee decisions inside one
@@ -103,7 +103,7 @@ FEES_CACHE_TTL_SECONDS = 10.0
 
 # Compute-unit sizing (simulate-then-pad). DEFAULT is used whenever
 # no simulation estimate exists; the pad is +100k units or x1.2,
-# whichever is larger; MAX is Solana's per-transaction limit — a
+# whichever is larger; MAX is Solana's per-transaction limit, a
 # padded value above it is capped, never emitted as an invalid
 # instruction.
 DEFAULT_COMPUTE_UNITS = 200_000
@@ -111,14 +111,14 @@ COMPUTE_UNIT_PAD = 100_000
 COMPUTE_UNIT_PAD_FACTOR = 1.2
 MAX_COMPUTE_UNITS = 1_400_000
 
-# Venue CU budgets (2026-11-17, Batch 3 v1 audit — from the
+# Venue CU budgets (2026-11-17, Batch 3 v1 audit, from the
 # pumpfun-bonkfun-bot reference: pump.fun v2 buy 180k / sell
 # 120k; PumpSwap buy 250k / sell 200k; LaunchLab/CPMM 150k /
 # 150k). These are the CONSUMPTION the venue's programs
-# typically need — a tx's CU limit must cover them or it fails
+# typically need, a tx's CU limit must cover them or it fails
 # out-of-CU. They are the sanity check for a simulation's
 # unitsConsumed (a sim far below its venue's budget likely
-# failed early — check the sim err first) and the input the
+# failed early, check the sim err first) and the input the
 # simulation harness compares headroom against. Our send path
 # never hand-builds venue txs (Jupiter builds the swap), so
 # these budgets bind the HARNESS and any future hand-built
@@ -131,7 +131,7 @@ VENUE_CU_BUDGETS = {
 }
 # A sim consuming under this fraction of its venue budget is
 # suspiciously low (likely a partial/failed sim, not a cheap
-# tx) — the harness flags it instead of trusting the headroom.
+# tx), the harness flags it instead of trusting the headroom.
 VENUE_CU_SUSPICIOUS_FRAC = 0.5
 
 
@@ -157,11 +157,10 @@ def check_cu_against_venue(venue, side, units_consumed):
     "headroom_pct", "over_budget", "suspicious_low"}.
     headroom_pct is (budget - consumed) / budget in percent
     (negative when over). over_budget means the sim consumed
-    more than the venue typically needs — the tx needs a limit
+    more than the venue typically needs, the tx needs a limit
     above the budget (fine up to the 1.4M chain cap, but the
     table may be stale or the tx does extra work).
-    suspicious_low means the sim consumed under half its budget
-    — likely a partial sim; check the sim err before trusting
+    suspicious_low means the sim consumed under half its budget, likely a partial sim; check the sim err before trusting
     the headroom. Unknown venue/side or unusable units give
     budget None and headroom None. Never raises."""
     budget = venue_cu_budget(venue, side)
@@ -185,13 +184,13 @@ def check_cu_against_venue(venue, side, units_consumed):
     out["suspicious_low"] = consumed < \
         VENUE_CU_SUSPICIOUS_FRAC * budget
     return out
-# uneconomic — same 5% bar as the priority-fee cap, because a tip
+# uneconomic, same 5% bar as the priority-fee cap, because a tip
 # is a fee by another name (paid only if the bundle lands, but
 # still paid out of the trade's edge).
 TIP_UNECONOMIC_FRAC = 0.05
 # Default tip offered in a bundle: the low end of the documented
 # Jito tip range (0.001-0.01 SOL). Even this low end eats a $1
-# trade — see the module docstring.
+# trade, see the module docstring.
 DEFAULT_TIP_LAMPORTS = 1_000_000  # 0.001 SOL
 TIP_RANGE_SOL = (0.001, 0.01)
 
@@ -230,7 +229,7 @@ def safe_compute_units(estimated_cu=None,
     capped at Solana's 1_400_000 per-transaction limit. Without one
     (None, <= 0, unparseable): the default (200_000). The default
     is also the fallback when the caller's default is unusable.
-    Never raises — a missing estimate is a default, never an error.
+    Never raises, a missing estimate is a default, never an error.
     """
     try:
         fallback = int(default)
@@ -257,7 +256,7 @@ def units_consumed_from_sim(sim: Any) -> Optional[int]:
     Accepts the real RPC shape {"value": {"unitsConsumed": N}} and
     the flat shape {"unitsConsumed": N}. Returns None when there is
     no simulation (None / non-dict / no units), when the simulation
-    itself errored (top-level "err" or value-level "err" — units
+    itself errored (top-level "err" or value-level "err", units
     from a failed sim are untrustworthy), or when the units value
     is <= 0 / unparseable. Callers treat None as "no estimate".
     """
@@ -290,8 +289,7 @@ def sized_compute_units_from_sim(
     Returns {"compute_units", "source", "units_consumed"} where
     source is "simulated" when the sim carried unitsConsumed and
     "default" otherwise (no sim, failed sim, unparseable units).
-    Never raises and never fails a trade on a missing estimate —
-    the default is the answer in every no-estimate case.
+    Never raises and never fails a trade on a missing estimate, the default is the answer in every no-estimate case.
     """
     consumed = units_consumed_from_sim(sim)
     if consumed is None:
@@ -343,15 +341,15 @@ def jito_tip_verdict(stake_sol: float, tip_sol: float,
 class PriorityFeePolicy:
     """Priority-fee tiers + caps, fed by injectable fee data.
 
-    fee_source: callable returning recent fee samples — a list of
+    fee_source: callable returning recent fee samples, a list of
     ints (lamports) or getRecentPrioritizationFees rows. If omitted
     and rpc is given, the source calls
     rpc.call("getRecentPrioritizationFees", []) through that object;
     the policy itself never opens a connection and never calls any
     fee-estimate endpoint (no getPriorityFeeEstimate anywhere in
-    this module — the percentile tiers below are the fallback).
+    this module, the percentile tiers below are the fallback).
     If neither is given, the policy falls back to the base fee
-    (calm tier) — it never invents fee data.
+    (calm tier), it never invents fee data.
 
     The fetched fees list is cached for fee_cache_ttl_seconds
     (default 10s) so an evaluation burst that prices many trades
@@ -437,7 +435,7 @@ class PriorityFeePolicy:
         0.5 / max 0.95): min is the 1st percentile, mid the 50th,
         max the 95th (nearest-rank, same helper choose_fee uses).
         This is the fallback that kills the getPriorityFeeEstimate
-        call — tiers come from getRecentPrioritizationFees only.
+        call, tiers come from getRecentPrioritizationFees only.
         Empty data falls back to the base fee on all three tiers
         (samples 0), mirroring choose_fee's base-fee fallback.
         """
@@ -471,7 +469,7 @@ class PriorityFeePolicy:
         floored at the base fee. Verdict "ok" carries the fee and
         tier; verdict "skip" carries reason "fee_over_cap" when the
         fee would breach the absolute cap or the 5%-of-stake cap.
-        A skipped trade is never paid — the caller must not trade.
+        A skipped trade is never paid, the caller must not trade.
         The result also carries "fee_tiers" (the 1st/50th/95th
         percentile fallback tiers from fee_tiers(), same cached
         fees list, no extra fetch).
@@ -523,7 +521,7 @@ class PriorityFeePolicy:
         if verdict["verdict"] == "uneconomic":
             verdict["reason"] = "fee_uneconomic"
             verdict["detail"] = (
-                "Jito tip %.6f SOL is %.1f%% of a %.6f SOL stake — "
+                "Jito tip %.6f SOL is %.1f%% of a %.6f SOL stake, "
                 "the tip eats the trade; sizing is decided by the "
                 "shakedown test, not by this build"
                 % (verdict["tip_sol"], verdict["tip_frac"] * 100,

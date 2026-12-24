@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P4 event recorder tests (2026-10-23). Plain script — run with the
+"""P4 event recorder tests (2026-10-23). Plain script, run with the
 venv python, not pytest.
 
 Covers daemon/launch_scanner/recorder.py: record/read roundtrip,

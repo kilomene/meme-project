@@ -3,7 +3,7 @@
 Alchemy is the primary routine/live acquisition provider in the
 validated end-state allocation. This module is the ONLY entry point
 for routine acquisition traffic: every call goes through the central
-router (``provider_router.ProviderRouter.call``) — this module makes
+router (``provider_router.ProviderRouter.call``), this module makes
 NO routing decision of its own, builds no second routing path, and
 never calls an adapter or ``rpc_client.rpc`` directly.
 
@@ -28,7 +28,7 @@ Routine methods covered (spec section 4A):
 - transaction retrieval: getTransaction, getSignaturesForAddress
 - slot/block reads: getSlot, getBlock, getLatestBlockhash,
   getSignatureStatuses
-- getTokenLargestAccounts: PROVISIONAL — support and CU cost are
+- getTokenLargestAccounts: PROVISIONAL, support and CU cost are
   UNVERIFIED on Alchemy (``provider_capabilities.
   UNVERIFIED_METHODS``). It is callable through the router but
   every result is flagged ``provisional=True`` and
@@ -42,7 +42,7 @@ per chunk, never per account.
 
 Caching: getTransaction results are cached per signature in this
 workload (TTL 300s, ok results only) and never re-fetched while
-the entry is fresh — a second request for the same signature
+the entry is fresh, a second request for the same signature
 returns the cached result without a router call. The router's own
 response cache also applies (getTransaction TTL 30s); this
 per-signature cache is the "never re-fetched per signature"
@@ -92,7 +92,7 @@ SLOT_BLOCK_METHODS = (
 )
 ROUTINE_METHODS = ACCOUNT_METHODS + TX_METHODS + SLOT_BLOCK_METHODS
 
-# Methods whose Alchemy support/cost is UNVERIFIED — callable, but
+# Methods whose Alchemy support/cost is UNVERIFIED, callable, but
 # every result is flagged provisional (see module docstring).
 PROVISIONAL_METHODS = ("getTokenLargestAccounts",)
 
@@ -103,7 +103,7 @@ MAX_SIGNATURES_PER_STATUS_CALL = 256
 # Per-signature getTransaction cache TTL (seconds).
 TX_CACHE_TTL_S = 300.0
 
-# Canonical program ID lives in daemon/solana_ids.py — never
+# Canonical program ID lives in daemon/solana_ids.py, never
 # redefine the literal here (Phase 2).
 TOKEN_PROGRAM_ID = _solana_ids.TOKEN_PROGRAM_ID
 
@@ -139,7 +139,7 @@ class AlchemyWorkload:
 
     # -- routing visibility (read-only views of the router's rules) ---
     def route_preview(self, method, priority=PRIORITY_CARD, hints=None):
-        """What the router would do for this method — its decision,
+        """What the router would do for this method, its decision,
         not ours. ``primary`` is Alchemy in the end state
         (``helius_enabled=False``); in the shadow phase it is the
         live Helius leg for P0-P2 work."""
@@ -152,15 +152,15 @@ class AlchemyWorkload:
         Returns [{"method", "status", "alchemy_cost_cu",
         "router_primary_end_state", "note"}]. ``status`` is
         "supported" (confirmed in provider_capabilities),
-        "provisional" (UNVERIFIED — currently
+        "provisional" (UNVERIFIED, currently
         getTokenLargestAccounts and getTokenAccountsByOwner, whose
         Alchemy CU cost is unverified), "refused" (free-tier
         refusal), or "unroutable" (the router cannot classify the
-        method at all — no method is unroutable today; the
+        method at all, no method is unroutable today; the
         getTokenAccountsByOwner gap found by Phase 5 was fixed by
         the router-owner addition of 2026-11-22).
         This is a config read + a read of the router's own pure
-        candidate-order function — it makes no routing decision and
+        candidate-order function, it makes no routing decision and
         performs no network I/O.
         """
         out = []
@@ -180,14 +180,14 @@ class AlchemyWorkload:
                 # gap: this module must not build a second routing
                 # path around it. Flagged here for the router owner.
                 status, note = ("unroutable",
-                                "router cannot classify %s (%s) — "
+                                "router cannot classify %s (%s), "
                                 "call is refused fail-closed; needs a "
                                 "router-owner addition" % (method, err))
             elif method in refusals:
                 status, note = "refused", "free-tier refusal (alchemy)"
             elif method in unverified:
                 status, note = ("provisional",
-                                "support/cost UNVERIFIED on Alchemy — "
+                                "support/cost UNVERIFIED on Alchemy, "
                                 "result is provisional, do not treat as "
                                 "confirmed")
             else:
@@ -260,7 +260,7 @@ class AlchemyWorkload:
                                    priority=PRIORITY_CARD, hints=None):
         """PROVISIONAL: Alchemy support and CU cost are UNVERIFIED.
         Callable through the router, but the returned result always
-        carries ``provisional=True`` and a note — callers must not
+        carries ``provisional=True`` and a note, callers must not
         treat it as a confirmed capability."""
         result = self.router.call(
             "getTokenLargestAccounts", [mint, {"commitment": commitment}],
@@ -268,7 +268,7 @@ class AlchemyWorkload:
         result = dict(result)
         result["provisional"] = True
         note = ("getTokenLargestAccounts support on Alchemy is "
-                "UNVERIFIED — result is provisional")
+                "UNVERIFIED, result is provisional")
         result["note"] = ((result.get("note") + "; ") if result.get("note")
                           else "") + note
         return result
@@ -311,7 +311,7 @@ class AlchemyWorkload:
                                    before=None, until=None,
                                    commitment="confirmed",
                                    priority=PRIORITY_CARD, hints=None):
-        """One range read (NOT cached — live by definition)."""
+        """One range read (NOT cached, live by definition)."""
         opts = {"limit": limit, "commitment": commitment}
         if before is not None:
             opts["before"] = before

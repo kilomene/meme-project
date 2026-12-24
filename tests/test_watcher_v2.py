@@ -6,7 +6,7 @@ of watcher_lane.py with ONLY the first ladder rung changed
 (1.5x instead of 2x); v1's module is untouched; the v2 ledger
 stamps v2 terms; leg A actually banks at 1.5x on v2 and does NOT
 bank at 1.6x on v1. No network: exits run on a stub price_fn.
-Plain script — run directly, not via pytest.
+Plain script, run directly, not via pytest.
 """
 import json
 import os

@@ -1,4 +1,4 @@
-"""Social-sentiment tracker — websites / socials footprint per token.
+"""Social-sentiment tracker, websites / socials footprint per token.
 
 Reads each token's public DexScreener profile (websites + socials lists)
 and watches how the footprint grows between observations: a team that
@@ -7,7 +7,7 @@ from a mint whose profile never fills in.
 
 DESIGN RULE (the user's standing rule): sentiment is a **soft boost only**.
 This module scores; it never decides. There is no allow/block/drop logic
-anywhere in here — nothing in this file can suppress or fire an alert.
+anywhere in here, nothing in this file can suppress or fire an alert.
 The daemon may use a HOT verdict as one small positive input among many,
 exactly like a fingerprint, and the hard safety gates always win.
 
@@ -18,9 +18,9 @@ small keyless DexScreener call per token, rate-limited).
 ``score()`` returns a dict with a 0-100 score, a new-socials-per-hour
 velocity, signal strings and a verdict:
 
-* HOT     — score >= 70
-* WARM    — score >= 40
-* NEUTRAL — everything else (including zero socials, always)
+* HOT, score >= 70
+* WARM, score >= 40
+* NEUTRAL, everything else (including zero socials, always)
 
 Scores are floored so tiny observation windows (< 300s) can't fake a
 velocity signal, and capped so no profile can exceed 100.
@@ -38,7 +38,7 @@ _DEX_TOKEN_URL = "https://api.dexscreener.com/tokens/v1/{chain}/{mint}"
 _UA = {"User-Agent": "forex-agent/1.0 (+paper-trading-bot)",
        "Connection": "close"}
 
-# Keyless public API — no secrets anywhere in this module.
+# Keyless public API, no secrets anywhere in this module.
 _CHAIN_IDS = {"solana": "solana", "base": "base", "ethereum": "eth"}
 
 # Min gap between HTTP calls (module level so every caller shares it).
@@ -49,8 +49,7 @@ _last_call_ts = 0.0
 HOT_SCORE = 70.0
 WARM_SCORE = 40.0
 
-# Observation window must span this long before velocity counts —
-# otherwise two polls 10s apart with one new link would fake "hype".
+# Observation window must span this long before velocity counts, # otherwise two polls 10s apart with one new link would fake "hype".
 MIN_WINDOW_S = 300.0
 
 # Hard cap on tracked mints so daemon state stays small.
@@ -171,7 +170,7 @@ class SentimentTracker:
                 now: float) -> Optional[Dict[str, Any]]:
         """Append one profile observation; return the sentiment score
         (needs >= 2 observations), or None when too early / disabled /
-        profile missing. Pure score — never an allow/block decision."""
+        profile missing. Pure score, never an allow/block decision."""
         if not self.enabled or not mint or not profile:
             return None
         socials = tuple(sorted(set(_socials_of(profile))))
@@ -225,7 +224,7 @@ class SentimentTracker:
             score += 10.0
         score = max(0.0, min(100.0, score))
 
-        # Velocity: new socials per hour. Floored — zero new socials means
+        # Velocity: new socials per hour. Floored, zero new socials means
         # zero velocity, and a window under MIN_WINDOW_S can't fake hype:
         # such mints stay NEUTRAL no matter the raw score.
         if new_socials <= 0 or dt_s <= 0:

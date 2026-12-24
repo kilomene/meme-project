@@ -1,6 +1,6 @@
 # Holder Concentration (lab)
 
-Top-1 / top-10 holder concentration done the honest way: the largest account on-chain is usually a liquidity pool or bonding curve — a program-derived address that sits off the ed25519 curve — not a person. This lab computes concentration over user wallets only, using synthetic `getTokenLargestAccounts`-style fixtures and an injected account registry. Pure Python stdlib, no network.
+Top-1 / top-10 holder concentration done the honest way: the largest account on-chain is usually a liquidity pool or bonding curve, a program-derived address that sits off the ed25519 curve, not a person. This lab computes concentration over user wallets only, using synthetic `getTokenLargestAccounts`-style fixtures and an injected account registry. Pure Python stdlib, no network.
 
 ## What it does
 
@@ -8,21 +8,21 @@ Given holder rows, a total supply, and a registry classifying each account, `hol
 
 ## Files
 
-- `holders.py` — the module:
-  - `analyze(holders: list[dict], total_supply: float, registry: dict) -> HolderAnalysis` — top-1/top-10 user percentages and verdict. Fail-closed: empty holders, non-positive/missing supply, or zero classifiable user wallets → verdict `"unknown"`, `passed=False`, percentages `None`.
-  - `classify_holder(address: str, registry: dict | None) -> str` — `"user"` iff the registry entry has `on_curve=True` and is not program-owned; off-curve/program accounts → `"program"`; absent or malformed entries → `"unknown"`, never `"user"`.
-  - `is_user_wallet(address: str, registry) -> bool` — thin wrapper over `classify_holder`.
-  - `user_holders_sorted(holders: list, registry) -> list[tuple[str, float]]` — user wallets only, biggest first; malformed rows are skipped.
-  - `verdict_for(top1_pct: float, top10_pct: float) -> str` — FAIL if top1 > 50 or top10 > 70; FLAG if top1 > 25 or top10 > 55; else PASS. All comparisons are strict, so exactly 50.0 / 70.0 is FLAG and exactly 25.0 / 55.0 is PASS.
-  - `aggregate_user_balances(holders, registry) -> list[tuple[str, float]]` — user balances summed per address (one wallet can appear in several token accounts), biggest first; program/unknown/malformed rows skipped.
-  - `top_n_user_pct(holders, total_supply, registry, n) -> float | None` — the top-1/top-10 rule generalised to any n (`n=1`/`n=10` reproduce `analyze`); raises `ValueError` unless n is a positive int; unusable supply or no user wallets → `None`.
-  - `herfindahl_index(holders, total_supply, registry) -> float | None` — HHI over aggregated user shares on the 0–10000 scale (monopoly 10000, ten equal holders 1000); fail-closed `None` on unusable supply or no user wallets.
-  - `effective_holder_count(holders, total_supply, registry) -> float | None` — inverse Simpson index over shares normalised among user holders: the equal-sized-holder equivalent (two equal holders → 2.0 whatever their combined share).
-  - `nakamoto_coefficient(holders, total_supply, registry, threshold_pct=50.0) -> int | None` — smallest number of top aggregated holders whose cumulative share is *strictly greater* than the threshold (exactly 50.0% is not a majority); `None` when the threshold is never exceeded.
-  - `HolderAnalysis` — dataclass result: `top1_user_pct`, `top10_user_pct`, `verdict`, `passed`, holder/excluded/unknown counts, `reason`.
+- `holders.py`, the module:
+  - `analyze(holders: list[dict], total_supply: float, registry: dict) -> HolderAnalysis`, top-1/top-10 user percentages and verdict. Fail-closed: empty holders, non-positive/missing supply, or zero classifiable user wallets → verdict `"unknown"`, `passed=False`, percentages `None`.
+  - `classify_holder(address: str, registry: dict | None) -> str`, `"user"` iff the registry entry has `on_curve=True` and is not program-owned; off-curve/program accounts → `"program"`; absent or malformed entries → `"unknown"`, never `"user"`.
+  - `is_user_wallet(address: str, registry) -> bool`, thin wrapper over `classify_holder`.
+  - `user_holders_sorted(holders: list, registry) -> list[tuple[str, float]]`, user wallets only, biggest first; malformed rows are skipped.
+  - `verdict_for(top1_pct: float, top10_pct: float) -> str`, FAIL if top1 > 50 or top10 > 70; FLAG if top1 > 25 or top10 > 55; else PASS. All comparisons are strict, so exactly 50.0 / 70.0 is FLAG and exactly 25.0 / 55.0 is PASS.
+  - `aggregate_user_balances(holders, registry) -> list[tuple[str, float]]`, user balances summed per address (one wallet can appear in several token accounts), biggest first; program/unknown/malformed rows skipped.
+  - `top_n_user_pct(holders, total_supply, registry, n) -> float | None`, the top-1/top-10 rule generalised to any n (`n=1`/`n=10` reproduce `analyze`); raises `ValueError` unless n is a positive int; unusable supply or no user wallets → `None`.
+  - `herfindahl_index(holders, total_supply, registry) -> float | None`, HHI over aggregated user shares on the 0–10000 scale (monopoly 10000, ten equal holders 1000); fail-closed `None` on unusable supply or no user wallets.
+  - `effective_holder_count(holders, total_supply, registry) -> float | None`, inverse Simpson index over shares normalised among user holders: the equal-sized-holder equivalent (two equal holders → 2.0 whatever their combined share).
+  - `nakamoto_coefficient(holders, total_supply, registry, threshold_pct=50.0) -> int | None`, smallest number of top aggregated holders whose cumulative share is *strictly greater* than the threshold (exactly 50.0% is not a majority); `None` when the threshold is never exceeded.
+  - `HolderAnalysis`, dataclass result: `top1_user_pct`, `top10_user_pct`, `verdict`, `passed`, holder/excluded/unknown counts, `reason`.
   - Amount hardening shared by all of the above: negative, NaN or infinite amounts are malformed rows (never negative concentration), and a NaN/infinite supply fails closed to `"unknown"` / `None` exactly like a missing one.
-- `demo.py` — three scenarios: pool-dominated token with spread users, a genuine majority whale, and the no-data case.
-- `test_holders.py` — the pytest suite below.
+- `demo.py`, three scenarios: pool-dominated token with spread users, a genuine majority whale, and the no-data case.
+- `test_holders.py`, the pytest suite below.
 
 ## Test suite
 
@@ -54,7 +54,7 @@ Scenario 3: no data at all (fail-closed)
 
 ## What this mirrors in the live bot
 
-The live bot's safety pipeline judges holder concentration from token reports where the biggest accounts include pool and curve accounts; reading those raw would mislabel almost every liquid token as whale-controlled. The live holder/distribution proof check applies the same discipline — top-holder percentages only mean something once program accounts are out of the numerator — and the same fail-closed posture: unknown safety data blocks rather than passes.
+The live bot's safety pipeline judges holder concentration from token reports where the biggest accounts include pool and curve accounts; reading those raw would mislabel almost every liquid token as whale-controlled. The live holder/distribution proof check applies the same discipline, top-holder percentages only mean something once program accounts are out of the numerator, and the same fail-closed posture: unknown safety data blocks rather than passes.
 
 ## Self-exam
 

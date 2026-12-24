@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tamper-evident verdict ledger + veto-event journal tests
-(2026-10-23). Plain script — run with the venv python, not pytest.
+(2026-10-23). Plain script, run with the venv python, not pytest.
 
 Covers daemon/launch_scanner/verdict_ledger.py: hash-chained appends
 verify OK, genesis/seq/linkage, tampering with a middle record is

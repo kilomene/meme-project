@@ -1,4 +1,4 @@
-"""Tests for statslab.py — hand examples and the pinned power calculation."""
+"""Tests for statslab.py, hand examples and the pinned power calculation."""
 import math
 
 import pytest

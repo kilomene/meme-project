@@ -13,7 +13,7 @@
   "block_time": 1795275586,
   "transaction_version": 0,
   "captured_at_utc": "2026-11-22T08:50:33Z",
-  "provider": "daemon/launch_scanner/reserves.py rpc() \u2014 Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (public-RPC leg answered this call)",
+  "provider": "daemon/launch_scanner/reserves.py rpc(),  Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (public-RPC leg answered this call)",
   "mint": "8bGA7uQRGURruJLacPopiTSJtzS49VvLL7C5yDBpump",
   "kind": "sell",
   "evidence": "Same transaction as notai_sell_v0.json, fetched a second time with encoding base64 so the wire parser can be checked against the jsonParsed decode of the identical transaction."

@@ -2,8 +2,7 @@
 """Event recorder + replay helpers (2026-10-23, P4).
 
 Append-only JSONL record of the events the paper bot's verdicts
-depend on — births, migrations, entries, exits, and tape quotes —
-so any ledger close can later be replayed offline against what the
+depend on, births, migrations, entries, exits, and tape quotes, so any ledger close can later be replayed offline against what the
 system actually saw, instead of reconstructed from memory.
 
 Design rules (mirroring the rest of the codebase):
@@ -25,8 +24,7 @@ Design rules (mirroring the rest of the codebase):
 
 Replay helpers (simulate_ladder / classify_diff) live here so both
 ``scripts/replay-window`` and the tests share one implementation.
-The ladder constants below are the SAME constants as grad.py —
-replay-window imports grad's own constants and passes them in
+The ladder constants below are the SAME constants as grad.py, replay-window imports grad's own constants and passes them in
 explicitly, so a future ladder change in grad.py is what replay
 uses; these defaults only keep the helpers usable standalone.
 Paper only. Never writes ledgers.
@@ -46,13 +44,13 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.recorder")
 ENABLED = os.environ.get("RECORDER_ENABLED", "1").strip().lower() \
     not in ("0", "false", "no", "off", "")
 
-# Rotation / retention caps — module constants, monkeypatchable.
+# Rotation / retention caps, module constants, monkeypatchable.
 MAX_FILE_BYTES = 25 * 1024 * 1024    # 25 MB per file
 MAX_DIR_BYTES = 200 * 1024 * 1024    # 200 MB for the whole dir
 
 KINDS = ("birth", "migration", "entry", "exit", "quote")
 
-# Ladder constants — identical to grad.py (see module docstring).
+# Ladder constants, identical to grad.py (see module docstring).
 LEG_A_FRAC, LEG_A_TARGET = 0.50, 2.0
 LEG_B_FRAC, LEG_B_TARGET = 0.25, 3.0
 LEG_C_FRAC, LEG_C_TRAIL = 0.25, 0.30
@@ -146,7 +144,7 @@ def _prune(directory):
     filename can be recycled by the size rotation for a brand-new
     record, and name order would then delete the just-written file.
     The newest file is never deleted (a single file may exceed a
-    tiny patched cap — deleting the just-written record would be
+    tiny patched cap, deleting the just-written record would be
     worse). Never raises."""
     try:
         max_dir = int(globals().get("MAX_DIR_BYTES")
@@ -183,7 +181,7 @@ def record(kind, payload=None, ts=None):
     """Append one event: {"ts", "kind", ...payload} as a JSON line.
 
     Returns True when written, False when dropped (disabled or any
-    error). NEVER raises — recording must never break trading."""
+    error). NEVER raises, recording must never break trading."""
     try:
         if not _is_enabled():
             return False
@@ -319,7 +317,7 @@ def simulate_ladder(entry_price, quotes,
     """Simple ladder simulation over recorded quote snapshots.
 
     Mirrors grad.py's exit evaluation order on idealised fills
-    (no honest-fill slippage, no costs — replay checks whether the
+    (no honest-fill slippage, no costs, replay checks whether the
     recorded tape *explains* the ledger close, it does not
     re-price it): hard stop first, then leg A @target, leg B
     @target, leg C on a trailing stop from its running peak. Any

@@ -1,7 +1,7 @@
-"""Dust-holder inflation detection — MEASUREMENT/DISPLAY ONLY (safe batch 2).
+"""Dust-holder inflation detection, MEASUREMENT/DISPLAY ONLY (safe batch 2).
 
 A classic distribution theater: a coin shows hundreds of holders, but
-most hold dust — tiny balances that cost almost nothing to create.
+most hold dust, tiny balances that cost almost nothing to create.
 The holder COUNT looks like broad distribution; the holder ECONOMICS
 say one operator (or a few) still own everything.
 
@@ -10,14 +10,14 @@ Detection: from a holder list with per-holder supply percentages
 below the dust threshold (knob ``dust_holder_pct``, default 0.01% of
 supply). Verdicts:
 
-  inflated — >= dust_holder_min_count (default 50) dust holders AND
+  inflated, >= dust_holder_min_count (default 50) dust holders AND
              dust holders are >= dust_holder_share (default 50%) of
              the holders we can see
-  clean    — holder data present, not inflated
-  unknown  — no holder data; never guessed
+  clean, holder data present, not inflated
+  unknown, no holder data; never guessed
 
 DISPLAY ONLY: a "🧂 dust: <tier>" line on cards. Never gates, never
-scores, never trades. Pure function of provided data — no network,
+scores, never trades. Pure function of provided data, no network,
 no secrets. Never raises.
 """
 
@@ -96,8 +96,7 @@ def card_line(degen: Any,
               report: Optional[Dict[str, Any]]) -> Optional[str]:
     """One-line card fragment, e.g. '🧂 dust: inflated'.
 
-    Returns None when disabled or on error. 'unknown' IS rendered —
-    the card says what it doesn't know. Never gates.
+    Returns None when disabled or on error. 'unknown' IS rendered, the card says what it doesn't know. Never gates.
     """
     try:
         if not getattr(degen, "dust_holders_enabled", True):

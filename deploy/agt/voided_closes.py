@@ -1,6 +1,6 @@
 """Voided-closes list for the AGT status dashboard (Phase 13 finalize).
 
-A voided close is a ledger record whose exit price was bad — a
+A voided close is a ledger record whose exit price was bad, a
 phantom win that must never appear in any total. The live ledgers
 are NEVER edited to "fix" a balance: the void lives in the
 checked-in file ``voided_closes.json`` next to this module, and the
@@ -9,14 +9,14 @@ totals side by side, labelled.
 
 Matching: (lane, mint), and close_ts when the void entry carries
 one (a mint that legitimately re-enters later must not be voided
-by an old entry — grad lanes dedupe-ever, but the ts guard costs
+by an old entry, grad lanes dedupe-ever, but the ts guard costs
 nothing). A close matches when its mint + lane match and either
 the entry has no close_ts or the timestamps agree to within 1s.
 
 Live10 funding: the Live10 ledger carries per-lane balances, not
 per-close records, so a funded phantom cannot be recomputed from
 it. Each void entry therefore records ``funded_pnl_usd``
-explicitly — the funded amount the phantom contributed (paper pnl
+explicitly, the funded amount the phantom contributed (paper pnl
 x the Live10 scale in force at the time; 0.0 when the lane was
 unfunded). The dashboard subtracts it from that lane's Live10
 balance/net and decrements its funded close count by one.
@@ -39,7 +39,7 @@ def load_voided(path=None):
     entries: list of void dicts. error: None on success, else a
     human-readable reason (missing/unparsable file). A load error
     is NEVER silent: callers must report it and treat the list as
-    empty only with the error shown — a silently dropped void list
+    empty only with the error shown, a silently dropped void list
     would re-inflate the totals.
     """
     path = path or DEFAULT_VOID_FILE
@@ -123,7 +123,7 @@ def entry_has_close(entry, closes):
 def find_void_by_pnl_ts(entries, lane, pnl, ts, pnl_tol=0.01,
                         ts_tol=5.0):
     """Match a void entry to a killswitch window trade, which
-    carries no mint — only (ts, pnl). The killswitch records a
+    carries no mint, only (ts, pnl). The killswitch records a
     close ~1s after the close_ts, with the pnl to the cent, so a
     (lane, pnl within $0.01, ts within 5s) match is
     essentially collision-proof: it would need another close in
@@ -149,14 +149,14 @@ def find_void_by_pnl_ts(entries, lane, pnl, ts, pnl_tol=0.01,
 
 def funded_void_for_lane(entries, lane, closes=None):
     """Total funded phantom USD + voided funded-close count for a
-    Live10 lane — counting ONLY void entries whose close is
+    Live10 lane, counting ONLY void entries whose close is
     actually present in that lane's stored closes.
 
     The check matters: the void list is global (checked in with
     the deploy), but a home whose ledgers never contained the
     phantom close must NOT have its Live10 balance adjusted for
     it. When `closes` is None (the lane ledger could not be
-    read), nothing is adjusted — the raw total stands and the
+    read), nothing is adjusted, the raw total stands and the
     caller must say so. Only entries flagged ``funded: true``
     count: a lane that was unfunded at the time (e.g. grad_raw
     below the $10 floor) contributed no funded phantom, and its

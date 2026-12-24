@@ -3,28 +3,28 @@
 Watches coins that have been QUIET (low volume/buys for several polls)
 for a sudden volume acceleration AND holder-count acceleration, then
 raises an attention signal through the EXISTING warn lane
-(``degen.warning``, door="breakout") — the lane's own per-coin cooldown
+(``degen.warning``, door="breakout"), the lane's own per-coin cooldown
 and 4/hour global cap apply unchanged. It NEVER opens a position and
 never changes any entry logic.
 
 Built on the fingerprint tracker's per-mint time series (read-only via
-``FingerprintTracker.observations(mint)``) — no parallel time series is
+``FingerprintTracker.observations(mint)``), no parallel time series is
 invented. Obs tuple: (ts, mcap, price, vol_m5, buys, sells, liq,
 holders|None).
 
 Definitions (all knobs on the degen config):
 
-* QUIET — the ``breakout_quiet_polls`` polls before the latest one
+* QUIET, the ``breakout_quiet_polls`` polls before the latest one
   averaged ``vol_m5 <= breakout_quiet_vol_max_usd`` AND ``buys_m5 <=
   breakout_quiet_buys_max``.
-* BREAKOUT — the latest poll's ``vol_m5`` is ``>=
+* BREAKOUT, the latest poll's ``vol_m5`` is ``>=
   breakout_vol_mult`` times the quiet-baseline mean AND clears the
   absolute ``breakout_vol_floor_usd`` (a real-money reality check), and
   holder growth from the quiet baseline is ``>= breakout_holder_pct``.
   Holder growth is enforced whenever holder data actually covers the
   window (strict volume-AND-holders); when holders are unknown the
   trigger may still fire on volume alone (``holder_evidence:
-  "unknown"``) unless ``breakout_require_holders`` is true — the mode is
+  "unknown"``) unless ``breakout_require_holders`` is true, the mode is
   always logged so the ledger can later compare vol-only vs
   vol+holder breakouts.
 
@@ -32,7 +32,7 @@ Every trigger is logged to ``state["breakout_log"]`` (bounded,
 measurement-friendly: baseline vs breakout inputs, evidence mode,
 whether a card fired and why not). Cards additionally respect a
 breakout-specific per-coin cooldown (``breakout_cooldown_hours``) ON TOP
-of the warn lane's own cooldown/cap — the trigger can never become a
+of the warn lane's own cooldown/cap, the trigger can never become a
 spam vector.
 
 Pure logic + bounded state writes; no I/O, no broker, no entries.
@@ -128,7 +128,7 @@ class BreakoutDetector:
                     holder_evidence = "confirmed"
                 else:
                     # Holders measurable but NOT accelerating: the AND
-                    # fails — volume alone isn't the signal we defined.
+                    # fails, volume alone isn't the signal we defined.
                     return None
             elif self.require_holders:
                 return None
@@ -189,7 +189,7 @@ def log_trigger(state: Dict[str, Any], degen: Any,
                 suppressed: Optional[str] = None) -> Dict[str, Any]:
     """Append one measurement row for a breakout trigger. Never raises.
 
-    Logged for EVERY trigger — card fired or not — so the ledger can
+    Logged for EVERY trigger, card fired or not, so the ledger can
     later evaluate whether breakout signals (vol-only vs vol+holder)
     had any predictive value. Bounded by ``breakout_log_max``.
     """

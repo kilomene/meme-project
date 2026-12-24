@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""repair_v1_window.py <COIN> — v1-aware repair pass for the funding-hunt
+"""repair_v1_window.py <COIN>, v1-aware repair pass for the funding-hunt
 candidate window [mig, mig+300], modeled on repair_pass.py.
 
 Differences from repair_pass.py (which serves the ODIE/SHADOW foot files):

@@ -64,7 +64,7 @@ class ParseNewTokenTest(unittest.TestCase):
         self.assertEqual(c["source"], "pumpportal-new")
         self.assertEqual(c["extra"]["market_cap_sol"], 12.5)
         # Units (2026-11-16): initialBuy arrives in lamports and is
-        # stored as SOL — 420,000,000 lamports == 0.42 SOL.
+        # stored as SOL, 420,000,000 lamports == 0.42 SOL.
         self.assertAlmostEqual(c["extra"]["initial_buy_sol"], 0.42)
         self.assertEqual(c["extra"]["signature"], "sigABC123")
         self.assertTrue(c["url"].endswith(c["mint"]))
@@ -332,7 +332,7 @@ class EventStateTest(unittest.TestCase):
     opening virtual reserves ride through the parser, and the
     state_from_event flag says whether the event is complete.
     The repo's bug lesson, locked in: the LISTENER must delegate
-    to the parser — inlining instruction parsing in the listener
+    to the parser, inlining instruction parsing in the listener
     silently drops the flag and every buy re-reads the curve."""
 
     def test_new_token_carries_virtual_reserves_and_flag(self):
@@ -361,7 +361,7 @@ class EventStateTest(unittest.TestCase):
 
     def test_feed_delegates_to_parser(self):
         # A raw message through _handle_message must come out
-        # with the parser's flag + reserves — if the listener
+        # with the parser's flag + reserves, if the listener
         # ever inlines its own parsing, this fails.
         feed, _ = _feed_with()
         feed._handle_message(json.dumps(_new_token_payload()))
@@ -436,8 +436,7 @@ class HandshakeBackoffTest(unittest.TestCase):
 
     def test_handshake_refusal_makes_one_attempt_only(self):
         # Thread level: a refused handshake means the next attempt is
-        # an hour out, so no second connect happens in the window —
-        # while a mid-stream drop retries on the short ladder.
+        # an hour out, so no second connect happens in the window, # while a mid-stream drop retries on the short ladder.
         feed, fakes = _feed_with(fail_on="handshake")
         feed.start()
         try:

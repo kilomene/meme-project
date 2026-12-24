@@ -5,8 +5,7 @@ RPC-burn fix, Lever 2).
 The legacy in-process guard is unchanged (its tests live in
 test_helius_ratelimit.py); this file covers the fleet-wide layer:
 one cooldown per KEY, propagated across processes via a flocked
-JSON state file that carries only sha256 bucket ids + timestamps —
-never key material. No network, no live state file: every test uses
+JSON state file that carries only sha256 bucket ids + timestamps, never key material. No network, no live state file: every test uses
 a temp home dir. Run: python3 tests/test_helius_shared_guard.py
 """
 import fcntl

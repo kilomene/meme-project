@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""SlotClock — on-chain age for Rule A with (almost) zero RPC.
+"""SlotClock, on-chain age for Rule A with (almost) zero RPC.
 
 Adapted from the pumpfun-bonkfun-bot reference
 (``src/core/slot_clock.py``), re-shaped for THIS bot's constraints:
 
 * The reference runs a background ``getSlot`` every 2s. We do NOT:
   a 2s background reader would spend ~43,200 getSlot calls/day
-  against a 1M-credit/month free Helius tier — more than the whole
+  against a 1M-credit/month free Helius tier, more than the whole
   tier, on top of a quota that is already spent. Instead this
   clock refreshes ON DEMAND, at most one getSlot per 2s, and only
   when a chain-age check is actually running (a handful of calls
@@ -19,11 +19,10 @@ Adapted from the pumpfun-bonkfun-bot reference
   run slots ahead of the node, so the clock keeps whichever
   reading puts the newest slot furthest ahead). Failed reads keep
   the last reading; a reading older than STALE_SECONDS is
-  discarded, and ``age()`` returns None — fail-closed, so the
+  discarded, and ``age()`` returns None, fail-closed, so the
   caller falls back to detection age.
 
-Rule A (grad_age <= 30s) currently measures from detection time
-— a slow feed delivery or a backed-up queue can pass an old coin
+Rule A (grad_age <= 30s) currently measures from detection time, a slow feed delivery or a backed-up queue can pass an old coin
 as fresh. Chain age measures from the migration slot instead:
 strictly more correct, same 30s bar. The bar is unchanged.
 

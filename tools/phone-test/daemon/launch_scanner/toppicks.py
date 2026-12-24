@@ -1,6 +1,6 @@
 """Top Picks shortlist (user decision 2026-10-01).
 
-The confirmed lane fires ~200+ alerts a day and only ~1% run 2x+ — no
+The confirmed lane fires ~200+ alerts a day and only ~1% run 2x+, no
 human can choose from that. Once a day this module ranks the last 24h
 of confirmed runners on every signal the bot already measures and
 publishes ONE card with the top N (default 5): the shortlist to
@@ -15,7 +15,7 @@ Composite score (0-100), all inputs already computed at card time:
 
 Measurement only, on top of everything: the 1/100 safety bar, hard
 gates (honeypot / can't-sell / insider clusters), and the 4/hour cap
-are untouched — this ranks alerted runners, it never admits new ones.
+are untouched, this ranks alerted runners, it never admits new ones.
 Picks are alert-only; the bot never auto-trades them. Yesterday's
 picks are graded on the card (2x+ hit count, best multiple) from the
 milestone peak tracker, so the shortlist earns or loses trust on
@@ -64,7 +64,7 @@ def record_scores(state: Dict[str, Any], mint: str,
                   ) -> None:
     """Store one confirmed runner's card-time score snapshot.
 
-    Called from _on_launch after the alert is published — only alerted
+    Called from _on_launch after the alert is published, only alerted
     runners are ever ranked. Bounded and TTL-pruned. Never raises.
     """
     try:
@@ -263,7 +263,7 @@ def maybe_daily_picks(config: Any, state: Dict[str, Any], now: float,
             "yesterday": yesterday,
             "note": ("Top %d confirmed runners by composite score "
                      "(sniper/winner/holder/smart/fingerprint). "
-                     "Paper-tracked — not financial advice." % len(picks)),
+                     "Paper-tracked, not financial advice." % len(picks)),
         })
         logger.warning("TOP PICKS %s: %d picks (best %.1f)", slot,
                        len(picks), picks[0]["score"] if picks else 0)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Phase 2 acquisition tests — request_scheduler.py.
+"""Phase 2 acquisition tests, request_scheduler.py.
 
 Plain script, no network. Covers (§11): shared quota accounting
-(N processes, one provider budget — no joint exhaustion), priority
+(N processes, one provider budget, no joint exhaustion), priority
 scheduling (entry/exit-critical served before background research
 under contention), background auto-shed, 429 backoff (doubling,
 single-probe recovery), monthly-quota vs throughput 429, CU/RU
@@ -161,7 +161,7 @@ code = (
     "q = SharedQuota('public', home=%r);"
     "print(q.acquire('critical')[0])" % (REPO, HOME3))
 # public bucket was drained above and clock is frozen in-process, but
-# the subprocess uses real time — state file's `updated` is frozen
+# the subprocess uses real time, state file's `updated` is frozen
 # at clock3 time (old), so refill gives it tokens; just check the
 # subprocess runs and shares the file (calls counter increments).
 before = S.SharedQuota("public", home=HOME3, now=clock3).status()["calls"]

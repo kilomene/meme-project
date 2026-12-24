@@ -5,7 +5,7 @@ The same coin is evaluated by grad_select, grad_raw, tranche, and
 tranche_protect within minutes, each spending one bounded
 getSignaturesForAddress call on the same bonding curve. The cache
 stores RAW DATA ONLY (count + oldest signature + fetch ts, TTL
-300s) so later lanes reuse the first lane's read — up to 4x fewer
+300s) so later lanes reuse the first lane's read, up to 4x fewer
 curve calls. Failures are never cached; cache errors fail open
 to a live call; never a verdict, only raw data.
 
@@ -35,7 +35,7 @@ def check(name, cond):
 def _sigs(n):
     """Newest-first signature page of n entries (oldest last):
     index 0 is the newest (largest blockTime), index n-1 the
-    oldest (smallest blockTime) — as Helius returns them."""
+    oldest (smallest blockTime), as Helius returns them."""
     return [{"signature": "sig%03d" % i,
              "blockTime": 1700000000 + (n - 1 - i),
              "slot": 1000 + (n - 1 - i)} for i in range(n)]

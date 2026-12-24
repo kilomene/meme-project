@@ -4,7 +4,7 @@
 Pins instruction bytes, parser outputs, curve-stat parsing,
 and ladder exit decisions to committed JSON under
 tests/snapshots/snapshots/. Runs fully OFFLINE on recorded
-fixtures — no Helius, no Jupiter, no DexScreener — so the suite
+fixtures, no Helius, no Jupiter, no DexScreener, so the suite
 keeps running through every quota drought.
 
 Usage:
@@ -29,7 +29,7 @@ Groups:
                 exact-2x, just-below-2x, zero price, aged zero
                 price, 24h stop, exact trail, phantom print.
                 Volatile fields (close_ts, peak_ts) are never
-                pinned — only legs, close reason, realized_mult,
+                pinned, only legs, close reason, realized_mult,
                 pnl_usd.
   instructions  Phase 2 signed-tx template + Jito bundle payload
                 from the dry-run's canned swap, with a FIXED
@@ -37,7 +37,7 @@ Groups:
                 The keypair is a test dummy, never a real key.
 
 Bot modules are imported lazily inside the group functions,
-after sys.path is set — the _fakes module itself imports
+after sys.path is set, the _fakes module itself imports
 nothing from the bot at module level.
 """
 
@@ -70,7 +70,7 @@ FAILURES = []
 
 def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name
-          + ((" — " + detail) if detail and not cond else ""))
+          + ((", " + detail) if detail and not cond else ""))
     if not cond:
         FAILURES.append(name)
 
@@ -85,7 +85,7 @@ def _compare_or_update(name, actual, update):
         return True
     if snap is None:
         check("snapshot %s exists" % name, False,
-              "missing — run with --update to create it")
+              "missing, run with --update to create it")
         return False
     diff = first_difference(actual, snap)
     check("snapshot %s matches" % name, diff is None,
@@ -99,7 +99,7 @@ def group_parsers(update):
     new = parse_new_token_fixture()
     mig = parse_migration_fixture()
     # created_ts is receipt time (time.time() at parse), not
-    # parser behaviour — never pinned; strip it from both.
+    # parser behaviour, never pinned; strip it from both.
     for item in (new, mig):
         item.pop("created_ts", None)
     actual = {
@@ -260,11 +260,11 @@ def _run_scenario(mults, age_s=3600.0):
 
 def _run_time_only_scenario(journal_mults):
     """Drive one aged position through grad.poll_time_exits with
-    pricing DISABLED (Jupiter off, no price_fn — the function
+    pricing DISABLED (Jupiter off, no price_fn, the function
     takes none). journal_mults are the quote journal's px as
     multiples of entry, oldest first; [] means no real price on
     record (unquotable). Returns the pinned trace: close reason,
-    realized multiple, pnl — or open when nothing fired."""
+    realized multiple, pnl, or open when nothing fired."""
     from daemon.launch_scanner import grad as G
     old_jup = G._jup
     G._jup = None  # Jupiter disabled: the time-only exit reads
@@ -323,7 +323,7 @@ def group_exit_decisions(update):
         # banks, position stays open.
         "phantom_print": _run_scenario([100.0]),
         # Time-only exit, pricing disabled: aged, last known
-        # price 1.2x — fires on the journal, never the 3x peak.
+        # price 1.2x, fires on the journal, never the 3x peak.
         "time_only_known_price": _run_time_only_scenario(
             [2.0, 1.2]),
         # Time-only exit, pricing disabled, no real price on

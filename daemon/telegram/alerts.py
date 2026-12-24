@@ -4,7 +4,7 @@ The daemon polls the durable event journal; every new event whose type has
 a formatter below becomes a Telegram alert to the paired chat. Events are
 deduplicated by their journal ``event_id`` (persisted across restarts).
 
-Unknown event types are ignored — alerts must be intentional, never a
+Unknown event types are ignored, alerts must be intentional, never a
 firehose of internal noise.
 """
 
@@ -39,7 +39,7 @@ def _fmt_mcap(value) -> str:
 
 
 def _score_line(score) -> str:
-    """Strict: the safety score is ALWAYS noted on a dropped coin — the
+    """Strict: the safety score is ALWAYS noted on a dropped coin, the
     line is never omitted; when no score exists it says so explicitly."""
     if score is not None:
         return "fast-analysis safety score: %s/100" % score
@@ -86,8 +86,7 @@ def _plan_line(e: Dict[str, Any]) -> Optional[str]:
 
     Renders the standing plan attached at publish time (stop / TP /
     trailing / max hold) plus absolute mcap levels when the signal's
-    market cap is known. Returns None when the event carries no plan —
-    old journal events must never crash the formatter.
+    market cap is known. Returns None when the event carries no plan, old journal events must never crash the formatter.
     """
     plan = e.get("plan")
     if not isinstance(plan, dict):
@@ -167,16 +166,16 @@ def _intel_line(e: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 # Card visual language (2026-10-09 redesign, user-approved). Every card
 # announces its lane on the FIRST line:
-#   🎯 PICK   — the ONLY "here's what I'd buy" card (intraday Top 3, daily Top 5)
-#   👀 WATCH  — interesting, not actionable
-#   ⚠️ AVOID  — danger, stay away
-#   📰 DIGEST — context, read when you want
+#   🎯 PICK, the ONLY "here's what I'd buy" card (intraday Top 3, daily Top 5)
+#   👀 WATCH, interesting, not actionable
+#   ⚠️ AVOID, danger, stay away
+#   📰 DIGEST, context, read when you want
 # DISPLAY-LAYER ONLY: events, hooks, scoring, entries, exits, gates, caps,
-# filters, quiet hours and blink are all untouched — only what the user
+# filters, quiet hours and blink are all untouched, only what the user
 # SEES changes.
 # ---------------------------------------------------------------------------
 
-_WATCH_FOOTER = "not a pick — the 🎯 Top 3 decides."
+_WATCH_FOOTER = "not a pick, the 🎯 Top 3 decides."
 
 
 def _compact_sig(value: Any) -> str:
@@ -237,15 +236,15 @@ def _invalidation_lines(e: Dict[str, Any]) -> list:
                    % _fmt_mcap(mcap * 0.5))
     cl = str(e.get("crowd_line") or "")
     if "high" in cl.lower():
-        out.append("crowd heating — you're not early anymore")
+        out.append("crowd heating, you're not early anymore")
     if e.get("unvetted"):
-        out.append("no safety scan ran — rug risk is UNMEASURED")
+        out.append("no safety scan ran, rug risk is UNMEASURED")
     elif "unknown" in str(e.get("deployer_reputation_line") or "").lower():
-        out.append("deployer history unknown — rug risk unmeasured")
+        out.append("deployer history unknown, rug risk unmeasured")
     if e.get("last_buyer_line"):
-        out.append("buyers drying up — momentum may be exhausted")
+        out.append("buyers drying up, momentum may be exhausted")
     if not out:
-        out.append("no invalidation data — treat as high risk")
+        out.append("no invalidation data, treat as high risk")
     return out
 
 
@@ -254,7 +253,7 @@ def _standing_plan_lines() -> list:
     carries no per-coin plan. House policy, not invented coin data."""
     return [
         "· leg A: stop -30% / TP +200% (locks profit at +20%)",
-        "· leg B: runner — same stop, no fixed TP",
+        "· leg B: runner, same stop, no fixed TP",
     ]
 
 
@@ -264,38 +263,37 @@ def _path_to_pick(e: Dict[str, Any]) -> str:
 
     Never invents: returns "" unless >=1 concrete, data-derived
     condition exists. Generic wallpaper ("needs to hold mcap") is
-    worse than silence. NOT a buy signal — the WATCH footer stays.
+    worse than silence. NOT a buy signal, the WATCH footer stays.
     Pure function of the event; never mutates it."""
     try:
         conds = []
         ev = str(e.get("event") or "")
-        # Unconfirmed lanes: the Top 3 only fires on confirmed runners —
-        # this is the literal mechanism, not a guess.
+        # Unconfirmed lanes: the Top 3 only fires on confirmed runners, # this is the literal mechanism, not a guess.
         if ev in ("launch.early", "launch.lowcap_runner"):
             conds.append("the run confirms over rising polls "
                          "(Top 3 only picks confirmed runners)")
         # Unvetted: the actual safety floor, stated exactly.
         if e.get("unvetted"):
-            conds.append("safety scan completes clean — "
+            conds.append("safety scan completes clean, "
                          "score ≥ 1/100, no hard fails")
         if not conds:
             return ""
-        return ("🛤 path to pick — becomes a pick if: "
+        return ("🛤 path to pick, becomes a pick if: "
                 + "; ".join(conds))
     except Exception:
         return ""
 
 
 def _launch_early(e: Dict[str, Any]) -> str:
-    """Tier-1 degen card — instant CA for coins that passed fast analysis.
+    """Tier-1 degen card, instant CA for coins that passed fast analysis.
 
     The coin cleared the instant quality gate (known safety report, no
-    hard fails, min score) — but full multi-poll confirmation is still
+    hard fails, min score), but full multi-poll confirmation is still
     running, and no paper entry happens here. Speed with honesty.
     """
     tier = str(e.get("tier", "?")).upper()
     lines = [
-        "👀 WATCH · early detect [%s] — $%s" % (tier, e.get("symbol", "?") or "?"),
+        "👀 WATCH · early detect [%s], $%s" % (tier, e.get("symbol", "?") or "?"),
     ]
     name = e.get("name")
     if name:
@@ -320,7 +318,7 @@ def _launch_early(e: Dict[str, Any]) -> str:
     if sm:
         lines.append("🧠 smart money: %s" % sm)
     # Deployer fast-track: the hot deployer's line. The worker's
-    # deployer_line already carries its 🏭 prefix — render as-is.
+    # deployer_line already carries its 🏭 prefix, render as-is.
     dl = e.get("deployer_line")
     if dl:
         lines.append(str(dl))
@@ -335,11 +333,11 @@ def _launch_early(e: Dict[str, Any]) -> str:
         _v = e.get(_k)
         if _v:
             lines.append(str(_v))
-    # Sniper tier: the card shows its work — score + one-line reason.
+    # Sniper tier: the card shows its work, score + one-line reason.
     sl = e.get("sniper_line")
     if sl:
         lines.append(str(sl))
-    lines.append("⚠️ UNCONFIRMED — full confirmation still "
+    lines.append("⚠️ UNCONFIRMED, full confirmation still "
                  "running. High risk, size accordingly.")
     ptp = _path_to_pick(e)
     if ptp:
@@ -351,24 +349,24 @@ def _launch_early(e: Dict[str, Any]) -> str:
 
 
 def _momentum_alert(e: Dict[str, Any]) -> str:
-    """Established-runner card — a coin already running that cleared the
+    """Established-runner card, a coin already running that cleared the
     same fast-analysis quality gate as launches (known safety report, no
     hard fails, min score). Not a fresh launch: the move started hours
     ago, so the anti-top-buying guard already filtered exhausted pumps.
     Paper entry (if any) only happens on a second consecutive
-    qualification — never on this first sighting.
+    qualification, never on this first sighting.
 
     Two lanes share this card: "established" (bigger caps) and
     "lowcap" (at/below the lowcap mcap ceiling). The lane only changes
-    the title and risk line — never the gates the coin had to pass.
+    the title and risk line, never the gates the coin had to pass.
     """
     lane = str(e.get("lane") or "established").lower()
     if lane == "lowcap":
-        title = "👀 WATCH · lowcap momentum — $%s" % (e.get("symbol", "?") or "?")
+        title = "👀 WATCH · lowcap momentum, $%s" % (e.get("symbol", "?") or "?")
         risk = ("⚠️ Low-cap runner: wilder swings, higher rug risk. "
                 "Paper only.")
     else:
-        title = "👀 WATCH · momentum — $%s" % (e.get("symbol", "?") or "?")
+        title = "👀 WATCH · momentum, $%s" % (e.get("symbol", "?") or "?")
         risk = ("⚠️ Established coin mid-run: momentum can reverse "
                 "fast. Paper only.")
     lines = [title]
@@ -399,7 +397,7 @@ def _momentum_alert(e: Dict[str, Any]) -> str:
         lines.append("📥 paper entered @ %s SOL" % e["entry"].get(
             "price_sol", "?"))
     else:
-        lines.append("👀 watching — paper entry only if still running "
+        lines.append("👀 watching, paper entry only if still running "
                      "next scan.")
     lines.append(risk)
     ptp = _path_to_pick(e)
@@ -412,16 +410,16 @@ def _momentum_alert(e: Dict[str, Any]) -> str:
 
 
 def _degen_alert(e: Dict[str, Any]) -> str:
-    """Degen-lane runner card — high-recall, real-money manual trading.
+    """Degen-lane runner card, high-recall, real-money manual trading.
 
     Unmistakable 🎲 DEGEN branding. Every risk factor is a visible label,
     never hidden. Includes the downside math (what a rug costs at the
     suggested size) and the smart-money read. This card is for the user's
-    OWN manual trading — the bot never trades real money.
+    OWN manual trading, the bot never trades real money.
     """
     sym = e.get("symbol") or "?"
-    lines = ["🎲 DEGEN — $%s" % sym]
-    lines.append("⚠️ HIGH RISK — real-money gamble, not a pick. "
+    lines = ["🎲 DEGEN, $%s" % sym]
+    lines.append("⚠️ HIGH RISK, real-money gamble, not a pick. "
                  "Rugs expected.")
     name = e.get("name")
     if name:
@@ -463,7 +461,7 @@ def _degen_alert(e: Dict[str, Any]) -> str:
         lines.append(str(size_note))
     lines.append("")
     lines.append("🛡 honeypot/cannot-sell screened. Everything else is "
-                 "on YOU — check before you ape.")
+                 "on YOU, check before you ape.")
     if e.get("url"):
         lines.append(str(e["url"]))
     return "\n".join(lines)
@@ -477,8 +475,8 @@ def _digest_item_line(item: Dict[str, Any]) -> str:
     score = item.get("safety_score")
     if item.get("unvetted"):
         # Safety-unknown coins (user decision 2026-09-28): no report
-        # exists — the label must say so, never a fake score.
-        tag = " [⚠️ UNVETTED — no safety report]"
+        # exists, the label must say so, never a fake score.
+        tag = " [⚠️ UNVETTED, no safety report]"
     else:
         tag = (" [score %s/100]" % score) if score is not None \
             else " [score n/a]"
@@ -486,15 +484,14 @@ def _digest_item_line(item: Dict[str, Any]) -> str:
     tag_s = (" 🏷️%s" % ",".join(tags[:3])) if tags else ""
     sent = item.get("sentiment")
     sent_s = (" 💬%s" % sent) if sent else ""
-    # Fast-track / deployer markers ride on digest items too — guarded,
+    # Fast-track / deployer markers ride on digest items too, guarded,
     # renders nothing when absent.
     marks = ""
     if item.get("fasttrack") and item.get("smart_money"):
         marks += " ⚡fast-track"
     dl = item.get("deployer_line")
     if dl:
-        # deployer_line already carries 🏭 ("🏭 deployer 4/10 hit 2x") —
-        # compact it for the one-line digest item.
+        # deployer_line already carries 🏭 ("🏭 deployer 4/10 hit 2x"), # compact it for the one-line digest item.
         marks += " 🏭%s" % str(dl).replace("🏭", "").strip()
     # Phase 6: quiet deployer-reputation marker (measurement only).
     drl = item.get("deployer_reputation_line")
@@ -543,12 +540,12 @@ def _digest_item_line(item: Dict[str, Any]) -> str:
 
 
 def _launch_early_digest(e: Dict[str, Any]) -> str:
-    """Spam-guard digest — instant alerts that arrived over the rate cap,
+    """Spam-guard digest, instant alerts that arrived over the rate cap,
     collapsed into one card instead of blowing up the user's phone.
 
     Two tiers: 🛡 Highest safety (top 15 by safety score) then
     🎲 Fresh shots (up to 15 more, most recently queued). The footer is
-    honest about coverage — "showing X of Y" with real numbers, never
+    honest about coverage, "showing X of Y" with real numbers, never
     implying all queued coins were shown; the rest stays retrievable
     on demand via /digestfull.
     """
@@ -560,13 +557,13 @@ def _launch_early_digest(e: Dict[str, Any]) -> str:
         # single items list exactly as before.
         return _launch_early_digest_legacy(e)
     lines = [
-        "📰 DIGEST · early digest — %d launches (spam guard)" % count,
+        "📰 DIGEST · early digest, %d launches (spam guard)" % count,
     ]
     unvetted_n = int(e.get("unvetted_count") or 0)
     if unvetted_n:
         lines.append(
             "Bundled: rate-capped alerts + ⚠️ %d UNVETTED (no safety "
-            "report — browse only, not vetted picks)." % unvetted_n)
+            "report, browse only, not vetted picks)." % unvetted_n)
     else:
         lines.append("These hit the instant-alert rate cap, so they're "
                      "bundled here.")
@@ -584,12 +581,11 @@ def _launch_early_digest(e: Dict[str, Any]) -> str:
         for item in fresh[:15]:
             lines.append(_digest_item_line(item))
         shown += len(fresh[:15])
-    # HONEST footer: real numbers from what is actually rendered —
-    # never imply all queued coins were shown.
+    # HONEST footer: real numbers from what is actually rendered, # never imply all queued coins were shown.
     lines.append("showing %d of %d" % (shown, count))
     lines.append("Full waiting list anytime before the next flush: "
                  "/digestfull")
-    lines.append("⚠️ All UNCONFIRMED — confirmation still running.")
+    lines.append("⚠️ All UNCONFIRMED, confirmation still running.")
     return "\n".join(lines)
 
 
@@ -597,7 +593,7 @@ def _launch_early_digest_legacy(e: Dict[str, Any]) -> str:
     """Pre-tier digest rendering, kept for old journal events."""
     count = e.get("count", 0)
     lines = [
-        "📰 DIGEST · early digest (legacy) — %d launches" % count,
+        "📰 DIGEST · early digest (legacy), %d launches" % count,
         "These hit the instant-alert rate cap, so they're bundled here.",
     ]
     plan = _plan_line(e)
@@ -607,19 +603,19 @@ def _launch_early_digest_legacy(e: Dict[str, Any]) -> str:
         lines.append(_digest_item_line(item))
     if count > 20:
         lines.append("…and %d more (see journal)" % (count - 20))
-    lines.append("⚠️ All UNCONFIRMED — confirmation still running.")
+    lines.append("⚠️ All UNCONFIRMED, confirmation still running.")
     return "\n".join(lines)
 
 
 def _launch_lowcap(e: Dict[str, Any]) -> str:
-    """Low-cap runner card — 70–100% run at low mcap, quality-passed.
+    """Low-cap runner card, 70–100% run at low mcap, quality-passed.
 
     UNCONFIRMED pre-viral window signal: the coin proved a strong run
     from a low base and cleared fast analysis, but full multi-poll
     confirmation is still running. No paper entry at this tier.
     """
     lines = [
-        "👀 WATCH · lowcap runner — $%s" % (e.get("symbol", "?") or "?"),
+        "👀 WATCH · lowcap runner, $%s" % (e.get("symbol", "?") or "?"),
     ]
     name = e.get("name")
     if name:
@@ -666,7 +662,7 @@ def _launch_lowcap(e: Dict[str, Any]) -> str:
     intel = _intel_line(e)
     if intel:
         lines.append(intel)
-    lines.append("⚠️ UNCONFIRMED — pre-viral window signal, full "
+    lines.append("⚠️ UNCONFIRMED, pre-viral window signal, full "
                  "confirmation still running. High risk, size accordingly.")
     ptp = _path_to_pick(e)
     if ptp:
@@ -678,11 +674,11 @@ def _launch_lowcap(e: Dict[str, Any]) -> str:
 
 
 def _launch(e: Dict[str, Any]) -> str:
-    """Degen runner card — only CONFIRMED runners land here, with the CA
+    """Degen runner card, only CONFIRMED runners land here, with the CA
     and the confirmation evidence, whether or not a paper entry fired."""
     tier = str(e.get("tier", "?")).upper()
     lines = [
-        "👀 WATCH · confirmed runner [%s] — $%s" % (tier, e.get("symbol", "?")),
+        "👀 WATCH · confirmed runner [%s], $%s" % (tier, e.get("symbol", "?")),
     ]
     name = e.get("name")
     if name:
@@ -704,10 +700,10 @@ def _launch(e: Dict[str, Any]) -> str:
     if upside:
         lines.append("🎯 %s" % upside)
     saf = e.get("safety")
-    # Strict: the safety score is ALWAYS noted — never silently omitted.
+    # Strict: the safety score is ALWAYS noted, never silently omitted.
     lines.append("🛡 %s" % (saf or "safety scan unavailable (no score)"))
     if e.get("unvetted"):
-        lines.append("⚠️ UNVETTED — no safety scan ran on this coin. The "
+        lines.append("⚠️ UNVETTED, no safety scan ran on this coin. The "
                      "chart confirmed the run; rug risk is UNKNOWN. "
                      "Trade small or skip.")
     plan = _plan_line(e)
@@ -819,7 +815,7 @@ def _broker_down(e: Dict[str, Any]) -> str:
 
 
 def _worker_down(e: Dict[str, Any]) -> str:
-    return "🔴 WORKER UNAVAILABLE — cloud sync paused"
+    return "🔴 WORKER UNAVAILABLE, cloud sync paused"
 
 
 def _worker_back(e: Dict[str, Any]) -> str:
@@ -827,7 +823,7 @@ def _worker_back(e: Dict[str, Any]) -> str:
 
 
 def _degen_warning(e: Dict[str, Any]) -> str:
-    """Early-warning lane card — a coin the safety gate HELD that is
+    """Early-warning lane card, a coin the safety gate HELD that is
     still showing run signals.
 
     This is NOT a vetted pick: the card prints the real (low) score and
@@ -836,7 +832,7 @@ def _degen_warning(e: Dict[str, Any]) -> str:
     """
     door = str(e.get("door", "?")).upper()
     lines = [
-        "⚠️ AVOID — %s · $%s" % (door, e.get("symbol", "?") or "?"),
+        "⚠️ AVOID, %s · $%s" % (door, e.get("symbol", "?") or "?"),
         "%s · %s" % (e.get("symbol", "?") or "?",
                      e.get("chain", "?") or "?"),
     ]
@@ -848,7 +844,7 @@ def _degen_warning(e: Dict[str, Any]) -> str:
     lines.append("mcap %s%s" % (mcap, move))
     score = e.get("safety_score")
     if score is not None:
-        lines.append("🛡 score %s/100 — BELOW the safety bar" % score)
+        lines.append("🛡 score %s/100, BELOW the safety bar" % score)
     else:
         lines.append("🛡 score unavailable")
     dangers = [str(d) for d in (e.get("dangers") or []) if str(d).strip()]
@@ -861,7 +857,7 @@ def _degen_warning(e: Dict[str, Any]) -> str:
     trigger = e.get("trigger")
     if trigger:
         lines.append("signal: %s" % str(trigger).replace("_", " "))
-    lines.append("⚠️ NOT VETTED — the gate held this coin. "
+    lines.append("⚠️ NOT VETTED, the gate held this coin. "
                  "High risk. You decide.")
     if e.get("url"):
         lines.append(str(e["url"]))
@@ -869,10 +865,10 @@ def _degen_warning(e: Dict[str, Any]) -> str:
 
 
 def _launch_milestone(e: Dict[str, Any]) -> str:
-    """Runner milestone — a coin we carded just crossed a multiple.
+    """Runner milestone, a coin we carded just crossed a multiple.
 
     The multiple is anchored to OUR card (card-time mcap), so "10x"
-    means 10x from when the user was alerted — never from an absolute
+    means 10x from when the user was alerted, never from an absolute
     bottom tick nobody could buy.
     """
     mult = e.get("multiple")
@@ -881,7 +877,7 @@ def _launch_milestone(e: Dict[str, Any]) -> str:
     except (TypeError, ValueError):
         mult_s = "?"
     lines = [
-        "🏆 MILESTONE — %s just did %s from our call!" % (
+        "🏆 MILESTONE, %s just did %s from our call!" % (
             e.get("symbol", "?") or "?", mult_s),
     ]
     name = e.get("name")
@@ -899,7 +895,7 @@ def _launch_milestone(e: Dict[str, Any]) -> str:
     except (TypeError, ValueError):
         pass
     lines.append("🛡 " + _score_line(e.get("safety_score")))
-    lines.append("Not a new entry signal — the run already happened. "
+    lines.append("Not a new entry signal, the run already happened. "
                  "Chasing vertical candles is how gains evaporate.")
     if e.get("url"):
         lines.append(str(e["url"]))
@@ -907,7 +903,7 @@ def _launch_milestone(e: Dict[str, Any]) -> str:
 
 
 def _launch_second_wave(e: Dict[str, Any]) -> str:
-    """Second-wave re-entry card — a carded coin pulled back hard from
+    """Second-wave re-entry card, a carded coin pulled back hard from
     its peak and is re-accelerating with rising-poll confirmation.
 
     The full safety gate re-ran at re-entry (score always shown); the
@@ -921,7 +917,7 @@ def _launch_second_wave(e: Dict[str, Any]) -> str:
     except (TypeError, ValueError):
         wave_s = "re-entry"
     lines = [
-        "👀 WATCH · second wave — $%s (%s)" % (e.get("symbol", "?") or "?", wave_s),
+        "👀 WATCH · second wave, $%s (%s)" % (e.get("symbol", "?") or "?", wave_s),
     ]
     name = e.get("name")
     if name:
@@ -943,7 +939,7 @@ def _launch_second_wave(e: Dict[str, Any]) -> str:
     lines.append("mcap %s · %s min after the card" % (
         _fmt_mcap(e.get("usd_market_cap")), e.get("minutes_since_card",
                                                   "?")))
-    # Strict: the re-check safety score is ALWAYS noted — never omitted.
+    # Strict: the re-check safety score is ALWAYS noted, never omitted.
     saf = e.get("safety")
     lines.append("🛡 %s" % (saf or "safety scan unavailable (no score)"))
     lines.append(_score_line(e.get("safety_score")))
@@ -970,7 +966,7 @@ def _launch_second_wave(e: Dict[str, Any]) -> str:
 
 
 def _launch_late_runner(e: Dict[str, Any]) -> str:
-    """Late-runner card — a quality-passed coin that sat quiet past the
+    """Late-runner card, a quality-passed coin that sat quiet past the
     45-min initial confirmation window, then 2x'd from its card-time
     anchor (the e/acc shape: digest-queued at birth, quiet for hours,
     then running).
@@ -979,10 +975,10 @@ def _launch_late_runner(e: Dict[str, Any]) -> str:
     trigger time (score always shown) and a paper position opened
     labeled late_runner with the standard exit plan. The
     measurement-only milestone 2x celebration is suppressed for this
-    coin — this card IS its 2x signal.
+    coin, this card IS its 2x signal.
     """
     lines = [
-        "👀 WATCH · late runner — $%s" % (e.get("symbol", "?") or "?"),
+        "👀 WATCH · late runner, $%s" % (e.get("symbol", "?") or "?"),
     ]
     name = e.get("name")
     if name:
@@ -1000,7 +996,7 @@ def _launch_late_runner(e: Dict[str, Any]) -> str:
     except (TypeError, ValueError):
         pass
     lines.append("mcap %s" % _fmt_mcap(e.get("usd_market_cap")))
-    # Strict: the re-check safety score is ALWAYS noted — never omitted.
+    # Strict: the re-check safety score is ALWAYS noted, never omitted.
     saf = e.get("safety")
     lines.append("🛡 %s" % (saf or "safety scan unavailable (no score)"))
     lines.append(_score_line(e.get("safety_score")))
@@ -1031,9 +1027,9 @@ def _launch_late_runner(e: Dict[str, Any]) -> str:
 
 
 def _runners_recap(e: Dict[str, Any]) -> str:
-    """Twice-daily recap — ONLY coins that actually ran. No maybes."""
+    """Twice-daily recap, ONLY coins that actually ran. No maybes."""
     slot = e.get("slot") or ""
-    lines = ["📰 DIGEST · runners recap%s" % (" — " + slot if slot else "")]
+    lines = ["📰 DIGEST · runners recap%s" % (", " + slot if slot else "")]
     lines.append("%d coin%s hit 2x+ since the last recap" % (
         e.get("count", 0), "" if e.get("count", 0) == 1 else "s"))
     for it in (e.get("items") or [])[:20]:
@@ -1058,7 +1054,7 @@ def _runners_recap(e: Dict[str, Any]) -> str:
     except (TypeError, ValueError):
         overflow = 0
     if overflow > 0:
-        lines.append("…and %d more runner%s qualified — "
+        lines.append("…and %d more runner%s qualified, "
                      "they lead the next recap" % (
                          overflow, "" if overflow == 1 else "s"))
     note = e.get("note")
@@ -1073,7 +1069,7 @@ def _data_stale(e: Dict[str, Any]) -> str:
 
 def _tuning_proposals(e: Dict[str, Any]) -> str:
     # Idea #6 feedback loop: the bot proposes, the user decides.
-    # Nothing here changes anything — /tune apply <id> is the only
+    # Nothing here changes anything, /tune apply <id> is the only
     # path to a config change.
     n = e.get("count", 0)
     lines = ["📰 DIGEST · tuning proposals (%d new)" % n,
@@ -1089,7 +1085,7 @@ def _tuning_proposals(e: Dict[str, Any]) -> str:
         lines.append("📚 What the bot learned:")
         for i in insights[:3]:
             mark = "🔥" if i.get("mood") == "hot" else "🧊"
-            lines.append("%s %s %s — %s" % (
+            lines.append("%s %s %s, %s" % (
                 mark, i.get("kind", ""), i.get("label", ""),
                 i.get("detail", "")))
     lines.append("Run /tune to review, /tune apply <id> to accept, "
@@ -1101,11 +1097,11 @@ def _tuning_proposals(e: Dict[str, Any]) -> str:
 
 
 def _launch_sustained(e: Dict[str, Any]) -> str:
-    """Top-tier card (idea #4) — a confirmed runner that is STILL
+    """Top-tier card (idea #4), a confirmed runner that is STILL
     holding its move ~30 min after the first alert. SUSTAINED verdict
     only; fading/dead coins never reach this card (logged only)."""
     lines = [
-        "👀 WATCH · sustained runner — $%s" % (e.get("symbol", "?") or "?"),
+        "👀 WATCH · sustained runner, $%s" % (e.get("symbol", "?") or "?"),
     ]
     name = e.get("name")
     if name:
@@ -1136,14 +1132,14 @@ def _launch_sustained(e: Dict[str, Any]) -> str:
 
 
 def _top_picks(e: Dict[str, Any]) -> str:
-    """Daily Top Picks shortlist (user decision 2026-10-01) — the N
+    """Daily Top Picks shortlist (user decision 2026-10-01), the N
     confirmed runners with the best composite score (sniper / winner /
     holder / smart-money / fingerprint) from the last 24h. 🎯 PICK lane:
     one card so the user gambles from a shortlist, not 200+ alerts.
     Yesterday's picks are graded on the card from the milestone peak
     tracker."""
     n = e.get("count", 0)
-    lines = ["🎯 PICK · daily top %d — %s" % (n, e.get("date", "")),
+    lines = ["🎯 PICK · daily top %d, %s" % (n, e.get("date", "")),
              "Best composite scores of the last 24h confirmed runners.",
              ""]
     for i, p in enumerate(e.get("picks") or [], 1):
@@ -1172,9 +1168,9 @@ def _top_picks(e: Dict[str, Any]) -> str:
 def _intraday_top3(e: Dict[str, Any]) -> str:
     """Intraday proof-gated Top 3 pick (Phase 4, user decision 2026-10-09).
 
-    🎯 PICK lane — the ONLY "here's what I'd buy" card. One card per
+    🎯 PICK lane, the ONLY "here's what I'd buy" card. One card per
     qualifying confirmed runner, event-driven: ~5/day max, per-coin 6h
-    cooldown, zero forced picks. Alert-only — never auto-traded.
+    cooldown, zero forced picks. Alert-only, never auto-traded.
     Conviction headline + WHY (top-2 factors) + WATCH OUT (real-data
     invalidation) + PLAN + disciplined signals row.
     """
@@ -1215,7 +1211,7 @@ def _intraday_top3(e: Dict[str, Any]) -> str:
     if saf and str(saf).strip() not in ("?", ""):
         lines.append("🛡 safety %s · proof %s" % (saf, e.get("proof", "?")))
     if e.get("unvetted"):
-        lines.append("⚠️ UNVETTED — no safety scan ran on this coin.")
+        lines.append("⚠️ UNVETTED, no safety scan ran on this coin.")
     note = e.get("note")
     if note:
         lines.append("ℹ️ %s" % note)
@@ -1226,7 +1222,7 @@ def _thesis_break(e: Dict[str, Any]) -> str:
     """📉 thesis-break alert (lifecycle cards, 2026-10-09): a 🎯 PICK's
     published invalidation level failed on CONFIRMED price action.
 
-    Descriptive — the pick's own WATCH OUT line firing — never a
+    Descriptive, the pick's own WATCH OUT line firing, never a
     commanding SELL. The level shown is the exact level from the
     pick card (0.5x card mcap); nothing is invented here."""
     sym = e.get("symbol", "?") or "?"
@@ -1236,7 +1232,7 @@ def _thesis_break(e: Dict[str, Any]) -> str:
         lvl_s = _fmt_mcap(lvl) if lvl > 0 else "?"
     except (TypeError, ValueError):
         lvl_s = "?"
-    lines.append("%s lost the %s mcap level — the invalidation line "
+    lines.append("%s lost the %s mcap level, the invalidation line "
                  "from its 🎯 PICK card." % (sym, lvl_s))
     plan_text = e.get("plan_text")
     if plan_text:
@@ -1252,13 +1248,13 @@ def _thesis_break(e: Dict[str, Any]) -> str:
     polls = e.get("polls_below")
     try:
         if polls:
-            lines.append("confirmed over %d price checks — not a wick."
+            lines.append("confirmed over %d price checks, not a wick."
                          % int(polls))
     except (TypeError, ValueError):
         pass
     if e.get("mint"):
         lines.append("CA: %s" % e["mint"])
-    lines.append("not a new signal — the pick's own plan, firing.")
+    lines.append("not a new signal, the pick's own plan, firing.")
     if e.get("url"):
         lines.append(str(e["url"]))
     return "\n".join(lines)
@@ -1271,10 +1267,10 @@ def _plan_level_hit(e: Dict[str, Any]) -> str:
     sym = e.get("symbol", "?") or "?"
     kind = str(e.get("level_kind") or "")
     if kind == "leg_a_tp":
-        title = "📋 PLAN LEVEL HIT · $%s — leg A TP" % sym
+        title = "📋 PLAN LEVEL HIT · $%s, leg A TP" % sym
         desc = "touched +200% of card mcap"
     elif kind == "stop":
-        title = "📋 PLAN LEVEL HIT · $%s — stop" % sym
+        title = "📋 PLAN LEVEL HIT · $%s, stop" % sym
         desc = "touched -30% of card mcap"
     else:
         title = "📋 PLAN LEVEL HIT · $%s" % sym
@@ -1290,7 +1286,7 @@ def _plan_level_hit(e: Dict[str, Any]) -> str:
         pass
     if e.get("mint"):
         lines.append("CA: %s" % e["mint"])
-    lines.append("not a new signal — the pick's own plan, firing.")
+    lines.append("not a new signal, the pick's own plan, firing.")
     if e.get("url"):
         lines.append(str(e["url"]))
     return "\n".join(lines)
@@ -1298,20 +1294,20 @@ def _plan_level_hit(e: Dict[str, Any]) -> str:
 
 def _thesis_break_digest(e: Dict[str, Any]) -> str:
     """Cap-collapsed digest: several thesis breaks arrived while the
-    4/hour instant budget was full. ONE card instead of N — nothing
+    4/hour instant budget was full. ONE card instead of N, nothing
     dropped silently."""
     try:
         n = int(e.get("count") or 0)
     except (TypeError, ValueError):
         n = 0
-    lines = ["📉 THESIS BREAKS ×%d — cap-collapsed" % n,
+    lines = ["📉 THESIS BREAKS ×%d, cap-collapsed" % n,
              "Several picks broke at once; the 4/hour instant budget "
              "held the rest. One card instead of %d." % n,
              ""]
     for it in (e.get("items") or [])[:10]:
         if not isinstance(it, dict):
             continue
-        lines.append("• $%s — %s" % (it.get("symbol", "?"),
+        lines.append("• $%s, %s" % (it.get("symbol", "?"),
                                      it.get("label", "?")))
     note = e.get("note")
     if note:
@@ -1321,7 +1317,7 @@ def _thesis_break_digest(e: Dict[str, Any]) -> str:
 
 def _deployer_proposals(e: Dict[str, Any]) -> str:
     # Phase 6 deployer intel: blacklist candidates await review.
-    # Proposal only — the blacklist is human-managed, nothing auto-blocked.
+    # Proposal only, the blacklist is human-managed, nothing auto-blocked.
     n = e.get("count", 0)
     lines = ["📰 DIGEST · deployer-blacklist candidates (%d new)" % n,
              "Rug-heavy deployers (>= bar launches, >= bar rug rate)."]
@@ -1330,7 +1326,7 @@ def _deployer_proposals(e: Dict[str, Any]) -> str:
         lines.append("Funder clusters: %d (%s deployers share a funder)"
                      % (cl, e.get("clustered_deployers") or "?"))
     lines.append("Review deployer_blacklist_proposals.json in runtime "
-                 "state. Proposal only — nothing was auto-blocked.")
+                 "state. Proposal only, nothing was auto-blocked.")
     note = e.get("note")
     if note:
         lines.append("ℹ️ %s" % note)
@@ -1339,7 +1335,7 @@ def _deployer_proposals(e: Dict[str, Any]) -> str:
 
 def _discovery_proposals(e: Dict[str, Any]) -> str:
     # Idea #2 wallet auto-discovery: new smart-wallet candidates await
-    # review. Proposals only — /smartadd is the only path to the
+    # review. Proposals only, /smartadd is the only path to the
     # tracked registry; nothing was auto-added.
     n = e.get("count", 0)
     lines = ["📰 DIGEST · smart-wallet candidates (%d new)" % n,
@@ -1356,10 +1352,10 @@ def _discovery_proposals(e: Dict[str, Any]) -> str:
 
 
 def _tuning_weekly_review(e: Dict[str, Any]) -> str:
-    """Weekly learner review — what the bot proposed, what you applied,
+    """Weekly learner review, what the bot proposed, what you applied,
     whether it helped, and how the week went. Informational only."""
     week = e.get("week") or ""
-    lines = ["📰 DIGEST · weekly learner review — week of %s" % week]
+    lines = ["📰 DIGEST · weekly learner review, week of %s" % week]
     st = e.get("stats") or {}
     n = int(st.get("n") or 0)
     if n:
@@ -1369,13 +1365,13 @@ def _tuning_weekly_review(e: Dict[str, Any]) -> str:
                          float(st.get("avg_realized") or 0),
                          100.0 * float(st.get("prev_runner_rate") or 0)))
     else:
-        lines.append("No closes this week yet — the learner is waiting "
+        lines.append("No closes this week yet, the learner is waiting "
                      "on fresh paper outcomes.")
     new_p = [p for p in (e.get("new_proposals") or [])
              if isinstance(p, dict)]
     total_new = int(e.get("new_proposals_total") or len(new_p))
     if new_p:
-        lines.append("🎛 New proposals (%d) — nothing changes until "
+        lines.append("🎛 New proposals (%d), nothing changes until "
                      "you apply:" % total_new)
         for p in new_p:
             lines.append("• [%s] %s: %s → %s\n  id: %s" % (
@@ -1383,17 +1379,17 @@ def _tuning_weekly_review(e: Dict[str, Any]) -> str:
                 p.get("current", "?"), p.get("suggested", "?"),
                 p.get("id", "?")))
         if total_new > len(new_p):
-            lines.append("…and %d more — /tune to see all"
+            lines.append("…and %d more, /tune to see all"
                          % (total_new - len(new_p)))
     open_older = int(e.get("open_older") or 0)
     if open_older:
-        lines.append("📚 %d older proposal%s still open — /tune to review"
+        lines.append("📚 %d older proposal%s still open, /tune to review"
                      % (open_older, "" if open_older == 1 else "s"))
     applied = [p for p in (e.get("applied") or []) if isinstance(p, dict)]
     if applied:
         lines.append("✅ Applied this week:")
         for p in applied:
-            lines.append("• %s %s → %s — grade: %s" % (
+            lines.append("• %s %s → %s, grade: %s" % (
                 p.get("knob", "?"), p.get("current", "?"),
                 p.get("suggested", "?"), p.get("followup", "pending")))
     insights = [i for i in (e.get("insights") or []) if isinstance(i, dict)]
@@ -1401,7 +1397,7 @@ def _tuning_weekly_review(e: Dict[str, Any]) -> str:
         lines.append("💡 Learned:")
         for i in insights[:3]:
             mark = "🔥" if i.get("mood") == "hot" else "🧊"
-            lines.append("%s %s %s — %s" % (
+            lines.append("%s %s %s, %s" % (
                 mark, i.get("kind", ""), i.get("label", ""),
                 i.get("detail", "")))
     note = e.get("note")

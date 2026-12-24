@@ -9,10 +9,10 @@ fully. Its edge is speed: it is THERE at launch. This lane tests
 the closest honest paper version of that edge:
 
 - Detection is the LIVE PumpPortal new-token stream (every pump.fun
-  token creation, free stream) — NOT graduations. The lane buys at
+  token creation, free stream), NOT graduations. The lane buys at
   launch, not at graduation.
 - Entries price from the LIVE QUOTE at decision time, with honest
-  (adverse) fills — deliberately NOT from the creation price. Buying
+  (adverse) fills, deliberately NOT from the creation price. Buying
   at a stale creation price seconds after the real market moved
   would flatter the lane with a price no real trader could get.
   The lane therefore measures launch-FAST entries, and its verdict
@@ -23,7 +23,7 @@ the closest honest paper version of that edge:
   120-second chase guard drops any candidate that waited for a slot
   or a quote and only gets its decision later. Stale entries are
   final-dropped, never retried at a later price.
-- NO safety gate, NO veto, NO filters — the outside bot buys
+- NO safety gate, NO veto, NO filters, the outside bot buys
   without them, and the point is to measure its game, not a
   filtered copy of it. NO cards in v1. NO backfill: a launch found
   late is stale by definition, so stream gaps mean missed launches,
@@ -43,7 +43,7 @@ the closest honest paper version of that edge:
 
 Implementation: grad.py's engine (ledger, fills, ladder, verdict)
 loaded as an ISOLATED module instance via importlib, with lane
-policy overridden on that instance only — the same pattern as
+policy overridden on that instance only, the same pattern as
 grad_raw, tranche, and the other test lanes. No other lane's
 module, daemon, or ledger is touched. Exits run in this lane's own
 daemon loop (~5s cycle) via the engine's live-quote price path.
@@ -59,7 +59,7 @@ import time
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.mimic")
 
 # Curve-direct pricing (fail-soft: a missing module never stops the
-# lane — entries fall back to the base live quote, exactly as
+# lane, entries fall back to the base live quote, exactly as
 # before this path existed).
 try:
     import mimic_curve as _curve
@@ -113,7 +113,7 @@ def _preregistration():
         "terms": {
             "notional_usd": NOTIONAL_USD,
             "max_open": MAX_OPEN,
-            "daily_entry_cap": None,  # none — bankroll-bound by design
+            "daily_entry_cap": None,  # none, bankroll-bound by design
             "max_launch_age_s": MAX_LAUNCH_AGE_S,
             "chase_guard_s": CHASE_GUARD_S,
             "runner_rule_applies": False,
@@ -127,7 +127,7 @@ def _preregistration():
                            "adverse fill (NOT the stale creation "
                            "price)",
             "ladder": "50%@2x / 25%@3x / 25% trail 30% / -50% stop / "
-                      "24h (PROVISIONAL standard ladder — the "
+                      "24h (PROVISIONAL standard ladder, the "
                       "whales' real exits are still unread)",
             "cards": "NONE in v1",
         },
@@ -138,7 +138,7 @@ def _preregistration():
 def make_engine():
     """Load grad.py as a fresh, isolated module and override its lane
     policy for the MIMIC lane. The other lanes' module instances are
-    never touched. Never raises on import shape — grad.py's deps are
+    never touched. Never raises on import shape, grad.py's deps are
     resolved by its own import block."""
     spec = importlib.util.spec_from_file_location("mimic_engine",
                                                   _GRAD_PY)
@@ -242,7 +242,7 @@ def new_to_candidate(item, now=None):
             "dex": "pump",
             # The bonding curve IS the pool this token trades on
             # pre-graduation. An empty curve key fails the engine's
-            # phantom guard (no real pool to trade) — fail-closed,
+            # phantom guard (no real pool to trade), fail-closed,
             # never guessed.
             "pool_address": str(extra.get("bonding_curve") or ""),
             "reserve_usd": 0.0,
@@ -288,7 +288,7 @@ def scan_once(engine, feed=None, now=None, on_items=None,
     a no-gate entry for everything still in its launch window.
     `on_items` (optional) receives the raw drained stream items.
     `fresh_only` (the daemon's stream-wake thread) restricts entry
-    attempts to candidates drained in THIS call — watchlist retries
+    attempts to candidates drained in THIS call, watchlist retries
     stay the main loop's business, at the main loop's cadence.
     Returns counters. Never raises."""
     out = {"stream": 0, "watching": 0, "opened": 0,
@@ -308,7 +308,7 @@ def _scan_once(engine, feed, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("mimic scan: lane halted by killswitch "
-                           "— no entries (exits still run)")
+                           ", no entries (exits still run)")
             return out
     except Exception:
         pass
@@ -343,7 +343,7 @@ def _scan_once(engine, feed, out, now, on_items=None,
             if mint in d["watchlist"]:
                 # Pool-address merge: an empty curve key blocks
                 # entry (phantom guard). A later row may carry the
-                # real curve key — merge it in without disturbing
+                # real curve key, merge it in without disturbing
                 # the first-detection stamp.
                 _exist = d["watchlist"][mint]
                 if not str(_exist.get("pool_address") or "") and \

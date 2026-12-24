@@ -37,7 +37,7 @@ real stored closes before any gate is enabled:
 Unknown handling (the point of this module): a missing feature
 contributes NOTHING, is listed in ``unknown``, and is absent
 from ``contributions``. A low score with unknowns is NOT a clean
-bill of health — consumers must read ``unknown`` (and
+bill of health, consumers must read ``unknown`` (and
 ``max_known``, the most points the known features could have
 contributed) alongside the score. No placeholder 0 is ever fed
 into a band: ``None``, non-numeric, and (for liquidity) <= 0 all
@@ -93,7 +93,7 @@ FEATURE_KEYS = (
 
 
 def _num(v):
-    """float(v) or None — never raises, never coerces junk.
+    """float(v) or None, never raises, never coerces junk.
     Booleans are not numbers here."""
     if v is None or isinstance(v, bool):
         return None
@@ -127,7 +127,7 @@ def score_features(features):
          "version": 1}
 
     ``max_known`` is the most points the KNOWN features could
-    have contributed — read it with the score: a bear_score of 10
+    have contributed, read it with the score: a bear_score of 10
     with max_known 15 is a strong all-clear; the same 10 with
     max_known 95 is a shrug. Never raises."""
     try:
@@ -227,7 +227,7 @@ def score_close(close_rec):
     close record carries (incl. top-level mcap/liquidity, which
     the live evaluator does NOT have); ``eval_only`` scores
     exactly the features available at evaluate_candidate time
-    (deployer, copycat, curve speed/trades, grad age) — the
+    (deployer, copycat, curve speed/trades, grad age), the
     score a gate would actually be decided on. top10 is unknown
     in both: stored closes never carry it. Never raises."""
     try:

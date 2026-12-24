@@ -1,4 +1,4 @@
-"""MemecoinAdapter — BrokerAdapter for Solana memecoin trading.
+"""MemecoinAdapter, BrokerAdapter for Solana memecoin trading.
 
 Self-contained paper trading engine: no external bot, no private keys,
 no new dependencies. Two modes:
@@ -8,12 +8,12 @@ no new dependencies. Two modes:
     journaled to fills.jsonl, idempotency keys honored, adapter-level
     kill-switch file coupling (submit refuses while engaged).
   * live: intentionally fail-closed. connect() raises
-    BrokerError(BROKER_UNAVAILABLE) — there is no execution path yet,
+    BrokerError(BROKER_UNAVAILABLE), there is no execution path yet,
     so live can never place an order through this adapter.
 
 Spot-only model: BUY spends SOL to open/increase a token position;
 SELL reduces open long exposure (FIFO); naked SELL (no holdings) is
-rejected with INVALID_ORDER — shorting is unsupported. `volume` is
+rejected with INVALID_ORDER, shorting is unsupported. `volume` is
 denominated in SOL on both sides. Account currency is SOL.
 
 State lives under data_dir (default: $FOREX_AGENT_HOME/data/memecoin):
@@ -107,7 +107,7 @@ class MemecoinAdapter(BrokerAdapter):
             engine; every other enabled chain gets a USDC-settled
             ChainAdapter with per-chain state under <data_dir>/chains/.
         key_provider: WalletKeyProvider for the runtime key pattern
-            (paper default: NullKeyProvider — no key needed).
+            (paper default: NullKeyProvider, no key needed).
         devnet_rpc_url: Solana devnet RPC endpoint for mode="devnet".
             The execution layer refuses non-devnet hosts regardless.
         """
@@ -136,7 +136,7 @@ class MemecoinAdapter(BrokerAdapter):
         if unknown:
             raise BrokerError(
                 CONFIG_INVALID,
-                f"unknown memecoin chain(s): {unknown} — valid: "
+                f"unknown memecoin chain(s): {unknown}, valid: "
                 f"{sorted(valid)}")
         self._key_provider = key_provider or NullKeyProvider()
         self._chain_adapters: Dict[str, object] = {}
@@ -182,7 +182,7 @@ class MemecoinAdapter(BrokerAdapter):
         # writer-side so bad records can never be appended:
         #  1. reject duplicate (ticket, kind)
         #  2. reject CLOSE whose ts precedes its BUY's ts
-        # Both fail LOUD (raise) — a corrupt ledger is worse than a
+        # Both fail LOUD (raise), a corrupt ledger is worse than a
         # missed write, and the caller must know.
         self._validate_fill(entry)
         with open(self._fills_path(), "a") as fh:
@@ -282,7 +282,7 @@ class MemecoinAdapter(BrokerAdapter):
                 continue
             if entry.get("kind") not in ("BUY", "SELL"):
                 # Auxiliary entries (e.g. DEVNET_EXEC linkage) carry no
-                # fill data — skip them during recovery.
+                # fill data, skip them during recovery.
                 continue
             return OrderResult(
                 ticket=int(entry["ticket"]),
@@ -310,7 +310,7 @@ class MemecoinAdapter(BrokerAdapter):
         if not q or not q.get("price_usd"):
             raise BrokerError(BROKER_UNAVAILABLE,
                               "memecoin market data unreachable (SOL/USD quote "
-                              "failed) — refusing to price paper fills",
+                              "failed), refusing to price paper fills",
                               detail={"reason": "market_data_unreachable"})
         price = float(q["price_usd"])
         self._sol_price_cache = (now, price)
@@ -318,13 +318,13 @@ class MemecoinAdapter(BrokerAdapter):
 
     def _price_sol(self, symbol: str) -> float:
         """Token price in SOL, via USD legs. Raises BROKER_UNAVAILABLE
-        when market data is unreachable — paper fills are never priced
+        when market data is unreachable, paper fills are never priced
         from stale or missing data."""
         q = self._market.get_quote(symbol)
         if not q or not q.get("price_usd"):
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                f"no market quote for {symbol!r} — paper fill refused",
+                f"no market quote for {symbol!r}, paper fill refused",
                 detail={"reason": "market_data_unreachable", "symbol": symbol})
         return float(q["price_usd"]) / self._sol_price_usd()
 
@@ -344,7 +344,7 @@ class MemecoinAdapter(BrokerAdapter):
                 raise BrokerError(
                     CREDENTIALS_INVALID,
                     "live memecoin mode requires MEMECOIN_LIVE_ARMED=true and "
-                    "MEMECOIN_WALLET_PUBKEY set (public key only — the wallet "
+                    "MEMECOIN_WALLET_PUBKEY set (public key only, the wallet "
                     "secret must never leave your custody)")
             raise BrokerError(
                 BROKER_UNAVAILABLE,
@@ -387,7 +387,7 @@ class MemecoinAdapter(BrokerAdapter):
     def _ensure(self) -> None:
         if not self._connected:
             raise BrokerError(BROKER_NOT_CONNECTED,
-                              "Not connected — call connect() first.")
+                              "Not connected, call connect() first.")
 
     # -- multi-chain plumbing --------------------------------------------
     @property
@@ -399,7 +399,7 @@ class MemecoinAdapter(BrokerAdapter):
         """Return the ChainAdapter for an enabled non-solana chain.
 
         "solana" is this adapter's native SOL-settled engine, so it has
-        no ChainAdapter — use submit_order(req) without a chain for the
+        no ChainAdapter, use submit_order(req) without a chain for the
         Solana path. Raises CONFIG_INVALID for unknown/disabled chains
         (and for "solana", to avoid a confusing dual-book).
         """
@@ -409,7 +409,7 @@ class MemecoinAdapter(BrokerAdapter):
             raise BrokerError(
                 CONFIG_INVALID,
                 "'solana' is served by this adapter's native SOL-settled "
-                "engine — call submit_order(req) without a chain for the "
+                "engine, call submit_order(req) without a chain for the "
                 "Solana path")
         if key not in self._enabled_chains:
             raise BrokerError(
@@ -517,7 +517,7 @@ class MemecoinAdapter(BrokerAdapter):
         """Rich DexScreener token stats for signal cards.
 
         Best-effort: returns None when the upstream is unreachable.
-        Never raises — signal emission must not fail because stats
+        Never raises, signal emission must not fail because stats
         are unavailable.
         """
         try:
@@ -592,13 +592,13 @@ class MemecoinAdapter(BrokerAdapter):
                 raw={"mode": "paper", "chain": target, "fill": fill})
         if self._mode == "live":
             # Unreachable in practice (connect() refuses live), but fail
-            # closed here too — defense in depth.
+            # closed here too, defense in depth.
             raise BrokerError(BROKER_UNAVAILABLE,
                               "live memecoin execution is not implemented")
         if self._kill_switch_engaged():
             raise BrokerError(
                 BROKER_UNAVAILABLE,
-                "memecoin kill-switch file is engaged — paper order refused",
+                "memecoin kill-switch file is engaged, paper order refused",
                 detail={"reason": "kill_switch_engaged"})
         if req.direction not in ("BUY", "SELL"):
             raise BrokerError(INVALID_ORDER,
@@ -613,7 +613,7 @@ class MemecoinAdapter(BrokerAdapter):
             raise BrokerError(INVALID_SYMBOL,
                               f"unknown memecoin symbol {req.symbol!r}")
 
-        # Idempotency: a repeated key replays the original fill — the
+        # Idempotency: a repeated key replays the original fill, the
         # position is never opened twice.
         if req.idempotency_key:
             prior = self._idempotent_get(req.idempotency_key)
@@ -663,8 +663,7 @@ class MemecoinAdapter(BrokerAdapter):
         """Devnet mode fill: real on-chain SOL transfer + paper ledger.
 
         There is no memecoin DEX liquidity on devnet, so the SOL leg of
-        the trade is executed as a real devnet SOL transfer (to self —
-        proving sign -> send -> confirm on-chain), while token quantities
+        the trade is executed as a real devnet SOL transfer (to self, proving sign -> send -> confirm on-chain), while token quantities
         are tracked in the paper ledger exactly like paper mode. Every
         journaled devnet fill carries its real devnet transaction
         signature.
@@ -715,7 +714,7 @@ class MemecoinAdapter(BrokerAdapter):
         result.raw["mode"] = "devnet"
         result.raw["devnet_sig"] = sig
         # _paper_buy/_paper_sell wrote the idempotency record with
-        # mode="paper" before we annotated it — overwrite with the
+        # mode="paper" before we annotated it, overwrite with the
         # devnet-annotated result so replays return the signature, not
         # the stale paper record.
         self._idempotent_put(req.idempotency_key, {
@@ -775,7 +774,7 @@ class MemecoinAdapter(BrokerAdapter):
     def _paper_sell(self, req: OrderRequest, symbol: str,
                     price_sol: float) -> OrderResult:
         """Spot reduce-only: SELL closes/reduces open BUY exposure FIFO.
-        Naked SELL is rejected — shorting is unsupported."""
+        Naked SELL is rejected, shorting is unsupported."""
         sell_sol = float(req.volume)
         holdings = [(int(t), p) for t, p in self._positions.items()
                     if p["symbol"] == symbol and p["direction"] == "BUY"]
@@ -783,7 +782,7 @@ class MemecoinAdapter(BrokerAdapter):
             raise BrokerError(
                 INVALID_ORDER,
                 f"SELL {symbol} rejected: no open long position to reduce "
-                f"(spot market — shorting is unsupported)")
+                f"(spot market, shorting is unsupported)")
         holdings.sort(key=lambda tp: tp[0])  # FIFO
         tokens_to_sell = sell_sol / price_sol
         available = sum(p["tokens"] for _, p in holdings)
@@ -853,8 +852,7 @@ class MemecoinAdapter(BrokerAdapter):
         """Market close of a paper position at the live quote. Returns the
         close price in SOL.
 
-        Risk-reducing closes are NOT blocked by the kill-switch file —
-        only new orders are. An emergency brake must never trap open
+        Risk-reducing closes are NOT blocked by the kill-switch file, only new orders are. An emergency brake must never trap open
         positions (core KillSwitch.close_all() relies on this).
         """
         self._ensure()
@@ -890,7 +888,7 @@ class MemecoinAdapter(BrokerAdapter):
         Only for dead-pool accounting: the market quote is confirmed
         gone (no pool to sell into, feed healthy for other coins), so
         the position is worthless. Normal closes must use
-        close_position() (live quote) — paper fills are never priced
+        close_position() (live quote), paper fills are never priced
         from stale or missing data.
         """
         self._ensure()
@@ -1015,7 +1013,7 @@ class MemecoinAdapter(BrokerAdapter):
         }
         if self._mode == "live":
             status["detail"]["reason"] = (
-                "live memecoin execution is not implemented — this adapter "
+                "live memecoin execution is not implemented, this adapter "
                 "is paper-only by design (see broker/memecoin/RUNTIME.md)")
             return status
         # Paper engine is local: it always "answers".
@@ -1032,7 +1030,7 @@ class MemecoinAdapter(BrokerAdapter):
             status["market_data_available"] = True
         else:
             status["detail"]["market_data"] = (
-                "public market-data endpoints unreachable — paper fills "
+                "public market-data endpoints unreachable, paper fills "
                 "will be refused until quotes return")
         if self._kill_switch_engaged():
             status["detail"]["kill_switch"] = "engaged (killswitch file present)"

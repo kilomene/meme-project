@@ -3,14 +3,14 @@
 
 Covers daemon/launch_scanner/shadow_stop.py: the -30%-within-15-min
 rule (pure, no network), first-crossing journaling, the leg-aware
-shadow-vs-live comparison, and — per live lane — the engine
+shadow-vs-live comparison, and, per live lane, the engine
 integration: a fake price path through the lane's real poll_exits
 journals the shadow crossing WITHOUT changing the live exit, and
 the close record carries it.
 
 Lanes proven here: grad_select / grad_raw / tranche /
 tranche_protect (all four run grad.py's poll_exits as isolated
-module instances — verified by code file, not assumed) and
+module instances, verified by code file, not assumed) and
 momentum (momentum_lane.py's own poll_exits).
 
 No network (every price is a fake price_fn), no live ledger
@@ -147,7 +147,7 @@ check("outcome: shadow saves on a crash close (0.65x vs 0.20x)",
       out["crossed"] and abs(out["shadow_usd"] - 16.25) < 0.01
       and abs(out["saved_usd"] - 11.25) < 0.01)
 # Winner that dipped to 0.65x early then closed at 1.5x: shadow
-# would have cut it — counted as a cut, honestly.
+# would have cut it, counted as a cut, honestly.
 winner = _close(
     {"a": _leg(2.0, 25.0), "b": _leg(3.0, 18.75),
      "c": _leg(1.5, 9.375)},
@@ -208,7 +208,7 @@ def _grad_position(mint, entry_ts):
                      "c": {"done": False, "frac": 0.25,
                            # Real positions carry leg-c "peak" (the
                            # trail reference, set to the fill at
-                           # entry — grad.py line ~932); omitting it
+                           # entry, grad.py line ~932); omitting it
                            # raises KeyError in the trail check and
                            # the per-position handler skips the write.
                            "peak": ENTRY,
@@ -245,7 +245,7 @@ for lane, eng in [("grad_select", G),
                   ("tranche_protect", TP.make_engine())]:
     # grad_raw shares grad.py with grad_select; the grad engine
     # instance above IS its code path (proven by code file in
-    # test_exit_cadence.py) — the tranche engines are separate
+    # test_exit_cadence.py), the tranche engines are separate
     # instances with their own lane overrides, so they get their
     # own run each.
     mint = "SHDW%s pump" % lane[:4]
@@ -302,7 +302,7 @@ check("engine momentum: close record carries the shadow crossing",
       isinstance(rec.get("shadow_stop"), dict)
       and abs(rec["shadow_stop"]["mult"] - 0.65) < 1e-9)
 
-# grad_raw: same code as grad_select's engine (grad.py) — assert
+# grad_raw: same code as grad_select's engine (grad.py), assert
 # by code file + name rather than re-running the identical path
 # (the shared-code proof also lives in test_exit_cadence.py).
 from daemon.launch_scanner import grad_raw as RAW

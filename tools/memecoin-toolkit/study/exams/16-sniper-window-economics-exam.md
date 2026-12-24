@@ -1,8 +1,8 @@
-# Exam — Sniper-Window Economics
+# Exam, Sniper-Window Economics
 
 - **Total questions:** 20
 - **Points:** 20 (1 point per question)
-- **PASS BAR:** ≥85% — at least **17 of 20** correct
+- **PASS BAR:** ≥85%, at least **17 of 20** correct
 - **Conditions:** Closed-book. Synthetic data only. Answer from the toolkit's README/module alone.
 - **Model defaults:** peak 10x, rise 120s, decay half-life 180s, round-trip cost 4%. Net returns apply the cost multiplicatively: net = (exit/entry) × (1 − cost) − 1.
 
@@ -10,11 +10,11 @@
 
 ## QUESTIONS
 
-### Multiple choice (Q1–Q8) — choose the one correct option
+### Multiple choice (Q1–Q8), choose the one correct option
 
 **Q1.** During the rise, the price multiple at time t is:
 - A. `1 + (peak − 1) × t / rise`
-- B. `peak ** (t / rise)` — a geometric rise from 1x to the peak
+- B. `peak ** (t / rise)`, a geometric rise from 1x to the peak
 - C. `peak × t / rise`
 - D. `peak ** (1 − t / rise)`
 
@@ -33,23 +33,23 @@
 **Q4.** The best-case net return for entering exactly at the peak (delay = 120s, exit at the peak) is:
 - A. 0%
 - B. +4%
-- C. −4.0% — you pay the full round-trip cost and gain nothing
+- C. −4.0%, you pay the full round-trip cost and gain nothing
 - D. It raises `ValueError`
 
 **Q5.** The break-even solver's answer at the defaults is approximately:
 - A. 2.0s
 - B. 60s
-- C. 117.9s — and it still assumes you sell the exact peak
+- C. 117.9s, and it still assumes you sell the exact peak
 - D. 600s
 
 **Q6.** In the seeded expectancy simulation, the rug share of synthetic launches is:
 - A. 10%
 - B. 35%
 - C. 50%
-- D. 0% — rugs are excluded
+- D. 0%, rugs are excluded
 
 **Q7.** The seeded copy-window (2–10 min) mean expectancy is approximately:
-- A. −52.1% — negative overall and at each of 120s / 300s / 600s individually
+- A. −52.1%, negative overall and at each of 120s / 300s / 600s individually
 - B. −5.2%
 - C. +11.2%
 - D. Slightly positive, but too risky to use
@@ -60,7 +60,7 @@
 - C. Snipers 30s; polling 2 minutes
 - D. Snipers and polling both land at ~5s
 
-### True / False with justification (Q9–Q12) — state True or False AND justify in one sentence
+### True / False with justification (Q9–Q12), state True or False AND justify in one sentence
 
 **Q9.** `net_return_at_peak_pct(180)` returns a negative number, since the trader entered after the peak.
 
@@ -82,7 +82,7 @@
 
 **Q17.** In the demo, entering at 120s, 300s, or 600s and holding 60s all give the same net (−23.8%). Why are the three numbers identical?
 
-### Compute it (Q18–Q20) — show your working, defaults apply
+### Compute it (Q18–Q20), show your working, defaults apply
 
 **Q18.** Compute the entry multiple and `fraction_of_move_remaining` at a 30s delay.
 
@@ -94,37 +94,37 @@
 
 ## ANSWER KEY
 
-**Q1. B** — Geometric rise: `multiple(t) = peak ** (t / rise)`; after the peak, `peak * 0.5 ** ((t − rise) / half_life)`.
+**Q1. B**, Geometric rise: `multiple(t) = peak ** (t / rise)`; after the peak, `peak * 0.5 ** ((t − rise) / half_life)`.
 
-**Q2. B** — Buckets: sniper ≤ 2s, fast_polling < 15s, polling 15–<120s, copy_window_2_10min 120–600s, late > 600s.
+**Q2. B**, Buckets: sniper ≤ 2s, fast_polling < 15s, polling 15–<120s, copy_window_2_10min 120–600s, late > 600s.
 
-**Q3. C** — It is the share of the exponent still ahead: 1.0 at launch, 0.0 at/after the peak.
+**Q3. C**, It is the share of the exponent still ahead: 1.0 at launch, 0.0 at/after the peak.
 
-**Q4. C** — Entry multiple = exit multiple = 10x, so gross is 0 and the multiplicative 4% cost leaves exactly −4.0%.
+**Q4. C**, Entry multiple = exit multiple = 10x, so gross is 0 and the multiplicative 4% cost leaves exactly −4.0%.
 
-**Q5. C** — ≈117.9s at the defaults — inside the rise, before the copy window even opens, and conditional on selling the exact peak.
+**Q5. C**, ≈117.9s at the defaults, inside the rise, before the copy window even opens, and conditional on selling the exact peak.
 
-**Q6. B** — 35% of the seeded launches rug (exit near zero) regardless of timing.
+**Q6. B**, 35% of the seeded launches rug (exit near zero) regardless of timing.
 
-**Q7. A** — ≈−52.1% mean across the window; negative at every tested delay inside it, with 0.0% win rate in the demo table.
+**Q7. A**, ≈−52.1% mean across the window; negative at every tested delay inside it, with 0.0% win rate in the demo table.
 
-**Q8. B** — Snipers fill in 0.4–2s (the `sniper` bucket); polling detection alone is ≥15–30s before execution is even added.
+**Q8. B**, Snipers fill in 0.4–2s (the `sniper` bucket); polling detection alone is ≥15–30s before execution is even added.
 
-**Q9. False** — It raises `ValueError`: it refuses to sell you a peak that happened before you entered, rather than returning a misleading number.
+**Q9. False**, It raises `ValueError`: it refuses to sell you a peak that happened before you entered, rather than returning a misleading number.
 
-**Q10. True** — Fraction remaining = 1 − 60/120 = 0.5 on the exponent scale; the price there is √10 ≈ 3.16x, i.e. half the exponent is gone.
+**Q10. True**, Fraction remaining = 1 − 60/120 = 0.5 on the exponent scale; the price there is √10 ≈ 3.16x, i.e. half the exponent is gone.
 
-**Q11. False** — The model is deliberately *generous* to the late entrant (notably granting peak exits where used); the negative verdict survives generosity, which is the point.
+**Q11. False**, The model is deliberately *generous* to the late entrant (notably granting peak exits where used); the negative verdict survives generosity, which is the point.
 
-**Q12. False** — Higher costs move the break-even delay *earlier* (the entry multiple that still covers costs is lower, so it is reached sooner); the copy window, already deep in decay, barely notices.
+**Q12. False**, Higher costs move the break-even delay *earlier* (the entry multiple that still covers costs is lower, so it is reached sooner); the copy window, already deep in decay, barely notices.
 
-**Q13.** 117.9s is the latest entry whose *best case* — selling the exact peak, which nobody times — merely covers costs. The copy window starts at 120s, already past break-even even under that fantasy, and a realistic entrant holds through the decay instead of exiting at the peak. A break-even bound built on a perfect exit cannot rescue a window defined by imperfect, late exits.
+**Q13.** 117.9s is the latest entry whose *best case*, selling the exact peak, which nobody times, merely covers costs. The copy window starts at 120s, already past break-even even under that fantasy, and a realistic entrant holds through the decay instead of exiting at the peak. A break-even bound built on a perfect exit cannot rescue a window defined by imperfect, late exits.
 
-**Q14.** Early entrants are granted the peak exit for free. If, even with the exit every trader wishes they had, the late window is structurally negative while early buckets are positive, the verdict cannot be argued away as pessimism about exits — the entry timing itself is what fails.
+**Q14.** Early entrants are granted the peak exit for free. If, even with the exit every trader wishes they had, the late window is structurally negative while early buckets are positive, the verdict cannot be argued away as pessimism about exits, the entry timing itself is what fails.
 
-**Q15.** Entry multiple falls from 10^(30/120) ≈ 1.78x to 10^(15/120) ≈ 1.33x — a real gain. But a 1s sniper pays ≈1.02x and keeps >98% of the move; the 15s poller still pays a third more than launch price with only 87.5% of the move left, and polling has a hard floor (~15–30s detection) that no tuning removes. It is competing in a different bucket, not with snipers.
+**Q15.** Entry multiple falls from 10^(30/120) ≈ 1.78x to 10^(15/120) ≈ 1.33x, a real gain. But a 1s sniper pays ≈1.02x and keeps >98% of the move; the 15s poller still pays a third more than launch price with only 87.5% of the move left, and polling has a hard floor (~15–30s detection) that no tuning removes. It is competing in a different bucket, not with snipers.
 
-**Q16.** Multiples compound multiplicatively, so equal time slices of a geometric rise multiply price by equal factors. On the exponent scale, half the rise time gone means the entry is already at √peak — a linear share of the peak multiple would hide how much of the *gain* (which lives in the exponent) is already spent.
+**Q16.** Multiples compound multiplicatively, so equal time slices of a geometric rise multiply price by equal factors. On the exponent scale, half the rise time gone means the entry is already at √peak, a linear share of the peak multiple would hide how much of the *gain* (which lives in the exponent) is already spent.
 
 **Q17.** All three entries are post-peak, and over any fixed 60s hold inside the pure decay regime the exit/entry ratio is the same: 0.5 ** (60/180) ≈ 0.794, regardless of where in the decay you start. Net = 0.794 × 0.96 − 1 ≈ −23.8% in all three cases.
 

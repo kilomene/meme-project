@@ -4,22 +4,22 @@ A SignedTxTemplate is built ONCE from a Jupiter swap-transaction
 (base64) + a signer: sign once, hold the signed base64 + blockhash +
 creation time/slot, and send it (or don't) within its validity
 window. Signing once and reusing the signed bytes is what makes a
-fast bundle path possible — no re-sign, no re-fetch, no second
+fast bundle path possible, no re-sign, no re-fetch, no second
 Jupiter round-trip between decision and send.
 
 Rules, enforced here, not by convention:
   * A template is valid only for the exact parameters it was built
     with (wallet, input_mint, output_mint, amount, slippage_bps).
-    Any mismatch refuses reuse (raises BrokerError) — it NEVER
+    Any mismatch refuses reuse (raises BrokerError), it NEVER
     silently rebuilds, because a rebuild would sign a different
     trade than the one that was checked.
-  * A template expires after its TTL (default 60s / 150 slots — the
+  * A template expires after its TTL (default 60s / 150 slots, the
     blockhash validity window). A template is NEVER sent after
     expiry: reading the signed bytes past expiry raises.
   * invalidate() kills a template immediately (e.g. the trade was
     skipped or the slot moved on).
   * The keypair is passed in transiently for the single signing and
-    then dropped — this module stores NO key material, only the
+    then dropped, this module stores NO key material, only the
     signed bytes and public parameters.
 
 No network, no key storage. Phase 1 is UNPROVEN (one post-fix
@@ -77,15 +77,15 @@ class SignedTxTemplate:
 
         Deserializes, runs the same sanity check as the live path
         (fee payer is our wallet, allowlisted programs only, both
-        mints touched — including mints loaded via address lookup
+        mints touched, including mints loaded via address lookup
         tables, resolved through `lookup_table_resolver`), signs
         ONCE with the transiently passed keypair, and holds the
         signed bytes. The keypair reference is local to this call
-        and dropped on return — it is never stored on the template.
+        and dropped on return, it is never stored on the template.
 
         `lookup_table_resolver` is a callable taking a table
         address (base58) and returning its addresses (base58 list)
-        or None — see tx.rpc_lookup_table_resolver. A swap tx that
+        or None, see tx.rpc_lookup_table_resolver. A swap tx that
         uses lookup tables and gets no resolver is refused
         (fail-closed), never signed blind.
         """
@@ -146,14 +146,14 @@ class SignedTxTemplate:
             raise BrokerError(
                 BROKER_UNAVAILABLE,
                 "signed tx template expired (TTL %.0fs / %d slots) "
-                "— never send after expiry; rebuild instead"
+                ", never send after expiry; rebuild instead"
                 % (self.ttl_seconds, self.ttl_slots),
                 detail={"reason": "template_expired"})
 
     @property
     def signed_base64(self) -> str:
         """Signed bytes. Raises if the template is expired or
-        invalidated — a template is never sent after expiry."""
+        invalidated, a template is never sent after expiry."""
         self.require_valid()
         return self._signed_base64
 
@@ -172,7 +172,7 @@ class SignedTxTemplate:
         """Return the signed bytes for an identical trade, or raise.
 
         Any parameter mismatch raises BrokerError
-        (reason "template_param_mismatch") — reuse is ONLY for the
+        (reason "template_param_mismatch"), reuse is ONLY for the
         identical (wallet, input_mint, output_mint, amount,
         slippage_bps). An expired template raises
         (reason "template_expired"). It never silently rebuilds.
@@ -188,7 +188,7 @@ class SignedTxTemplate:
                 BROKER_UNAVAILABLE,
                 "signed tx template does not match this trade "
                 "(wallet/input/output/amount/slippage must be "
-                "identical) — refusing reuse, never rebuilding "
+                "identical), refusing reuse, never rebuilding "
                 "silently",
                 detail={"reason": "template_param_mismatch"})
         self.require_valid(now=now, current_slot=current_slot)

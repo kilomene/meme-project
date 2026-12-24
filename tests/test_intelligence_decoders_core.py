@@ -89,7 +89,7 @@ check("b58 is_b58 false on empty", not B58.is_b58(""))
 check("b58 is_b58 false on non-str", not B58.is_b58(42))
 
 # ---------------------------------------------------------------------
-# instruction_decoder — decode_instruction_data (raw form)
+# instruction_decoder, decode_instruction_data (raw form)
 # ---------------------------------------------------------------------
 SYSTEM = ID.SYSTEM_PROGRAM_ID
 TOKEN = ID.TOKEN_PROGRAM_ID
@@ -206,7 +206,7 @@ check("unknown program data unknown",
       fields == {} and name == "unknown" and status == "unknown")
 
 # ---------------------------------------------------------------------
-# instruction_decoder — decode_instruction (parsed + raw forms)
+# instruction_decoder, decode_instruction (parsed + raw forms)
 # ---------------------------------------------------------------------
 parsed_ix = {
     "programId": TOKEN_2022,
@@ -270,7 +270,7 @@ check("instruction with no data unknown",
 
 
 # ---------------------------------------------------------------------
-# token_decoder — TLV parsing on synthetic bytes
+# token_decoder, TLV parsing on synthetic bytes
 # ---------------------------------------------------------------------
 def _tlv_entry(type_id, value):
     return struct.pack("<HH", type_id, len(value)) + value
@@ -383,7 +383,7 @@ fields, ok = TD._decode_token_metadata(meta_value[:80])
 check("tokenMetadata truncated unparsed", not ok)
 
 # ---------------------------------------------------------------------
-# token_decoder — decode_mint on synthetic bytes
+# token_decoder, decode_mint on synthetic bytes
 # ---------------------------------------------------------------------
 classic = TD.decode_mint(_mint_base(decimals=9, supply=42),
                          owner=TD.TOKEN_PROGRAM_ID)
@@ -423,7 +423,7 @@ check("non-bytes mint unknown",
       TD.decode_mint("not-bytes")["validation_status"] == "unknown")
 
 # ---------------------------------------------------------------------
-# token_decoder — decode_token_account on synthetic bytes
+# token_decoder, decode_token_account on synthetic bytes
 # ---------------------------------------------------------------------
 acct = TD.decode_token_account(_token_account_base(amount=123456),
                                owner=TD.TOKEN_PROGRAM_ID)
@@ -450,7 +450,7 @@ check("short token account unknown",
       == "unknown")
 
 # ---------------------------------------------------------------------
-# token_decoder — real fixtures: raw vs jsonParsed must agree exactly
+# token_decoder, real fixtures: raw vs jsonParsed must agree exactly
 # ---------------------------------------------------------------------
 def _mint_fixture(name):
     fx = load(name)
@@ -558,7 +558,7 @@ check("parsed mint bad supply unverified",
       and bad_supply["validation_status"] == "unverified")
 
 # ---------------------------------------------------------------------
-# token_decoder — assess_mint rules on synthetic decoded mints
+# token_decoder, assess_mint rules on synthetic decoded mints
 # ---------------------------------------------------------------------
 def _assess_mint(extension_names, extensions, mint_auth=None,
                  freeze_auth=None):
@@ -636,7 +636,7 @@ check("assess undecodable mint unknown",
       ["verdict"] == "unknown")
 
 # ---------------------------------------------------------------------
-# token_decoder — parsed-form key normalisation
+# token_decoder, parsed-form key normalisation
 # ---------------------------------------------------------------------
 check("snake case dict converts nested camelCase",
       TD._snake_case_dict(
@@ -647,7 +647,7 @@ check("snake case dict converts nested camelCase",
 
 
 # ---------------------------------------------------------------------
-# account_decoder — rent, ALT accounts, decode_account
+# account_decoder, rent, ALT accounts, decode_account
 # ---------------------------------------------------------------------
 check("rent minimum 404 bytes is 2702560",
       AD.rent_exempt_minimum(404) == 2702560)
@@ -793,7 +793,7 @@ check("decode_account unsupported encoding noted",
           for n in AD.decode_account(bad_encoding)["notes"]))
 
 # ---------------------------------------------------------------------
-# solana_transaction — real fixtures
+# solana_transaction, real fixtures
 # ---------------------------------------------------------------------
 TX_CASES = [
     # name, signature, slot, block_time, version, fee_payer prefix,
@@ -920,7 +920,7 @@ check("wire form noted",
       any("base64 wire bytes" in n for n in wire["notes"]))
 
 # ---------------------------------------------------------------------
-# solana_transaction — wire version detection
+# solana_transaction, wire version detection
 # ---------------------------------------------------------------------
 wire_bytes = base64.b64decode(
     load("notai_sell_v0_base64.json")["rpc_result"]
@@ -945,7 +945,7 @@ check("wire version truncated bytes",
       ST.wire_transaction_version(b"\x01\x02")["version"] is None)
 
 # ---------------------------------------------------------------------
-# solana_transaction — bad / edge inputs
+# solana_transaction, bad / edge inputs
 # ---------------------------------------------------------------------
 check("decode None transaction unknown",
       ST.decode_transaction(None)["validation_status"] == "unknown")
@@ -995,7 +995,7 @@ check("failed transaction status failed",
       and dec["meta"]["err"] is not None)
 
 # ---------------------------------------------------------------------
-# solana_transaction — address lookup table resolution
+# solana_transaction, address lookup table resolution
 # ---------------------------------------------------------------------
 lookups = [{"accountKey": "TABLE1",
             "writableIndexes": [1, 0], "readonlyIndexes": [2]}]

@@ -3,7 +3,7 @@
 Two jobs, one module (stdlib only, read-only except for the reports
 it writes under $FOREX_AGENT_HOME/backups/):
 
-1. ``--verify-latest`` / ``--verify <archive>`` — mechanically
+1. ``--verify-latest`` / ``--verify <archive>``, mechanically
    verify a forex-backup archive, step by step, and record the
    result in ``backups/verify-latest.json``:
      a. the archive exists and its sha256 sidecar matches;
@@ -21,7 +21,7 @@ it writes under $FOREX_AGENT_HOME/backups/):
    step, so a bad archive is loud within the hour instead of being
    discovered at restore time.
 
-2. ``--export-manifest`` — write ``backups/offphone-export-
+2. ``--export-manifest``, write ``backups/offphone-export-
    manifest.json`` listing every archive with its sha256 + size,
    the file the operator copies off the phone by hand. There is
    still no automated off-phone copy on AGT (no Drive credential
@@ -156,7 +156,7 @@ def verify_archive(archive):
         shadow = os.path.join(tmp, "killswitch", "state.json.bak")
         step("killswitch_shadow_present", os.path.isfile(shadow),
              "killswitch/state.json.bak present" if os.path.isfile(shadow)
-             else "killswitch shadow missing — a corrupt primary "
+             else "killswitch shadow missing, a corrupt primary "
                   "could not be restored from the shadow")
 
         db = os.path.join(tmp, "local.db")
@@ -233,7 +233,7 @@ def export_manifest(home=None):
     with sha256 + size, for the manual off-phone copy.
 
     Returns (manifest_dict, path). The manifest states plainly
-    that the copy itself is manual — no automated off-phone
+    that the copy itself is manual, no automated off-phone
     destination exists on AGT yet."""
     home = home or home_dir()
     bdir = os.path.join(home, "backups")
@@ -263,7 +263,7 @@ def export_manifest(home=None):
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                           time.gmtime()),
         "home": home,
-        "off_phone_copy": "MANUAL — no automated off-phone "
+        "off_phone_copy": "MANUAL, no automated off-phone "
                           "destination exists on AGT yet (see "
                           "deploy/agt/backup_recovery.md). Copy the "
                           "archives listed here off the phone "

@@ -62,7 +62,7 @@ class HolderQualityTest(unittest.TestCase):
 
     def test_known_zero_holder_growth_flags_distribution(self):
         # ...but a KNOWN 0% holder growth with mcap sprinting IS
-        # distribution — the signal still works when data exists.
+        # distribution, the signal still works when data exists.
         inp = holder_quality.holder_inputs(
             {"holder_growth_pct": 0.0, "buy_pressure": 0.5}, {})
         s, factors = holder_quality.score(inp, mcap_growth_pct=120.0)

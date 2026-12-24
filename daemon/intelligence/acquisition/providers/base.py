@@ -8,7 +8,7 @@ Every provider adapter implements the same interface:
                             # "public"). Usage is recorded per ACCOUNT.
     adapter.configured()    # a call could be attempted right now
     adapter.supports(method)    # the provider CAN serve the method on
-                            # its free tier (capability matching — see
+                            # its free tier (capability matching, see
                             # provider_capabilities.py, the single source)
     adapter.unverified(method)  # support/cost UNVERIFIED: callable, but
                             # the result must be flagged provisional
@@ -30,7 +30,7 @@ tell a 429 from a timeout from a real error):
                 "rate_limit_kind": "throughput"|"monthly_quota"|None,
                 "note": str|None}
 
-Capability matching comes from ``provider_capabilities.py`` — quotas
+Capability matching comes from ``provider_capabilities.py``, quotas
 and support are config there, never assumptions here. The cost
 tables that used to live in ``rpc.py`` (``ALCHEMY_CU`` /
 ``CHAINSTACK_RU``) are derived from ``METHOD_COSTS`` in that module
@@ -93,7 +93,7 @@ def classify_429(provider, http_status=None, rpc_error=None,
     A monthly-quota 429 is a DIFFERENT condition from a throughput
     429: a throughput 429 honours the hint / exponential backoff and
     retries later; a monthly-quota 429 must NOT be retried into the
-    same provider this month — the provider is down for the workload
+    same provider this month, the provider is down for the workload
     until the allowance renews.
     """
     if http_status != 429 and not (rpc_error or {}).get("code") in (-32005, -32029, 429):
@@ -207,7 +207,7 @@ def chainstack_endpoint(home=None):
     auth_key): https://solana-mainnet.core.chainstack.com/<key>.
     Returns the full endpoint URL (or None when nothing is
     configured). The api_key fallback covers the disk key file the
-    VM fix created (2026-11-22) — before it, a disk key alone left
+    VM fix created (2026-11-22), before it, a disk key alone left
     the adapter unconfigured (first live shadow comparison §7).
     Callers that pass home=FOREX_AGENT_HOME (the runtime dir)
     instead of the user home are covered by the second api_key
@@ -264,7 +264,7 @@ def _host_of(url):
 
 
 # ---------------------------------------------------------------------------
-# Cost tables — derived from provider_capabilities.METHOD_COSTS, the
+# Cost tables, derived from provider_capabilities.METHOD_COSTS, the
 # single source. (The old rpc.py ALCHEMY_CU / CHAINSTACK_RU dicts are
 # kept as aliases in rpc_client.py for compatibility.)
 # ---------------------------------------------------------------------------
@@ -292,7 +292,7 @@ def chainstack_ru_table():
 
 
 # ---------------------------------------------------------------------------
-# HTTP transport (urllib; injectable for tests — never import requests)
+# HTTP transport (urllib; injectable for tests, never import requests)
 # ---------------------------------------------------------------------------
 def http_json_rpc(url, method, params, timeout=12, _opener=None):
     """One JSON-RPC POST. Returns (http_status, parsed_body_or_None,

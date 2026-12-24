@@ -4,15 +4,15 @@ The manufactured-runner failure mode: a small group paints the chart
 (rising polls, volume, buys), the bot "confirms" the runner, then they
 dump 99% into the momentum buyers. 2026-10-02: the Top Picks ranker
 scored 5 coins highest on winner-likeness and ALL 5 rugged the same
-day. Ranking "winner-likeness" cannot fix this — only refusing to buy
+day. Ranking "winner-likeness" cannot fix this, only refusing to buy
 the trap can.
 
 Three checks that target the trap directly:
-  1. LP lock/burn verification — is the liquidity actually locked, or
+  1. LP lock/burn verification, is the liquidity actually locked, or
      can it be pulled?
-  2. Holder concentration — do a few wallets own the supply? One dump
+  2. Holder concentration, do a few wallets own the supply? One dump
      kills the trade.
-  3. Distribution pressure — are insiders / sellers already selling
+  3. Distribution pressure, are insiders / sellers already selling
      into the run while the chart still looks good?
 
 MEASUREMENT ONLY. measure() runs the checks for every scored confirmed
@@ -24,7 +24,7 @@ two questions that decide whether any check becomes a real gate:
   - how many rugs/dumps would have been BLOCKED.
 The user decides; nothing self-activates.
 
-Verdicts are three-valued on purpose: "unknown" (no data — e.g.
+Verdicts are three-valued on purpose: "unknown" (no data, e.g.
 RugCheck often carries no LP-lock info) is recorded distinctly from
 pass/fail, because the fail-open vs fail-closed design choice for a
 future gate depends on exactly how often "unknown" happens.
@@ -124,9 +124,9 @@ def _dex_pair(mint: str, chain: str, timeout: float
 def check_lp(report: Optional[Dict[str, Any]]) -> Dict[str, str]:
     """LP lock/burn verification from a RugCheck report.
 
-    pass    — a locker entry exists, or a market reports lpLocked true.
-    fail    — a market explicitly reports lpLocked false (rare).
-    unknown — RugCheck carries no lock info (common: e.g. pump AMM
+    pass, a locker entry exists, or a market reports lpLocked true.
+    fail, a market explicitly reports lpLocked false (rare).
+    unknown, RugCheck carries no lock info (common: e.g. pump AMM
               coins). Recorded distinctly; NOT treated as pass.
     """
     try:
@@ -166,10 +166,10 @@ def check_holders(report: Optional[Dict[str, Any]],
                   single_max_pct: float = 20.0) -> Dict[str, str]:
     """Holder concentration from RugCheck topHolders.
 
-    fail — top-10 wallets own more than top10_max_pct of supply, or the
+    fail, top-10 wallets own more than top10_max_pct of supply, or the
            single biggest wallet owns more than single_max_pct.
-    pass — holder data present and within limits.
-    unknown — no holder data.
+    pass, holder data present and within limits.
+    unknown, no holder data.
     """
     try:
         holders = (report or {}).get("topHolders") or []
@@ -274,7 +274,7 @@ def measure(state: Dict[str, Any], degen: Any, mint: str, chain: str,
                     _knob(degen, "proof_holder_single_max_pct", 20.0) or 20.0),
             )
         else:
-            # EVM: RugCheck holder/LP shapes don't apply — record
+            # EVM: RugCheck holder/LP shapes don't apply, record
             # unknown honestly rather than forcing a Solana parse.
             lp = {"verdict": _UNKNOWN, "detail": "solana-only check"}
             holders = {"verdict": _UNKNOWN, "detail": "solana-only check"}

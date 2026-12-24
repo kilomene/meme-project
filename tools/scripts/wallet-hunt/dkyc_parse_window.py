@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fetch DKYC migration-window txs (v1-aware) and extract token events.
-Input:  DKYC_window_sigs.json (from dkyc_scan.py) — mint list, non-error only.
+Input:  DKYC_window_sigs.json (from dkyc_scan.py), mint list, non-error only.
 Output: DKYC_events.json (list of event dicts), DKYC_parse_progress.json.
 Reuses foot_check3.fetch_tx_robust (v1-aware) + parse_gentle.events_of.
 Resumable: skips sigs already in DKYC_events.json."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Signal Refinery Phase 0 — "I bought this" tap journal (2026-10-17).
+"""Signal Refinery Phase 0, "I bought this" tap journal (2026-10-17).
 
 The user's MANUAL buys are the ground truth for CARD QUALITY on chains the
 paper bot cannot trade honestly. Every tap on "📍 I bought this" journals
@@ -8,7 +8,7 @@ which records peak_mult/last_mult) are matched by mint to score outcomes.
 
 Consumers:
 - tap_journal.tap_stats() -> per (chain, source) {n_taps, n_closed,
-  win_rate} — feeds signal_bus.evaluate_feed_switches() and the nightly
+  win_rate}, feeds signal_bus.evaluate_feed_switches() and the nightly
   learner. The user IS the ledger for non-Solana chains.
 
 Free-only: stdlib only, no network calls in this module.
@@ -55,7 +55,7 @@ def journal_tap(mint, chain="solana", source="unknown", entry_price=0.0,
 
 
 def _load_positions():
-    """{mint: position} — closed positions carry peak_mult/last_mult."""
+    """{mint: position}, closed positions carry peak_mult/last_mult."""
     try:
         with open(POSITIONS_PATH) as f:
             d = json.load(f)

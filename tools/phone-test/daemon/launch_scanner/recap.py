@@ -10,7 +10,7 @@ Measurement/informational only: the recap never trades, never gates,
 never opens positions. Each runner appears in exactly one recap
 (``recap_sent`` is marked on the watch record when collected).
 
-Times are WAT (Africa/Lagos = UTC+1, no DST — fixed offset is exact
+Times are WAT (Africa/Lagos = UTC+1, no DST, fixed offset is exact
 year-round). Slots come from ``degen.recap_times`` (default
 ["08:00", "20:00"]). The slot key stored in state is the slot's
 "YYYY-MM-DD HH:MM" so a daemon restart never re-sends a recap.
@@ -28,7 +28,7 @@ from daemon.launch_scanner import milestones
 logger = logging.getLogger("forex_agent.daemon.launch_scanner.recap")
 
 _STATE_KEY = "recap_last_slot"
-# WAT = UTC+1, no daylight saving — fixed offset is correct year-round.
+# WAT = UTC+1, no daylight saving, fixed offset is correct year-round.
 _WAT = timezone(timedelta(hours=1))
 
 
@@ -98,7 +98,7 @@ def collect(state: Dict[str, Any], degen: Any
     """Qualifying runners not yet recapped, highest peak first.
 
     Returns (shown, overflow): ``shown`` is capped at ``recap_max_items``;
-    ``overflow`` is how many more qualified but didn't fit — they stay
+    ``overflow`` is how many more qualified but didn't fit, they stay
     unmarked and lead the next recap, and the card says so honestly.
 
     Nothing is marked sent here: call :func:`mark_sent` only after the
@@ -154,7 +154,7 @@ def build_event(runners: List[Tuple[str, Dict[str, Any]]],
             "unvetted": rec.get("safety_score") is None,
             "url": str(rec.get("url") or ""),
         })
-    note = "only coins that actually ran — no maybes"
+    note = "only coins that actually ran, no maybes"
     return {"event": "launch.runners_recap", "slot": slot,
             "count": len(items), "items": items, "overflow": overflow,
             "note": note}
@@ -165,7 +165,7 @@ def maybe_send(config: Any, state: Dict[str, Any], now: float
     """Publish the recap when a slot is due. Returns the event or None.
 
     The slot and the runners are marked sent ONLY after the publish
-    succeeds — a publish failure leaves everything unmarked so the next
+    succeeds, a publish failure leaves everything unmarked so the next
     cycle retries instead of silently dropping runners.
     """
     try:
@@ -176,9 +176,9 @@ def maybe_send(config: Any, state: Dict[str, Any], now: float
         runners, overflow = collect(state, degen)
         if not runners:
             # Quiet slot: mark it sent so the cycle doesn't retry, but
-            # don't publish an empty card — "monitor wide, alert narrow".
+            # don't publish an empty card, "monitor wide, alert narrow".
             state[_STATE_KEY] = slot
-            logger.warning("RUNNERS RECAP [%s] no runners — card skipped",
+            logger.warning("RUNNERS RECAP [%s] no runners, card skipped",
                            slot)
             return None
         event = build_event(runners, slot, overflow)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase A regression (P1-2, 2026-11-22): MainnetExecutor.connect()
 with a wallet key whose pubkey != expected_pubkey must raise
-BrokerError(CREDENTIALS_INVALID) — before the fix it raised a bare
+BrokerError(CREDENTIALS_INVALID), before the fix it raised a bare
 NameError (CREDENTIALS_INVALID was never imported into
 mainnet_executor.py). No live key, no network: fake signer/RPC +
 a deployment marker, as in test_live_executor.py.
@@ -82,7 +82,7 @@ def main():
             json.dump({"machine": "test-vm", "armed": False}, f)
 
         # Mismatched expected pubkey: BrokerError with code
-        # CREDENTIALS_INVALID — never a bare NameError.
+        # CREDENTIALS_INVALID, never a bare NameError.
         ex = MainnetExecutor(key_provider=provider, rpc=_FakeRPC(),
                              live_home=tmp, expected_pubkey=other)
         try:

@@ -4,7 +4,7 @@ from statslab import (BASE_RATES, achieved_power, breakeven_wr, expectancy,
 
 
 def main() -> None:
-    print("Statistical Validity Lab — seeded, deterministic, pure noise is labelled")
+    print("Statistical Validity Lab, seeded, deterministic, pure noise is labelled")
     sample = [2.5, 0.0, 1.2, 0.4, 3.0, 0.0, 0.8]
     print(f"\nexpectancy({sample}) = {expectancy(sample):+.3f} per $1 staked")
     print(f"breakeven WR at 2x payoff: {breakeven_wr(2.0):.2f}, "

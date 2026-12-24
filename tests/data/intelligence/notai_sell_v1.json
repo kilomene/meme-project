@@ -13,7 +13,7 @@
   "block_time": 1795294422,
   "transaction_version": 1,
   "captured_at_utc": "2026-11-22T08:50:06Z",
-  "provider": "daemon/launch_scanner/reserves.py rpc() \u2014 Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (public-RPC leg answered this call)",
+  "provider": "daemon/launch_scanner/reserves.py rpc(),  Helius primary, public-RPC fallback; per-call provider recorded where the capture log showed it (public-RPC leg answered this call)",
   "mint": "8bGA7uQRGURruJLacPopiTSJtzS49VvLL7C5yDBpump",
   "kind": "sell",
   "evidence": "Signer 6QU8Y6vQs7tcQRwzpNwb token balance for NOTAI fell by 71,088,002,495 (to zero, account closed) to the PumpSwap pool vault. Version 1 transaction (inline Message.config with computeUnitLimit 78011); requesting it with maxSupportedTransactionVersion 0 fails on the public RPC with 'Transaction version (1) is not supported'."

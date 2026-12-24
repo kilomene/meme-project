@@ -4,15 +4,14 @@ dead/rugged launches, on the record.
 
 MEASUREMENT / DISPLAY ONLY. Nothing in this module gates, vetoes,
 sizes, or blocks any trade, card, or entry. The existing veto.py
-_check_deployer keeps its own repeat-rug logic and behavior —
-this registry is a parallel measurement store that READS (never
+_check_deployer keeps its own repeat-rug logic and behavior, this registry is a parallel measurement store that READS (never
 writes) the same evidence files, and adds mint-level joins veto
 does not keep.
 
 DEFINITION (explicit; this is the whole contract): a deployer is
 FLAGGED when >= 3 (FLAG_THRESHOLD) of its launches carry recorded
 dead/rugged evidence. Evidence is counted ONLY where it is actually
-present in the source data — never inferred, never invented:
+present in the source data, never inferred, never invented:
 
   1. launch_scanner/deployer_history.json counters (deployers.py):
      the graded outcome counters `rugs` and `dead`, incremented
@@ -22,7 +21,7 @@ present in the source data — never inferred, never invented:
      `dead_mints` (mints the grad lanes finally skipped) joined to a
      deployer through live dossiers (dossiers/<mint>.json ->
      deployer). Entries whose reason starts with "window expired"
-     are EXCLUDED — that reason means "never entered, retry window
+     are EXCLUDED, that reason means "never entered, retry window
      passed", not dead/rugged. All other reasons present in the
      data (overwhelmingly "safety: rugcheck danger: ...") count.
   3. deployer_tracker.json launch entries (when the file exists)
@@ -36,7 +35,7 @@ recorded counters (history `launches_seen`, dossier-distinct
 mints, tracker launch count). Per-source components are stored
 on every record so the number can always be audited back to its
 evidence. `examples` lists up to 5 mints with mint-level dead
-evidence (empty when the flag rests on counters alone — counters
+evidence (empty when the flag rests on counters alone, counters
 keep no mint ids, and none are fabricated).
 
 Registry: one JSON file, ~/.forex-agent/rugger_registry.json ::

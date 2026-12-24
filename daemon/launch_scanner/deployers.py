@@ -3,13 +3,13 @@ wallet's launches tend to run.
 
 A "deployer" is the creator wallet behind a launch: for pump.fun mints it
 is the launch transaction's creator; for direct pool launches
-(pumpswap/meteora) it is the pool creator. Hot deployers — wallets with a
-history of launches that ran — get their NEW coins fast-tracked to the
+(pumpswap/meteora) it is the pool creator. Hot deployers, wallets with a
+history of launches that ran, get their NEW coins fast-tracked to the
 same instant-card path as the smart-buy fast-track.
 
 Hard rule, stated once: HISTORY NEVER OVERRIDES HARD FAILS. The safety
 gate (``_instant_verdict``, fail-closed, trial bar) runs FIRST regardless
-of deployer heat — a hot deployer's honeypot is still blocked silently.
+of deployer heat, a hot deployer's honeypot is still blocked silently.
 ``evaluate_deployer_fasttrack`` takes ``safety_passed`` and returns None
 when it is False, so the ordering is enforced in code, not just in docs.
 
@@ -21,19 +21,19 @@ Performance contract for the integrator (read this before wiring):
     resolved inline in the slow part of the cycle; or
   - a throttled background pass (one mint per cycle, e.g. the newest
     quality-passed coin without a cached deployer).
-* Use ``cached_deployer(state, ...)`` — it reads
+* Use ``cached_deployer(state, ...)``, it reads
   ``state["deployer_cache"]`` first (mint -> {"deployer", "ts"}) and only
   resolves when the entry is missing or older than
   ``degen.deployer_resolve_ttl_s`` (default 6h). Negative results (None)
   are cached too, with the same TTL, so one bad mint never triggers
   repeated RPC calls.
 * pump.fun mints resolve for FREE: ``sources.py`` already ships the
-  creator in ``extra["creator"]`` — ``resolve_deployer`` reads it from
+  creator in ``extra["creator"]``, ``resolve_deployer`` reads it from
   ``ctx`` (the normalized launch source dict) and makes NO RPC call.
   Helius ``getSignaturesForAddress``/``getTransaction`` is only used for
   direct pool launches where no creator field exists.
 
-Registry (shared file, 0600 — same convention as smartmoney.py)::
+Registry (shared file, 0600, same convention as smartmoney.py)::
 
     ~/.forex-agent/launch_scanner/deployer_history.json
 
@@ -41,7 +41,7 @@ per deployer: ``{launches_seen, hits_2x, rugs, dead, first_seen, last_seen}``
 
 Outcomes are graded independently in this module (``record_outcome``);
 a shared grading helper covering wallets AND deployers would be cleaner
-for a later cleanup — noted for the integrator (see INTEGRATION below).
+for a later cleanup, noted for the integrator (see INTEGRATION below).
 
 Knobs (integrator adds to config/defaults.yaml, getattr-with-default):
 
@@ -98,7 +98,7 @@ def api_key() -> Optional[str]:
     (quarantined after it started returning HTTP 401), fall back
     to the discovery key so deployer checks keep working on the
     remaining live key instead of going dark. The fallback shares
-    the discovery key's pacer bucket with the reserves path — more
+    the discovery key's pacer bucket with the reserves path, more
     contention than a dedicated key, but functional; a dedicated
     main key is restored by putting a valid key back in the main
     key file and restarting."""
@@ -138,18 +138,17 @@ def _rpc(method: str, params: List[Any]) -> Any:
     if not key:
         return None
     bucket = helius_ratelimit.bucket_id_for_key(key)
-    # Auto-shed (2026-11-18): deployer scans are background work —
-    # when the bucket is in backoff they stop attempting entirely
+    # Auto-shed (2026-11-18): deployer scans are background work, # when the bucket is in backoff they stop attempting entirely
     # (logged once per episode) instead of competing for the tokens
     # entry-critical calls need. Never raises.
     if not helius_ratelimit.background_call_allowed(bucket):
         helius_ratelimit.log_backoff_episode_once(
             bucket, "deployers", logger)
         return None
-    # wait_s=0: take a token only if one is free right now — never
+    # wait_s=0: take a token only if one is free right now, never
     # queue for a refilling token an entry call needs.
     if not helius_ratelimit.pacer_acquire(bucket, wait_s=0):
-        return None  # pacer: no token — fail-soft like any miss
+        return None  # pacer: no token, fail-soft like any miss
     payload = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method,
          "params": params}).encode()
@@ -183,7 +182,7 @@ def _rpc(method: str, params: List[Any]) -> Any:
 # ----------------------------------------------------------------------
 
 def _first_signer(tx: Dict[str, Any]) -> Optional[str]:
-    """First signer of a transaction — the wallet that paid for (and in
+    """First signer of a transaction, the wallet that paid for (and in
     practice created) it. Works for pump.fun create txs and pool-create
     txs alike; the deployer always signs the launch transaction."""
     try:
@@ -201,7 +200,7 @@ def resolve_deployer(mint: str, chain: str,
     """Resolve the deployer wallet for one mint.
 
     ``ctx`` is the normalized launch source dict (as produced by
-    ``sources.py`` / the launch candidate) — pump.fun mints carry
+    ``sources.py`` / the launch candidate), pump.fun mints carry
     ``extra.creator`` and resolve with ZERO RPC calls. ``chain`` should be
     the canonical chain name (solana/base/ethereum).
 
@@ -213,7 +212,7 @@ def resolve_deployer(mint: str, chain: str,
     extra = (ctx or {}).get("extra") or {}
     creator = str(extra.get("creator") or "").strip()
     if creator:
-        # pump.fun launch — creator shipped free by the source feed.
+        # pump.fun launch, creator shipped free by the source feed.
         return creator
     if (chain or "").lower() != "solana":
         return None
@@ -225,7 +224,7 @@ def resolve_deployer(mint: str, chain: str,
         if not sigs:
             return None
         if len(sigs) >= 100:
-            # Too much history to reach the launch reliably — bounded.
+            # Too much history to reach the launch reliably, bounded.
             return None
         oldest = (sigs[-1] or {}).get("signature")
         if not oldest:
@@ -234,7 +233,7 @@ def resolve_deployer(mint: str, chain: str,
                   [oldest, {"encoding": "jsonParsed",
                             "maxSupportedTransactionVersion": 0}]) or {}
         # meta.err gate (2026-11-17, Batch 3): a reverted oldest
-        # tx names no deployer — the launch never happened.
+        # tx names no deployer, the launch never happened.
         if not _txg.tx_succeeded(tx):
             return None
         return _first_signer(tx)
@@ -274,7 +273,7 @@ def cached_deployer(state: Dict[str, Any], mint: str, chain: str,
 
 
 # ----------------------------------------------------------------------
-# Registry (shared JSON file, 0600 — same convention as smartmoney.py)
+# Registry (shared JSON file, 0600, same convention as smartmoney.py)
 # ----------------------------------------------------------------------
 
 def load_registry() -> Dict[str, Dict[str, Any]]:
@@ -391,8 +390,7 @@ def is_hot(deployer: Optional[str], degen: Any) -> bool:
     ``degen.deployer_min_launches`` (default 3) AND hit rate >=
     ``degen.deployer_hot_hit_rate`` (default 0.30).
 
-    Unknown, first-time, and cold (1-2 launch) deployers are NEUTRAL —
-    no boost, no penalty, ever.
+    Unknown, first-time, and cold (1-2 launch) deployers are NEUTRAL, no boost, no penalty, ever.
     """
     if not deployer:
         return False
@@ -408,7 +406,7 @@ def evaluate_deployer_fasttrack(state: Dict[str, Any], degen: Any, mint: str,
                                 ) -> Optional[Dict[str, Any]]:
     """Decide whether a coin gets the hot-deployer fast-track.
 
-    ``safety_passed`` is the result of ``_instant_verdict`` — the
+    ``safety_passed`` is the result of ``_instant_verdict``, the
     integrator MUST pass it, and the gate MUST have run first. History
     never overrides hard fails: a False here (honeypot, can't-sell,
     insider cluster, score below bar) returns None, no fast-track.
@@ -419,7 +417,7 @@ def evaluate_deployer_fasttrack(state: Dict[str, Any], degen: Any, mint: str,
          "hit_rate": r, "deployer_line": "🏭 deployer 4/10 hit 2x"}
 
     Unknown/cold deployers, disabled tracking, and already-carded mints
-    return None (NEUTRAL — no boost, no penalty). Never raises.
+    return None (NEUTRAL, no boost, no penalty). Never raises.
     """
     try:
         if not getattr(degen, "deployer_tracking_enabled", True):
@@ -473,7 +471,7 @@ def hot_deployers(degen: Any, limit: int = 12) -> List[Dict[str, Any]]:
 
 
 # ----------------------------------------------------------------------
-# Phase 6 — intelligence layer: reputation tiers, serial-launcher flag,
+# Phase 6, intelligence layer: reputation tiers, serial-launcher flag,
 # funder clustering, blacklist PROPOSALS (measurement only).
 #
 # Guarded-learning rule: everything here is DISPLAY + MEASUREMENT.
@@ -513,7 +511,7 @@ def tier_of(entry: Optional[Dict[str, Any]], degen: Any = None) -> str:
     """Reputation tier: hot | risky | cold | new | unknown.
 
     Display order is safety-first: a deployer that is BOTH hot and
-    rug-heavy shows as risky — the rug rate is the louder fact.
+    rug-heavy shows as risky, the rug rate is the louder fact.
     Unknown/first-time deployers are NEUTRAL ("new"/"unknown"), never
     penalized.
     """
@@ -539,7 +537,7 @@ def is_serial_launcher(entry: Optional[Dict[str, Any]],
     """True when the deployer launched >= min_launches inside window_s.
 
     Serial launchers (many coins in a short window) are a classic
-    low-effort/rug-farm fingerprint. Measurement only — flags, never
+    low-effort/rug-farm fingerprint. Measurement only, flags, never
     gates.
     """
     if not entry:
@@ -571,12 +569,12 @@ def reputation_line(deployer: Optional[str], degen: Any = None,
         launches = int(entry.get("launches_seen") or 0)
         rug_pct = int(round(rug_rate(entry) * 100))
         if tier == "new":
-            line = "🧬 deployer new — %d launch%s" % (
+            line = "🧬 deployer new, %d launch%s" % (
                 launches, "" if launches == 1 else "es")
         elif tier == "unknown":
             line = "🧬 deployer: unknown"
         else:
-            line = "🧬 deployer %s — %d launches, %d%% rug" % (
+            line = "🧬 deployer %s, %d launches, %d%% rug" % (
                 tier.upper(), launches, rug_pct)
         window_s = float(_cfg(degen, "deployer_serial_window_s", 86400.0)
                          or 86400.0)
@@ -627,7 +625,7 @@ def _save_json_0600(path: Path, data: Dict[str, Any]) -> bool:
 
 
 def load_funders() -> Dict[str, Dict[str, Any]]:
-    """{deployer: {"funder": <addr|None>, "ts": <float>}} — 0600 file."""
+    """{deployer: {"funder": <addr|None>, "ts": <float>}}, 0600 file."""
     return _load_json_0600(_FUNDERS_FILE)
 
 
@@ -702,7 +700,7 @@ def funder_for(deployer: str,
     """First funder of a deployer wallet, cached forever (0600 file).
 
     A wallet's first funder never changes, so one resolution per
-    deployer for all time. Returns None on any miss — never raises.
+    deployer for all time. Returns None on any miss, never raises.
     """
     try:
         deployer = (deployer or "").strip()
@@ -719,7 +717,7 @@ def funder_for(deployer: str,
             tx = rpc("getTransaction",
                      [sig, {"maxSupportedTransactionVersion": 0}])
             # meta.err gate (2026-11-17, Batch 3): a reverted tx
-            # funds nothing — its balances never moved.
+            # funds nothing, its balances never moved.
             if _txg.tx_succeeded(tx):
                 funder = _extract_funder(tx, deployer)
         funders[deployer] = {"funder": funder, "ts": now}
@@ -752,7 +750,7 @@ def funder_clusters(hist: Optional[Dict[str, Any]] = None,
 
 
 # ----------------------------------------------------------------------
-# Blacklist — PROPOSAL ONLY. The blacklist file is human-managed;
+# Blacklist, PROPOSAL ONLY. The blacklist file is human-managed;
 # proposals are review-only. Nothing here gates, blocks, or auto-adds.
 # ----------------------------------------------------------------------
 
@@ -806,7 +804,7 @@ def propose_blacklist(hist: Optional[Dict[str, Any]] = None,
                 "rug_rate": round(rug_rate(entry), 3),
                 "hit_rate": round(hit_rate(entry), 3),
                 "rationale": ("%d launches, %d rugs (%.0f%% rug rate). "
-                              "Review before blacklisting — proposal "
+                              "Review before blacklisting, proposal "
                               "only, nothing auto-blocked."
                               % (int(entry.get("launches_seen") or 0),
                                  int(entry.get("rugs") or 0),
@@ -858,19 +856,19 @@ def save_bl_proposals(new: List[Dict[str, Any]],
 
 
 # ----------------------------------------------------------------------
-# Daily orchestrator (wiring only — called from the daemon's daily pass)
+# Daily orchestrator (wiring only, called from the daemon's daily pass)
 # ----------------------------------------------------------------------
 
 def daily_intel(state: Dict[str, Any],
                 degen: Any,
                 rpc: Optional[Callable[[str, List[Any]], Any]] = None,
                 now: Optional[float] = None) -> Dict[str, Any]:
-    """One Phase-6 intelligence pass. Measurement only — never raises.
+    """One Phase-6 intelligence pass. Measurement only, never raises.
 
     Resolves first-funders for recently-seen deployers missing a cached
     funder (bounded per day), recomputes funder clusters, and generates
     blacklist proposals. Writes only its own ledger key and the 0600
-    runtime files — never registries, never trading state.
+    runtime files, never registries, never trading state.
     """
     now = now if now is not None else time.time()
     summary: Dict[str, Any] = {"ran": False, "funders_resolved": 0,

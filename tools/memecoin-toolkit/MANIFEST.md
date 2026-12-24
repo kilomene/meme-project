@@ -1,4 +1,4 @@
-# MANIFEST — memecoin-toolkit
+# MANIFEST, memecoin-toolkit
 
 Regenerated from the coordinator's own full verification run on 2026-10-20
 (Africa/Lagos) after the "nitro" expansion and the same-day gap-closing
@@ -49,23 +49,22 @@ notes (5,285 lines) + 32 exam files (5,534 lines), incl. the
 
 Every toolkit is at or above the 35-test floor (minimum: 38). Suites grew
 from the pre-expansion counts (6–25 for toolkits 01–13) by adding module
-capability and pinning new boundaries — not by padding.
+capability and pinning new boundaries, not by padding.
 
 Study layer (not covered by `run_all_tests.sh`):
-- `study/notes/` — 30 notes, one per toolkit, 5,285 lines total.
-- `study/exams/` — 30 per-toolkit exams (20–22 questions each) +
+- `study/notes/`, 30 notes, one per toolkit, 5,285 lines total.
+- `study/exams/`, 30 per-toolkit exams (20–22 questions each) +
   `final-exam-200.md` (200 questions, all 30 toolkits, 1,544 lines) +
   `final-exam-200-result.md` (the graded 2026-10-20 sitting record);
   5,534 lines total. Every exam states its ≥85% pass bar and carries a
   separated answer key + grading rubric.
-- `study/real-data-summary.md` — aggregate-only results of the real-data
+- `study/real-data-summary.md`, aggregate-only results of the real-data
   adapters (toolkits 08/12/13 over the live bot's real records; full
   outputs are kept outside this repo).
 
 Gap-closing verification (2026-10-20):
 - Final exam sat closed-book from a questions-only extract and graded
-  by a separate agent against the key: **199/200 (99.5%), PASS** —
-  record in `study/exams/final-exam-200-result.md`.
+  by a separate agent against the key: **199/200 (99.5%), PASS**, record in `study/exams/final-exam-200-result.md`.
 - The bot's `scripts/bot-self-audit` runs this full suite at most once
   per 24h (stamp `~/.forex-agent/toolkit_last_check.json`) as a
   report-only check; verified live (first run executed, second run
@@ -76,9 +75,9 @@ Root files: `README.md` (library overview + 30-toolkit map), `MANIFEST.md`
 if any suite fails or collects no tests).
 
 Constraint audit (2026-10-20, post-expansion): import scan across all
-Python files — only stdlib (`math`, `random`, `statistics`, `hashlib`,
+Python files, only stdlib (`math`, `random`, `statistics`, `hashlib`,
 `gzip`, `json`, `os`, `re`, `copy`, `enum`, `dataclasses`, `collections`,
 `contextlib`, `tempfile`, `pathlib`, `types`, `typing`) + `pytest` in
 tests + local module imports. No `urllib`/`socket`/`requests`/`http`
 anywhere. (`gzip` appears only in toolkit 27, compressing synthetic
-payloads locally to prove the encoding lesson — no network.)
+payloads locally to prove the encoding lesson, no network.)

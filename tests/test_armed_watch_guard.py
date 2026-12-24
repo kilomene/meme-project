@@ -3,7 +3,7 @@
 
 Bug: while the Helius quota was dead, every trader's armed_watch
 retried the WSS handshake every 60s forever (13,303 handshake-429
-failures on 2026-11-16) — the local backoff caps at 60s and the
+failures on 2026-11-16), the local backoff caps at 60s and the
 handshake 429 was never reported to the shared guard. The fix routes
 the handshake through the fleet-wide guard: a hot guard skips the
 attempt entirely, and a 429 handshake engages the guard for all
@@ -15,7 +15,7 @@ state, no real keys (fake key via env, temp FOREX_AGENT_HOME).
 2026-11-22: the handshake also takes a pacer token and a 429
 handshake engages the pacer (before that, 1,026 handshake 429s
 in 48h were invisible to the spike monitor and the auto-quiet).
-Cases reset the pacer for isolation — the pacer is fleet-shared
+Cases reset the pacer for isolation, the pacer is fleet-shared
 state in the temp home, and a cooldown left by an earlier case
 is real behaviour, not test pollution.
 """
@@ -42,7 +42,7 @@ FAILURES = []
 
 def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name
-          + ((" — " + detail) if detail and not cond else ""))
+          + ((", " + detail) if detail and not cond else ""))
     if not cond:
         FAILURES.append(name)
 
@@ -130,7 +130,7 @@ try:
           len(guard.report_calls) == 1, str(guard.report_calls))
     check("429: guard engaged on the WSS key bucket",
           guard.report_calls == [expect_bucket], str(guard.report_calls))
-    # 2026-11-22: the handshake 429 also engages the pacer — the
+    # 2026-11-22: the handshake 429 also engages the pacer, the
     # event is counted (spike monitor / auto-quiet can see it) and
     # the bucket is in pacer cooldown (no token until it clears).
     check("429: pacer recorded the handshake 429",

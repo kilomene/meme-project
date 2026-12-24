@@ -1,4 +1,4 @@
-# Signal-Card Design — study notes
+# Signal-Card Design, study notes
 
 ## Core ideas (teach-back)
 
@@ -11,12 +11,12 @@ The governing slogan is:
 > No bare contract addresses, ever.
 > A card that cannot be judged cannot be sent.
 
-A bare CA — just a mint address — fails that test completely. It gives an address to copy and nothing to
+A bare CA, just a mint address, fails that test completely. It gives an address to copy and nothing to
 think with: no size of market, no liquidity, no safety verdict, no supply, no chain, and no exit plan.
 
 `cardcheck.py` turns that slogan into a completeness contract. A card is either a `dict` or a `Card`
 dataclass. `validate(card)` returns a list of problem strings. An empty list means valid. `None` is not
-an empty card — it raises `ValueError`.
+an empty card, it raises `ValueError`.
 
 The nine always-required elements, from `required_fields()`, are:
 
@@ -40,7 +40,7 @@ Each element earns its place:
 - **Liquidity:** `liquidity_usd`
   must be positive. Without it, the reader cannot tell a tradable pool from dust.
 - **Context line:** a
-  non-empty `context_line`. This is the compressed market story — mcap, liquidity, holders, motion.
+  non-empty `context_line`. This is the compressed market story, mcap, liquidity, holders, motion.
 - **Safety line:** a non-empty `safety_line`. This carries the safety verdict, which the CA syntax check
   cannot.
 - **Supply line:** a non-empty `supply_line`, e.g. `Supply 1.0B`. Supply lets the reader
@@ -69,7 +69,7 @@ Validation proceeds in a stable field order:
 3. liquidity: `positive(liquidity_usd)`
 4. context: `non-empty(context_line)`
 5. safety: `non-empty(safety_line)`
-6. CA: missing, invalid, or valid — see below
+6. CA: missing, invalid, or valid, see below
 7. copy button: marker present in buttons
 8. supply: `non-empty(supply_line)`
 9. exit hint: missing, wrong-chain, or matching
@@ -91,7 +91,7 @@ is_valid_ca(ca) <=> ca is a str
                     AND every character is in the base58 alphabet
 ```
 
-The base58 alphabet excludes `0`, `O`, `I`, and `l` — the four look-alike characters most likely to be
+The base58 alphabet excludes `0`, `O`, `I`, and `l`, the four look-alike characters most likely to be
 mistyped or misread. On dict cards a `ca` key is accepted as a fallback for `mint`. Missing or blank CA
 gives `"missing CA"`; present but failing the check gives `"invalid CA"`. Those are two different
 defects and they are named differently.
@@ -133,7 +133,7 @@ From `demo.py`, the complete Solana pick card:
 - safety: `🛡 Safety: PASS · score 42/100 · no hard fails`
 - supply: `Supply 1.0B`
 - provenance: `⛓ Solana runner feed`
-- exit hint: `Exit: Solana ladder, sell on Raydium — 50% at 2x`
+- exit hint: `Exit: Solana ladder, sell on Raydium, 50% at 2x`
 - buttons: `📋 Copy CA` and `📍 I bought this`
 - `is_pick=True`
 
@@ -174,18 +174,17 @@ forbidden look-alikes.
   both-required.** Demanding mcap *and* FDV would reject legitimate cards that honestly have only one;
   accepting either is deliberate.
 - T9. **Aggregating problems into one vague error.** "Card invalid"
-  teaches nothing. One named problem per broken element is what makes fixtures — and debugging —
-  precise.
+  teaches nothing. One named problem per broken element is what makes fixtures, and debugging, precise.
 
 ## Source flags
 
 - The nine required elements, the conditional track button, and every problem string above are as
   implemented in `cardcheck.py` and listed in the README. [S]
-- The CA boundaries (32 and 44 pass; 31 and 45 fail; `0 O I l` rejected) are covered by the toolkit's own tests — 38 tests, all passing per the README. [S]
+- The CA boundaries (32 and 44 pass; 31 and 45 fail; `0 O I l` rejected) are covered by the toolkit's own tests, 38 tests, all passing per the README. [S]
 - The claim that the track button journals per-chain outcomes and drives feed kill switches in the live bot is the README's "mirrors" section, not something this lab demonstrates. [M]
 - The reading that a wrong-chain hint is *worse* than a missing one is a reasoned interpretation of why
   the two failures get distinct strings. [R]
 
 ## One-paragraph verdict
 
-This toolkit proves that a signal card's completeness can be made into a fail-closed, testable contract: nine always-required elements plus a conditional track button, each with a named failure, a syntactic CA check with sharp boundaries, and a chain-matching exit hint — so a half-built card can be stopped before it is ever sent. It does not prove that a complete card is a *good* signal, that the safety line's contents are correct, or that any real card in production actually passed this gate; it models the contract only, with synthetic cards and no live code.
+This toolkit proves that a signal card's completeness can be made into a fail-closed, testable contract: nine always-required elements plus a conditional track button, each with a named failure, a syntactic CA check with sharp boundaries, and a chain-matching exit hint, so a half-built card can be stopped before it is ever sent. It does not prove that a complete card is a *good* signal, that the safety line's contents are correct, or that any real card in production actually passed this gate; it models the contract only, with synthetic cards and no live code.

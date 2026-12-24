@@ -2,7 +2,7 @@
 
 Root cause (2026-10-09, QUBIT post-mortem): the sniper rank runs ONCE, one
 second after birth, when every signal it reads (fingerprint composite,
-smart-wallet buys, rising polls, buy pressure) is structurally zero — so
+smart-wallet buys, rising polls, buy pressure) is structurally zero, so
 score 0.0 < 50.0 is guaranteed and every fresh launch fails the tier-1 bar
 by construction. The re-score re-runs ``_sniper_rank`` on LIVE signals at
 +5 and +15 minutes, when there is actually something to score.
@@ -16,7 +16,7 @@ DACITY peaked ~+40 min, outside the old window), and two routings added:
     mcap / positive 5m momentum) + the same safety re-gate → card +
     bus publish (ledger outcome "promoted-feed").
 
-Routing at each re-score (same bar, fairer trial — never a lower bar):
+Routing at each re-score (same bar, fairer trial, never a lower bar):
   * score >= sniper_tier_threshold → fresh ``_instant_verdict`` re-gate
     (safety can only have gotten worse, never assumed same). Pass →
     ``_sniper_stage``: tier-1 card through the normal 4/hour cap.
@@ -25,13 +25,12 @@ Routing at each re-score (same bar, fairer trial — never a lower bar):
   * score >= sniper_digest_min_score (default 25.0) → digest queue.
   * below → honest drop (log + measurement record). No fake queue.
 
-Registry (``state["sniper_rescore"]``) holds a COMPACT payload per mint —
-never the full candidate dicts (they are not JSON-stable and would bloat
+Registry (``state["sniper_rescore"]``) holds a COMPACT payload per mint, never the full candidate dicts (they are not JSON-stable and would bloat
 the state blob). Restart handling: entries older than the last offset are
 pruned; entries inside the window resume with their fired flags intact.
 
 Every re-score outcome lands in ``state["sniper_rescore_ledger"]``
-(bounded 500, 7-day TTL) — the Oct 30 verdict judges whether re-scores
+(bounded 500, 7-day TTL), the Oct 30 verdict judges whether re-scores
 earn their keep. Both keys ride the daemon-state write-through (see
 run_once's finally block), so the registry survives restarts.
 
@@ -110,8 +109,8 @@ def _publish_feed_signal(payload: Dict[str, Any], mint: str, score: float,
                          kind: str) -> bool:
     """Publish a rescore promotion to the signal bus (2026-10-21).
 
-    Scanner cards never reached the bus — only the feed scripts publish
-    there — so even a tier-1 promotion fed nobody downstream (CEO tails
+    Scanner cards never reached the bus, only the feed scripts publish
+    there, so even a tier-1 promotion fed nobody downstream (CEO tails
     the bus; the mirror hooks card fires). Promotions now publish with
     source ``rescore-tier1`` / ``rescore-feed`` so the lanes see them.
     Never raises; returns whether the signal landed.
@@ -240,13 +239,11 @@ def _fresh_stats(scanner: Any, state: Dict[str, Any], degen: Any,
     """Freshest (mcap, tape_stats) for a re-score. Zero new HTTP when
     possible.
 
-    1. Fingerprint tracker's in-memory observation series (free) —
-       mcap from the last observation; tape stats synthesized from its
+    1. Fingerprint tracker's in-memory observation series (free), mcap from the last observation; tape stats synthesized from its
        m5 fields (no h1 windows in the tracker tuple).
-    2. Single tape fetch (bounded: one call per re-score — DexScreener
-       with the GeckoTerminal fallback, sources.tape_batch_stats) —
-       full stats dict for the tape fallback.
-    (0.0, None) when neither has data — the re-score still runs (rank
+    2. Single tape fetch (bounded: one call per re-score, DexScreener
+       with the GeckoTerminal fallback, sources.tape_batch_stats), full stats dict for the tape fallback.
+    (0.0, None) when neither has data, the re-score still runs (rank
     needs no mcap), only card/anchor emission waits for a real number.
     """
     try:
@@ -362,7 +359,7 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
             str(payload.get("chain") or "solana"), now)
         # Feed the fresh snapshot INTO the fingerprint tracker
         # (2026-10-21): rescore mints are out of `candidates`, so the
-        # judge never observes them and the tracker starved — every
+        # judge never observes them and the tracker starved, every
         # rescore ranked fp=None. Observing here accumulates a real
         # series across offsets (+300s, +900s) so the tracker itself
         # can score later offsets; the tape fallback covers this one.
@@ -375,7 +372,7 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
                 pass
         # Feed the fresh point INTO the ranked history (fix 2026-10-20):
         # _fresh_mcap used to be fetched only AFTER ranking, for the
-        # log line — so whenever the seen map was sparse the ranker
+        # log line, so whenever the seen map was sparse the ranker
         # scored a birth-frozen series and rising_polls was structurally
         # 0 (DACITY re-scored 0.0 at +300s/+900s while ripping through
         # $387k mcap). The appended point also persists into the payload
@@ -406,8 +403,7 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
                        payload.get("symbol") or mint[:8], mint, at_s,
                        score, threshold, mcap)
         if score >= threshold and res.get("tier") == "sniper":
-            # Promotion: the safety floor is RE-GATED at fire time —
-            # a coin can only get more dangerous with age, never safer.
+            # Promotion: the safety floor is RE-GATED at fire time, # a coin can only get more dangerous with age, never safer.
             try:
                 allow, rg_reason, report = scanner._instant_verdict(
                     degen, c)
@@ -425,7 +421,7 @@ def _rescore_once(scanner: Any, config: Any, state: Dict[str, Any],
                 _record_ledger(state, mint, at_s, score,
                                "promoted-tier1", now)
                 return
-            # Re-gate failed (or no mcap yet): still WATCH-worthy — it
+            # Re-gate failed (or no mcap yet): still WATCH-worthy, it
             # was quality-passed at birth. Digest, never a tier-1 card.
             if mcap > 0:
                 scanner._enqueue_early_digest(

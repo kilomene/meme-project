@@ -2,9 +2,9 @@
 
 Two classes of command:
 
-* **Read-only** — health, signals, positions, account, performance,
+* **Read-only**, health, signals, positions, account, performance,
   history, kill-switch state. Free to run for the paired chat.
-* **Mutating (paper-only)** — trade, close, kill-switch release.
+* **Mutating (paper-only)**, trade, close, kill-switch release.
   These park a two-step confirmation; nothing executes without an
   explicit ``/confirm <code>`` from the paired chat.
 
@@ -108,49 +108,49 @@ def _fmt_minutes(value: Any) -> str:
 HELP_TEXT = (
     "Paper-trading control bot\n\n"
     "Read-only:\n"
-    "/status — bot & daemon health\n"
-    "/signals [n] — latest signals\n"
-    "/signal <id> — signal detail\n"
-    "/positions — open paper positions\n"
-    "/account — balance / equity\n"
-    "/perf [days] — performance\n"
-    "/degenstats — degen runner P/L scoreboard\n"
-    "/history [symbol] [n] — trade history\n"
-    "/kill — kill-switch state\n\n"
+    "/status, bot & daemon health\n"
+    "/signals [n], latest signals\n"
+    "/signal <id>, signal detail\n"
+    "/positions, open paper positions\n"
+    "/account, balance / equity\n"
+    "/perf [days], performance\n"
+    "/degenstats, degen runner P/L scoreboard\n"
+    "/history [symbol] [n], trade history\n"
+    "/kill, kill-switch state\n\n"
     "Paper-only actions (2-step confirm):\n"
     "/trade BUY|SELL SYMBOL VOL SL TP\n"
     "   e.g. /trade BUY EURUSD 0.1 1.0800 1.0950\n"
     "/close <ticket>\n"
     "/closeall\n"
-    "/resume — release kill switch (confirm)\n\n"
+    "/resume, release kill switch (confirm)\n\n"
     "Watchlist:\n"
-    "/add <CA> [SYMBOL] — watch a coin by contract address\n"
-    "/smartadd <wallet> [label] — track a smart-money wallet\n"
-    "/smartremove <wallet> — stop tracking a wallet\n"
-    "/smartlist — tracked wallets & hit rates\n"
-    "/smartgrade — smart-wallet PnL grades (trailing 30d)\n"
-    "/vet <mint> — tip-line: cross-check a rumor against the chain\n"
-    "/check <CA> — is this coin in our paper book (all lanes)\n"
-    "/deployers — top deployers by 2x hit rate\n"
-    "/skipped — runners the gates blocked + why\n"
-    "/shadow — how the blocked coins would have performed\n"
-    "/insiders — insider trends + outcomes per direction\n"
-    "/latency — detection latency: first sight → first card\n"
-    "/heat — which narratives are running hot (learned, read-only)\n"
-    "/tune — feedback-loop proposals: list / scan / apply / dismiss (you decide)\n"
-    "/review — weekly learner review on demand (proposals, grades, win rate)\n"
+    "/add <CA> [SYMBOL], watch a coin by contract address\n"
+    "/smartadd <wallet> [label], track a smart-money wallet\n"
+    "/smartremove <wallet>, stop tracking a wallet\n"
+    "/smartlist, tracked wallets & hit rates\n"
+    "/smartgrade, smart-wallet PnL grades (trailing 30d)\n"
+    "/vet <mint>, tip-line: cross-check a rumor against the chain\n"
+    "/check <CA>, is this coin in our paper book (all lanes)\n"
+    "/deployers, top deployers by 2x hit rate\n"
+    "/skipped, runners the gates blocked + why\n"
+    "/shadow, how the blocked coins would have performed\n"
+    "/insiders, insider trends + outcomes per direction\n"
+    "/latency, detection latency: first sight → first card\n"
+    "/heat, which narratives are running hot (learned, read-only)\n"
+    "/tune, feedback-loop proposals: list / scan / apply / dismiss (you decide)\n"
+    "/review, weekly learner review on demand (proposals, grades, win rate)\n"
     "🎚 personal filters (tighten-only, never loosen the gates):\n"
-    "/minscore <0-100>|off — only signal cards at/above your score\n"
-    "/lane <lowcap|established|both> — momentum lane filter\n"
-    "/quiet <HH-HH>|off — hold signals, one digest after (Lagos time)\n"
-    "/filters — show your current filters\n"
-    "⚠️ warnings — the early-warning lane sends UNCONFIRMED cards itself\n"
+    "/minscore <0-100>|off, only signal cards at/above your score\n"
+    "/lane <lowcap|established|both>, momentum lane filter\n"
+    "/quiet <HH-HH>|off, hold signals, one digest after (Lagos time)\n"
+    "/filters, show your current filters\n"
+    "⚠️ warnings, the early-warning lane sends UNCONFIRMED cards itself\n"
     "(held coins showing run signals; never trades, you decide)\n"
-    "/heliuskey <key> — wire in your Helius API key (checks it first)\n"
-    "/sethelius2 <key> — second Helius key, research-only (wallet discovery)\n\n"
+    "/heliuskey <key>, wire in your Helius API key (checks it first)\n"
+    "/sethelius2 <key>, second Helius key, research-only (wallet discovery)\n\n"
     "Immediate safety:\n"
-    "/halt [reason] — engage kill switch now\n"
-    "/repair — re-pair this chat (allowlist only)\n\n"
+    "/halt [reason], engage kill switch now\n"
+    "/repair, re-pair this chat (allowlist only)\n\n"
     "Live trading can never be enabled from here."
 )
 
@@ -165,7 +165,7 @@ def handle_message(ctx: HandlerContext, chat_id: Any, user_id: Any,
     text = (text or "").strip()
     ctx.message_id = message_id
 
-    # Empty / whitespace-only messages carry no command — drop before any
+    # Empty / whitespace-only messages carry no command, drop before any
     # parsing (text.split()[0] would raise IndexError below).
     if not text:
         return
@@ -193,7 +193,7 @@ def handle_message(ctx: HandlerContext, chat_id: Any, user_id: Any,
         # repair); every other stranger is dropped as before.
         if text.split()[0].lower() in ("/repair", "repair"):
             if not sec.check_rate(chat_id, mutating=True):
-                ctx.send(chat_id, "⏳ Slow down — rate limit hit. Try again in a few seconds.", None)
+                ctx.send(chat_id, "⏳ Slow down, rate limit hit. Try again in a few seconds.", None)
                 return
             _cmd_repair(ctx, chat_id, user_id, update_id, [])
             return
@@ -217,7 +217,7 @@ def handle_message(ctx: HandlerContext, chat_id: Any, user_id: Any,
     mutating = cmd in ("trade", "close", "closeall", "resume", "confirm",
                        "halt", "add", "sethelius", "heliuskey", "repair")
     if not sec.check_rate(chat_id, mutating=mutating):
-        ctx.send(chat_id, "⏳ Slow down — rate limit hit. Try again in a few seconds.", None)
+        ctx.send(chat_id, "⏳ Slow down, rate limit hit. Try again in a few seconds.", None)
         return
 
     handler = _COMMANDS.get(cmd)
@@ -261,7 +261,7 @@ def handle_callback(ctx: HandlerContext, chat_id: Any, user_id: Any,
 
 # Short source codes for tap callbacks. Telegram caps callback_data at
 # 64 bytes, and the full "track:<chain>:<source>:<mint>" overflows it
-# (BUTTON_DATA_INVALID at send time — real bug, 2026-10-17: the first
+# (BUTTON_DATA_INVALID at send time, real bug, 2026-10-17: the first
 # ETH runner card and a smart-watcher card never delivered). Feeds send
 # the short code; the journal records the full source name via the
 # reverse map below. Single source of truth: signal_bus.TRACK_SOURCE_CODES.
@@ -299,7 +299,7 @@ def _resolve_track_parts(rest):
 
 # ----------------------------------------------------------------------
 # one-tap position tracking ("📍 I bought this" button on degen cards)
-# Alerts only — registers a manual buy so the position-tracker daemon can
+# Alerts only, registers a manual buy so the position-tracker daemon can
 # fire sell-signal alerts. Never trades, never touches keys or wallets.
 # ----------------------------------------------------------------------
 _TRACKER_SCRIPT = os.path.join(
@@ -319,7 +319,7 @@ def _track_live_price(mint):
 
 def _track_live_price_chain(mint, chain):
     """Chain-aware price lookup. DexScreener covers solana/base/ethereum;
-    anything else (e.g. hyperliquid listings) returns (0.0, '?') — the tap
+    anything else (e.g. hyperliquid listings) returns (0.0, '?'), the tap
     still journals with price 0.0 (honest unknown) instead of failing.
     Never raises."""
     ds_chain = {"solana": "solana", "base": "base",
@@ -373,7 +373,7 @@ def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb,
             pass
         _audit(ctx, chat_id, user_id, update_id, "track_register_non_sol",
                "%s %s @ %s" % (chain, mint, price), True)
-        answer_cb("Noted 📍 $%s (%s) — logged, training your feed"
+        answer_cb("Noted 📍 $%s (%s), logged, training your feed"
                   % (symbol, chain))
         return
     # Dedup: already tracking this mint?
@@ -393,7 +393,7 @@ def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb,
     if not price:
         # Journal the tap even with no price (honest-unknown 0.0) so the
         # measurement loop never silently loses a tap when DexScreener is
-        # down — same rule as the non-Solana path (audit 2026-10-18).
+        # down, same rule as the non-Solana path (audit 2026-10-18).
         try:
             from daemon.launch_scanner import tap_journal
             tap_journal.journal_tap(mint, chain=chain, source=source,
@@ -412,19 +412,19 @@ def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb,
     if proc is None or proc.returncode != 0:
         err = (proc.stderr if proc else "") or ""
         if "already open" in err:
-            # lost a race with another tap — treat as duplicate
+            # lost a race with another tap, treat as duplicate
             answer_cb("already tracking $%s" % symbol)
             _audit(ctx, chat_id, user_id, update_id,
                    "track_duplicate", mint, True)
             return
         logger.warning("track register failed for %s: %s",
                        mint[:10], err.strip()[:120])
-        answer_cb("could not register — try again in a few seconds")
+        answer_cb("could not register, try again in a few seconds")
         _audit(ctx, chat_id, user_id, update_id, "track_failed", mint, False)
         return
     _audit(ctx, chat_id, user_id, update_id, "track_register",
            "%s @ %s" % (mint, price), True)
-    # Phase 0: journal the tap per chain-source — the user's manual buys
+    # Phase 0: journal the tap per chain-source, the user's manual buys
     # are the ground truth for card quality (the measurement loop).
     try:
         from daemon.launch_scanner import tap_journal
@@ -432,7 +432,7 @@ def _do_track(ctx, chat_id, user_id, update_id, mint, answer_cb,
                                 entry_price=price, symbol=symbol)
     except Exception:
         pass
-    answer_cb("Tracking $%s from %s — sell alerts armed 📍"
+    answer_cb("Tracking $%s from %s, sell alerts armed 📍"
               % (symbol, _fmt_price(price)))
 
 
@@ -480,7 +480,7 @@ def _cmd_start(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_repair(ctx, chat_id, user_id, update_id, args):
-    """``/repair`` — re-pair the control channel to this chat.
+    """``/repair``, re-pair the control channel to this chat.
 
     Gated on the env allowlist (TELEGRAM_ALLOWED_CHAT_ID /
     TELEGRAM_ALLOWED_USER_ID): only the allowlisted owner may break
@@ -622,7 +622,7 @@ def _cmd_smartadd(ctx, chat_id, user_id, update_id, args):
         args[0], " ".join(args[1:]) if len(args) > 1 else "")
     if ok:
         # Phase 6: a tracked wallet's open discovery proposal is
-        # "accepted" — it leaves the review queue without being deleted.
+        # "accepted", it leaves the review queue without being deleted.
         try:
             from daemon.launch_scanner import wallet_discovery
             wallet_discovery.mark_proposal_accepted(args[0])
@@ -630,7 +630,7 @@ def _cmd_smartadd(ctx, chat_id, user_id, update_id, args):
             pass
     extra = ""
     if ok and not smartmoney.api_key():
-        extra = ("\n\n⚠️ Helius key not set yet — the wallet is saved but "
+        extra = ("\n\n⚠️ Helius key not set yet, the wallet is saved but "
                  "polling stays idle until the key is wired in.")
     ctx.send(chat_id, ("✅ " if ok else "⛔ ") + msg + extra, None)
     _audit(ctx, chat_id, user_id, update_id, "smartadd",
@@ -638,7 +638,7 @@ def _cmd_smartadd(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_smartremove(ctx, chat_id, user_id, update_id, args):
-    """/smartremove <wallet> — stop tracking a wallet."""
+    """/smartremove <wallet>, stop tracking a wallet."""
     if not args:
         ctx.send(chat_id, "Usage: /smartremove <wallet-address>", None)
         return
@@ -713,7 +713,7 @@ def _verify_helius_key(key: str, timeout: float = 15.0) -> Tuple[bool, str]:
         except Exception:
             bucket = ""
     if bucket and _hrl is not None and not _hrl.pacer_acquire(bucket):
-        return False, "Helius throttled — try again shortly"
+        return False, "Helius throttled, try again shortly"
     body = json.dumps({"jsonrpc": "2.0", "id": 1,
                        "method": "getSlot"}).encode("utf-8")
     req = urllib.request.Request(
@@ -780,7 +780,7 @@ def _write_helius_discovery_key(key: str) -> None:
 
 
 def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
-    """/sethelius2 <key> — wire in a second Helius key for research.
+    """/sethelius2 <key>, wire in a second Helius key for research.
 
     The research key funds the wallet-discovery sweep and other heavy
     one-off research on its own rate-limit budget, so they never
@@ -792,14 +792,14 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
     if not args or not args[0].strip():
         ctx.send(chat_id,
                  "Usage: /sethelius2 <your-second-helius-api-key>\n"
-                 "A free key from helius.dev is enough — it only funds "
+                 "A free key from helius.dev is enough, it only funds "
                  "research (wallet discovery), never live trading signals.\n"
                  "Paste only the key itself, nothing else.", None)
         return
     key = args[0].strip()
     if len(key) < 16 or any(ch.isspace() for ch in key):
         ctx.send(chat_id,
-                 "⛔ That doesn't look like an API key — "
+                 "⛔ That doesn't look like an API key, "
                  "paste only the key itself.", None)
         _audit(ctx, chat_id, user_id, update_id, "sethelius2",
                "rejected: malformed", False)
@@ -809,11 +809,11 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
     if not ok:
         ctx.send(chat_id,
                  "⚠️ I tested that key with Helius and it didn't pass: %s\n"
-                 "Nothing was saved — check the key on helius.dev and "
+                 "Nothing was saved, check the key on helius.dev and "
                  "run /sethelius2 again." % detail, None)
         _audit(ctx, chat_id, user_id, update_id, "sethelius2",
                "rejected: verification failed", False)
-        # Scrub the command message even on failure — the paste is
+        # Scrub the command message even on failure, the paste is
         # still a secret-shaped string sitting in chat history.
         if ctx.delete_message and ctx.message_id:
             try:
@@ -832,7 +832,7 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
         return
     ctx.send(chat_id,
              "✅ Research key verified and saved (chain slot %s).\n"
-             "Wallet discovery can now run on its own budget — "
+             "Wallet discovery can now run on its own budget, "
              "say the word and I'll start the hunt." % detail, None)
     _audit(ctx, chat_id, user_id, update_id, "sethelius2", "saved", True)
     # scrub the command message so the key doesn't sit in chat history
@@ -844,7 +844,7 @@ def _cmd_sethelius2(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
-    """/sethelius <key> — wire in the Helius API key.
+    """/sethelius <key>, wire in the Helius API key.
 
     The key is verified with a cheap getSlot call BEFORE anything is
     saved, so a bad paste can never land in the key file; it then goes
@@ -859,7 +859,7 @@ def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
     key = args[0].strip()
     if len(key) < 16 or any(ch.isspace() for ch in key):
         ctx.send(chat_id,
-                 "⛔ That doesn't look like an API key — "
+                 "⛔ That doesn't look like an API key, "
                  "paste only the key itself.", None)
         _audit(ctx, chat_id, user_id, update_id, "sethelius",
                "rejected: malformed", False)
@@ -869,11 +869,11 @@ def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
     if not ok:
         ctx.send(chat_id,
                  "⚠️ I tested that key with Helius and it didn't pass: %s\n"
-                 "Nothing was saved — check the key on helius.dev and "
+                 "Nothing was saved, check the key on helius.dev and "
                  "run /sethelius again." % detail, None)
         _audit(ctx, chat_id, user_id, update_id, "sethelius",
                "rejected: verification failed", False)
-        # Scrub the command message even on failure — the paste is
+        # Scrub the command message even on failure, the paste is
         # still a secret-shaped string sitting in chat history.
         if ctx.delete_message and ctx.message_id:
             try:
@@ -892,7 +892,7 @@ def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
         return
     ctx.send(chat_id,
              "✅ Helius key verified and saved (chain slot %s).\n"
-             "Fast launch detection can now use it — just say the word "
+             "Fast launch detection can now use it, just say the word "
              "in the main chat and I'll restart the scanner to pick it up."
              % detail, None)
     _audit(ctx, chat_id, user_id, update_id, "sethelius", "saved", True)
@@ -903,12 +903,12 @@ def _cmd_sethelius(ctx, chat_id, user_id, update_id, args):
         except Exception:
             logger.warning("sethelius: message scrub failed", exc_info=True)
             ctx.send(chat_id,
-                     "ℹ️ I couldn't auto-delete your key message — "
+                     "ℹ️ I couldn't auto-delete your key message, "
                      "please delete it manually.", None)
 
 
 # ----------------------------------------------------------------------
-# /heliuskey — Helius key delivery, done properly this time
+# /heliuskey, Helius key delivery, done properly this time
 # ----------------------------------------------------------------------
 # The old /sethelius saved whatever was pasted (it once stored a 46-char
 # non-key) and only then discovered Helius rejected it. This route is
@@ -926,19 +926,19 @@ def _diagnose_helius_paste(raw: str) -> str:
         return "you sent nothing"
     low = s.lower()
     if low.startswith("http") or "helius" in low or "/" in s:
-        return ("that looks like a link or page text, not a key — copy "
+        return ("that looks like a link or page text, not a key, copy "
                 "only the API key value itself from your Helius dashboard")
     if len(s) != 36:
-        return ("that's %d characters long — a Helius API key is 36 "
+        return ("that's %d characters long, a Helius API key is 36 "
                 "characters like 123e4567-e89b-12d3-a456-426614174000. "
                 "You may have pasted a project ID or a different secret"
                 % len(s))
-    return ("it isn't key-shaped — a Helius key looks like "
+    return ("it isn't key-shaped, a Helius key looks like "
             "123e4567-e89b-12d3-a456-426614174000")
 
 
 def _cmd_heliuskey(ctx, chat_id, user_id, update_id, args):
-    """/heliuskey <key> — wire in the Helius API key, validated first.
+    """/heliuskey <key>, wire in the Helius API key, validated first.
 
     Unlike the old route: (1) the paste must match a Helius key's shape
     before anything happens; (2) the key is tested live against Helius
@@ -949,20 +949,20 @@ def _cmd_heliuskey(ctx, chat_id, user_id, update_id, args):
     if not args or not args[0].strip():
         ctx.send(chat_id,
                  "🔑 To wire in your Helius key:\n\n"
-                 "1. Sign up FREE at dashboard.helius.dev — the Free plan "
+                 "1. Sign up FREE at dashboard.helius.dev, the Free plan "
                  "costs $0 (no card, no funding needed) and is plenty for "
                  "this bot.\n"
                  "2. Create an API key there and copy just the key "
                  "(36 characters, like "
                  "123e4567-e89b-12d3-a456-426614174000).\n"
                  "3. Send: /heliuskey <paste-the-key-here>\n\n"
-                 "I'll test the key with Helius before saving anything — "
+                 "I'll test the key with Helius before saving anything, "
                  "a wrong paste can't break anything.", None)
         return
     raw = args[0].strip()
     if not _HELIUS_KEY_RE.match(raw):
         ctx.send(chat_id,
-                 "⛔ That doesn't look like a Helius API key — %s.\n"
+                 "⛔ That doesn't look like a Helius API key, %s.\n"
                  "Nothing was saved. Copy the key itself from your Helius "
                  "dashboard and try again."
                  % _diagnose_helius_paste(raw), None)
@@ -973,17 +973,17 @@ def _cmd_heliuskey(ctx, chat_id, user_id, update_id, args):
     ok, detail = _verify_helius_key(raw)
     if not ok:
         if "401" in detail:
-            hint = ("Helius doesn't recognize it — make sure you copied "
+            hint = ("Helius doesn't recognize it, make sure you copied "
                     "the API key itself (not the project ID), and that "
                     "the project is active on your dashboard.")
         elif "429" in detail:
-            hint = "Helius throttled the check — wait a minute and retry."
+            hint = "Helius throttled the check, wait a minute and retry."
         else:
             hint = "Helius check problem: %s. Check your connection " \
                    "and retry." % detail
         ctx.send(chat_id,
                  "⚠️ I tested that key with Helius and it didn't pass: %s\n"
-                 "Nothing was saved — fix the key and run /heliuskey again."
+                 "Nothing was saved, fix the key and run /heliuskey again."
                  % hint, None)
         _audit(ctx, chat_id, user_id, update_id, "heliuskey",
                "rejected: verification failed", False)
@@ -1000,7 +1000,7 @@ def _cmd_heliuskey(ctx, chat_id, user_id, update_id, args):
     ctx.send(chat_id,
              "✅ Helius key tested and saved (chain slot %s).\n"
              "Smart-money tracking and fast launch detection can use it "
-             "now — say the word in the main chat and I'll restart the "
+             "now, say the word in the main chat and I'll restart the "
              "scanner to pick it up." % detail, None)
     _audit(ctx, chat_id, user_id, update_id, "heliuskey", "saved", True)
     # scrub the command message so the key doesn't sit in chat history
@@ -1010,12 +1010,12 @@ def _cmd_heliuskey(ctx, chat_id, user_id, update_id, args):
         except Exception:
             logger.warning("heliuskey: message scrub failed", exc_info=True)
             ctx.send(chat_id,
-                     "ℹ️ I couldn't auto-delete your key message — "
+                     "ℹ️ I couldn't auto-delete your key message, "
                      "please delete it manually.", None)
 
 
 def _cmd_smartlist(ctx, chat_id, user_id, update_id, args):
-    """/smartlist — tracked wallets and their hit rates."""
+    """/smartlist, tracked wallets and their hit rates."""
     try:
         from daemon.launch_scanner import smartmoney
     except Exception as exc:
@@ -1033,14 +1033,14 @@ def _cmd_smartlist(ctx, chat_id, user_id, update_id, args):
         picks = int(info.get("picks") or 0)
         score = smartmoney.wallet_score(info)
         stat = ("%d picks · %.0f%% win" % (picks, score)) if picks else "no scored picks yet"
-        lines.append("• %s… %s — %s" % (w[:10], label, stat))
+        lines.append("• %s… %s, %s" % (w[:10], label, stat))
     if not smartmoney.api_key():
-        lines.append("\n⚠️ Helius key not set — polling idle.")
+        lines.append("\n⚠️ Helius key not set, polling idle.")
     ctx.send(chat_id, "\n".join(lines), None)
 
 
 def _cmd_smartgrade(ctx, chat_id, user_id, update_id, args):
-    """/smartgrade — smart-wallet PnL grades (trailing 30d).
+    """/smartgrade, smart-wallet PnL grades (trailing 30d).
 
     Read-only: shows per-wallet 2x rates and peak multiples of our card
     anchor. Defined in daemon/telegram/commands_smart.py; registered
@@ -1051,13 +1051,13 @@ def _cmd_smartgrade(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_check(ctx, chat_id, user_id, update_id, args):
-    """``/check <CA>`` — lane-visibility lookup.
+    """``/check <CA>``, lane-visibility lookup.
 
     Read-only: reports whether any paper lane entered the given
     mint, and what happened (open, or closed with P/L). Defined in
     daemon/telegram/commands_check.py; registered here with a thin
     wrapper. Lazily imported like the other adapters so a bug here
-    can never break daemon startup — it would only fail this one
+    can never break daemon startup, it would only fail this one
     command, and the dispatcher catches handler errors.
     """
     from daemon.telegram import commands_check
@@ -1066,7 +1066,7 @@ def _cmd_check(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_vet(ctx, chat_id, user_id, update_id, args):
-    """/vet <mint> — the tip-line.
+    """/vet <mint>, the tip-line.
 
     Read-only: the user drops a mint they heard noise about; the bot
     cross-checks safety, smart money, deployer, and market on-chain and
@@ -1080,7 +1080,7 @@ def _cmd_vet(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_deployers(ctx, chat_id, user_id, update_id, args):
-    """/deployers — top deployers by 2x hit rate.
+    """/deployers, top deployers by 2x hit rate.
 
     Read-only: the deployer-history leaderboard. Defined in
     daemon/telegram/commands_deployers.py; the adapter there matches
@@ -1092,7 +1092,7 @@ def _cmd_deployers(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_skipped(ctx, chat_id, user_id, update_id, args):
-    """/skipped — runners the gates blocked, with the reason.
+    """/skipped, runners the gates blocked, with the reason.
 
     Read-only digest of the launch scanner's skipped-runners buffer:
     every coin held by the quality/safety gates, most significant
@@ -1137,7 +1137,7 @@ def _cmd_skipped(ctx, chat_id, user_id, update_id, args):
         head = "• %s [%s]%s" % (sym, kind,
                                 (" " + " ".join(bits)) if bits else "")
         reason = str(r.get("reason") or "held")[:90]
-        tail = "⛔ %s%s — %s ago" % (
+        tail = "⛔ %s%s, %s ago" % (
             reason, (" (×%d)" % hits) if hits > 1 else "",
             _ago(float(r.get("ts") or 0)))
         lines.append(head + "\n  " + tail)
@@ -1146,11 +1146,11 @@ def _cmd_skipped(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_shadow(ctx, chat_id, user_id, update_id, args):
-    """/shadow — how the blocked coins would have performed.
+    """/shadow, how the blocked coins would have performed.
 
     Read-only report on the shadow ledger: every gate-blocked runner is
     paper-simulated from its hold-time market cap with stop-loss /
-    take-profit / timeout exits. Measurement only — never real trades,
+    take-profit / timeout exits. Measurement only, never real trades,
     never alerts.
     """
     try:
@@ -1167,7 +1167,7 @@ def _cmd_shadow(ctx, chat_id, user_id, update_id, args):
                  "Blocked runners will be paper-simulated here with "
                  "stop-loss / take-profit exits.", None)
         return
-    lines = ["🔬 Shadow — what loosening the gates would have done:"]
+    lines = ["🔬 Shadow, what loosening the gates would have done:"]
     head = "Open %d · Closed %d · Win rate %.0f%% · Avg %+.1f%%" % (
         summ["open"], summ["closed"], summ["win_rate"], summ["avg_pnl"])
     if summ.get("pending"):
@@ -1187,11 +1187,11 @@ def _cmd_shadow(ctx, chat_id, user_id, update_id, args):
             if not isinstance(pos, dict):
                 continue
             if pos.get("pending"):
-                lines.append("• %s [%s] ⏳ awaiting first price — %s open" % (
+                lines.append("• %s [%s] ⏳ awaiting first price, %s open" % (
                     pos.get("symbol") or "?", pos.get("kind") or "?",
                     _ago(pos.get("opened_ts"))))
                 continue
-            lines.append("• %s [%s] %+.0f%% — %s open" % (
+            lines.append("• %s [%s] %+.0f%%, %s open" % (
                 pos.get("symbol") or "?", pos.get("kind") or "?",
                 _pnl(pos), _ago(pos.get("opened_ts"))))
     closed = [c for c in (state.get("shadow_closed") or [])
@@ -1204,17 +1204,17 @@ def _cmd_shadow(ctx, chat_id, user_id, update_id, args):
             lines.append("%s %s %+.0f%% (%s)" % (
                 mark, c.get("symbol") or "?", _fnum(c.get("pnl_pct")),
                 c.get("outcome") or "?"))
-    lines.append("Paper simulation of blocked coins — not real trades.")
+    lines.append("Paper simulation of blocked coins, not real trades.")
     ctx.send(chat_id, "\n".join(lines)[:3900], None)
 
 
 def _cmd_insiders(ctx, chat_id, user_id, update_id, args):
-    """/insiders — insider behavior tracker (Phase 1: measurement only).
+    """/insiders, insider behavior tracker (Phase 1: measurement only).
 
     Read-only. Shows the coins currently being insider-tracked with their
     trend (diluting / accumulating / steady), plus the outcome ledger:
     how shadow-simulated closes performed per insider direction. This is
-    evidence for humans — it never changes any gate.
+    evidence for humans, it never changes any gate.
     """
     try:
         from daemon.common import get_daemon_state, get_store
@@ -1231,10 +1231,10 @@ def _cmd_insiders(ctx, chat_id, user_id, update_id, args):
         ctx.send(chat_id,
                  "🧠 Insider tracker is watching no coins yet.\n"
                  "It tracks the insider footprint of held runners and "
-                 "joins it with shadow outcomes — check back after some "
+                 "joins it with shadow outcomes, check back after some "
                  "warnings fire.", None)
         return
-    lines = ["🧠 Insider tracker — measurement only, gates unchanged:"]
+    lines = ["🧠 Insider tracker, measurement only, gates unchanged:"]
     if watch:
         lines.append("Watching %d:" % len(watch))
         shown = 0
@@ -1269,7 +1269,7 @@ def _cmd_insiders(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_latency(ctx, chat_id, user_id, update_id, args):
-    """/latency — entry timing: first sighting → first card (measurement only).
+    """/latency, entry timing: first sighting → first card (measurement only).
 
     Read-only. Median + p90 detection latency over a rolling window of the
     last N carded coins, plus the 3 slowest recent examples with coin +
@@ -1289,7 +1289,7 @@ def _cmd_latency(ctx, chat_id, user_id, update_id, args):
                  "Latency is measured from a coin's first sighting to its "
                  "first card (instant or digest).", None)
         return
-    lines = ["⏱ Entry timing — first sighting → first card"]
+    lines = ["⏱ Entry timing, first sighting → first card"]
     if summ["n"]:
         lines.append("last %d carded: median %s · p90 %s" % (
             summ["n"], _fmt_minutes(summ["median_min"]),
@@ -1303,12 +1303,12 @@ def _cmd_latency(ctx, chat_id, user_id, update_id, args):
             lines.append("• %s +%s (%s)" % (
                 s.get("symbol") or "?", _fmt_minutes(s.get("latency_min")),
                 s.get("source") or "?"))
-    lines.append("Measurement only — never trades, never gates.")
+    lines.append("Measurement only, never trades, never gates.")
     ctx.send(chat_id, "\n".join(lines)[:3900], None)
 
 
 def _cmd_heat(ctx, chat_id, user_id, update_id, args):
-    """/heat — narrative heat leaderboard (read-only).
+    """/heat, narrative heat leaderboard (read-only).
 
     Which coin themes are actually running hot, learned from real
     closed paper outcomes in the last 24h. Hot narratives earn a
@@ -1327,7 +1327,7 @@ def _cmd_heat(ctx, chat_id, user_id, update_id, args):
                  "A theme needs 3+ closed paper positions in the last "
                  "24h before its heat is trusted.", None)
         return
-    lines = ["🔥 Narrative heat — last 24h, from real outcomes"]
+    lines = ["🔥 Narrative heat, last 24h, from real outcomes"]
     for r in rows[:12]:
         heat = float(r.get("heat") or 1.0)
         icon = "🔥" if heat > 1.2 else ("🌡️" if heat > 1.0 else "🧊")
@@ -1341,11 +1341,11 @@ def _cmd_heat(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_tune(ctx, chat_id, user_id, update_id, args):
-    """/tune — the feedback loop's proposals (idea #6).
+    """/tune, the feedback loop's proposals (idea #6).
 
     /tune               list open proposals + what the bot learned
     /tune scan          run the outcome analysis now
-    /tune apply <id>    accept a proposal (YOUR approval — the only
+    /tune apply <id>    accept a proposal (YOUR approval, the only
                         path to a config change)
     /tune dismiss <id>  drop a proposal
 
@@ -1354,7 +1354,7 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
     (trailing / take-profit / hold / stop), and ranking. Safety knobs
     (your 1/100 bar, insider/bundle gates, hard fails) can never be
     proposed and are refused even if asked for. Applied proposals are
-    graded later — /tune shows whether each one actually helped.
+    graded later, /tune shows whether each one actually helped.
     """
     try:
         from daemon.launch_scanner import feedback
@@ -1371,7 +1371,7 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
                          "The bot analyzes real paper outcomes once a day; "
                          "new proposals arrive as cards. /tune scan runs it now.")
         else:
-            lines.append("\U0001f39b Open tuning proposals — nothing changes "
+            lines.append("\U0001f39b Open tuning proposals, nothing changes "
                          "until you apply one:")
             for p in open_p:
                 area = p.get("area") or "ranking"
@@ -1384,11 +1384,11 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
                          "/tune dismiss <id>.")
         ins = feedback.load_insights()[:5]
         if ins:
-            lines.append("\U0001f4da What the bot learned (informational — "
+            lines.append("\U0001f4da What the bot learned (informational, "
                          "no changes):")
             for i in ins:
                 mark = "\U0001f525" if i.get("mood") == "hot" else "\U0001f9ca"
-                lines.append("%s %s %s — %s" % (
+                lines.append("%s %s %s, %s" % (
                     mark, i.get("kind", ""), i.get("label", ""),
                     i.get("detail", "")))
         hist = [p for p in feedback.load_proposals()
@@ -1400,7 +1400,7 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
                 extra = ""
                 if p.get("status") == "applied":
                     fu = p.get("followup") or "pending"
-                    extra = " — did it help? %s" % fu
+                    extra = ", did it help? %s" % fu
                 lines.append("\u2022 %s %s \u2192 %s: %s%s" % (
                     p.get("knob", "?"), p.get("current", "?"),
                     p.get("suggested", "?"), p.get("status", "?"), extra))
@@ -1417,11 +1417,11 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
             return
         if new:
             ctx.send(chat_id,
-                     ("\U0001f39b Scan complete — %d new proposal(s):\n%s"
+                     ("\U0001f39b Scan complete, %d new proposal(s):\n%s"
                       % (len(new), _list()))[:3900], None)
         else:
             ctx.send(chat_id,
-                     "\U0001f39b Scan complete — no new proposals. %s"
+                     "\U0001f39b Scan complete, no new proposals. %s"
                      % ("Not enough fresh outcomes yet."
                         if not _list().startswith("\U0001f39b Open") else
                         "Existing proposals unchanged."), None)
@@ -1447,7 +1447,7 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
             feedback.mark_proposal(hit["id"], "dismissed")
             ctx.send(chat_id, "\U0001f5d1 Proposal %s dismissed." % hit["id"], None)
             return
-        # apply — the user's explicit approval, the ONLY write path.
+        # apply, the user's explicit approval, the ONLY write path.
         # The override write must succeed before anything is marked.
         try:
             feedback.apply_override(knob, hit.get("suggested"))
@@ -1478,11 +1478,11 @@ def _cmd_tune(ctx, chat_id, user_id, update_id, args):
 
 
 def _cmd_review(ctx, chat_id, user_id, update_id, args):
-    """/review — the weekly learner review, on demand.
+    """/review, the weekly learner review, on demand.
 
     Same card the bot sends every Monday 08:00 WAT: new proposals,
     applied changes + grades, and the week's win rate. Informational
-    only — /tune apply stays the only way to change anything.
+    only, /tune apply stays the only way to change anything.
     """
     try:
         from daemon.launch_scanner import feedback
@@ -1507,11 +1507,11 @@ def _digestfull_newest(digest):
 
 
 def _cmd_digestfull(ctx, chat_id, user_id, update_id, args):
-    """/digestfull — the full accumulating digest queue, newest first.
+    """/digestfull, the full accumulating digest queue, newest first.
 
     Read-only. The digest card only shows two tiers (top-15 by safety
     score + 15 freshest); this command dumps the CURRENT accumulating
-    queue — bounded to the newest 200, one line per coin — so nothing
+    queue, bounded to the newest 200, one line per coin, so nothing
     the spam guard queued is silently dropped. The queue resets on
     every flush, so this shows exactly what is waiting RIGHT NOW.
     """
@@ -1525,7 +1525,7 @@ def _cmd_digestfull(ctx, chat_id, user_id, update_id, args):
               if isinstance(d, dict)]
     if not digest:
         ctx.send(chat_id,
-                 "🗞 The digest queue is empty right now — nothing is "
+                 "🗞 The digest queue is empty right now, nothing is "
                  "waiting on the spam guard.\n"
                  "Quality-passed and unvetted coins queue here between "
                  "flushes; the digest card bundles them when the alert "
@@ -1533,7 +1533,7 @@ def _cmd_digestfull(ctx, chat_id, user_id, update_id, args):
         return
     now = time.time()
     newest = _digestfull_newest(digest)
-    lines = ["🗞 Digest queue — %d waiting (newest first):" % len(digest)]
+    lines = ["🗞 Digest queue, %d waiting (newest first):" % len(digest)]
     for d in newest:
         sym = d.get("symbol") or "?"
         score = d.get("safety_score")
@@ -1695,8 +1695,8 @@ def _cmd_resume(ctx, chat_id, user_id, update_id, args):
 def _cmd_add(ctx, chat_id, user_id, update_id, args):
     """Add a coin to the signal watchlist by contract address.
 
-    /add <CA>            — symbol resolved via DexScreener
-    /add <CA> <SYMBOL>   — explicit symbol
+    /add <CA>, symbol resolved via DexScreener
+    /add <CA> <SYMBOL>, explicit symbol
 
     Monitoring-only (paper): the coin joins the H1 signal scan and you get
     a Telegram card if the strategy triggers. Never trades by itself.
@@ -1745,7 +1745,7 @@ def _cmd_add(ctx, chat_id, user_id, update_id, args):
              "✅ Watching %s now.\n"
              "CA: %s\n"
              "Monitoring starts within ~1 minute; first signal check on the next "
-             "closed H1 candle. Paper mode — alerts only, no auto-trading."
+             "closed H1 candle. Paper mode, alerts only, no auto-trading."
              % (label, mint), None)
     _audit(ctx, chat_id, user_id, update_id, "add", "%s %s" % (symbol, mint[:16]), True)
 
@@ -1763,7 +1763,7 @@ def _do_confirm(ctx: HandlerContext, chat_id: Any, user_id: Any, update_id: int,
     if intent is None:
         msg = {"unknown": "Unknown confirm code.",
                "mismatch": "Code does not belong to this chat.",
-               "expired": "Code expired — run the command again."}[status]
+               "expired": "Code expired, run the command again."}[status]
         ctx.send(chat_id, "⛔ " + msg, None)
         if answer_cb:
             answer_cb(msg)
@@ -1816,7 +1816,7 @@ def _cmd_minscore(ctx, chat_id, user_id, update_id, args):
     if not args or args[0].lower() == "off":
         flt["min_score"] = None
         ctx.send(chat_id,
-                 "✅ Personal min score cleared — you get every signal "
+                 "✅ Personal min score cleared, you get every signal "
                  "the bot's own gates pass.", None)
         return
     try:
@@ -1831,7 +1831,7 @@ def _cmd_minscore(ctx, chat_id, user_id, update_id, args):
     ctx.send(chat_id,
              "✅ Personal filter set: only signal cards scoring ≥ %g/100 "
              "will reach you.\n"
-             "This only tightens the bot's own safety gates — it can "
+             "This only tightens the bot's own safety gates, it can "
              "never lower them." % n, None)
 
 
@@ -1862,7 +1862,7 @@ def _cmd_quiet(ctx, chat_id, user_id, update_id, args):
         note = (" Anything queued is delivered as one digest on the "
                 "next cycle." if had else "")
         ctx.send(chat_id,
-                 "✅ Quiet hours off — signals arrive instantly again." + note,
+                 "✅ Quiet hours off, signals arrive instantly again." + note,
                  None)
         return
     rng = _filters.parse_quiet_range(args[0])
@@ -1895,7 +1895,7 @@ def _cmd_filters(ctx, chat_id, user_id, update_id, args):
             lines.append("queued right now: %d signal(s)" % len(queued))
     else:
         lines.append("quiet hours: off")
-    lines.append("These only tighten the bot's gates — never loosen them.")
+    lines.append("These only tighten the bot's gates, never loosen them.")
     ctx.send(chat_id, "\n".join(lines), None)
 
 

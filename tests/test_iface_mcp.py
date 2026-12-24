@@ -1,4 +1,4 @@
-"""Interface tests: MCP server (agent/mcp — hand-rolled JSON-RPC 2.0/std io).
+"""Interface tests: MCP server (agent/mcp, hand-rolled JSON-RPC 2.0/std io).
 
 Covers: initialize handshake, tools/list (all 18 capabilities with
 JSON Schema), tools/call success + tool-level ok:false (isError),
@@ -38,7 +38,7 @@ class BaseMcpTest(unittest.TestCase):
         backend.set_override("gateway", FakeGateway())
 
     def tearDown(self):
-        # The fake gateway accepts ANY ticket and returns ok=True — if it
+        # The fake gateway accepts ANY ticket and returns ok=True, if it
         # leaked into other test modules, their gateway-validation tests
         # (e.g. test_security's malicious-ticket rejection) would see the
         # fake instead of the real gateway's int(ticket) guard.

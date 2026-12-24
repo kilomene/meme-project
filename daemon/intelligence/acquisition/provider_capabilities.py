@@ -98,10 +98,10 @@ METHOD_COSTS = {
 ACCOUNTS = {
     "helius_main": {
         "provider": "helius",
-        "role": "live leg today — all standard RPC workloads until "
+        "role": "live leg today, all standard RPC workloads until "
                 "benchmarks prove the new allocation",
         "key_source": "~/.forex-agent/helius/api_key (0600, disk file)",
-        "plan": "UNVERIFIED — dashboard check required; do not assume "
+        "plan": "UNVERIFIED, dashboard check required; do not assume "
                 "Free. Observed behaviour (10x429/10min 2026-11-22 "
                 "08:44 UTC, auto-quiet) is consistent with a flagged "
                 "Free-tier key but is NOT proof of plan.",
@@ -134,12 +134,12 @@ ACCOUNTS = {
         # NOT USED by repo.
         "monthly_quota": {"unit": "credits", "amount": 1_000_000,
                           "note": "Free-plan figure from official pricing; "
-                          "applies ONLY if this account is on Free — "
+                          "applies ONLY if this account is on Free, "
                           "plan UNVERIFIED, so treat as provisional."},
         "rate_limit_rps": 10,  # Free-plan figure; provisional as above.
         "per_method_limits": {"getProgramAccounts": 5, "sendTransaction": 1,
                               "das_enhanced": 2},
-        "concurrent_connections": "UNVERIFIED — no published figure found",
+        "concurrent_connections": "UNVERIFIED, no published figure found",
         "data_retention_replay": "Parsed Streams: at-most-once delivery, "
                                  "no replay; backfill via RPC on reconnect. "
                                  "Preprocessed tx: no historical replay. "
@@ -162,7 +162,7 @@ ACCOUNTS = {
         "role": "research-only second key (wallet discovery); wired via "
                 "/sethelius2, NOT in the live entry/exit path",
         "key_source": "~/.forex-agent/helius/api_key_discovery (0600)",
-        "plan": "UNVERIFIED — dashboard check required; do not assume Free, "
+        "plan": "UNVERIFIED, dashboard check required; do not assume Free, "
                 "and do not assume it is a different account from "
                 "helius_main (two key files may belong to one account).",
         "enabled": True,
@@ -186,20 +186,20 @@ ACCOUNTS = {
         "preconfirmations": SUPPORT_PAID,
         "webhooks": SUPPORT_YES,
         "monthly_quota": {"unit": "credits", "amount": 1_000_000,
-                          "note": "Free-plan figure; provisional — plan "
+                          "note": "Free-plan figure; provisional, plan "
                           "UNVERIFIED. If both disk keys share one "
                           "account, this is NOT an additional 1M credits."},
         "rate_limit_rps": 10,
         "per_method_limits": {"getProgramAccounts": 5, "sendTransaction": 1,
                               "das_enhanced": 2},
-        "concurrent_connections": "UNVERIFIED — no published figure found",
+        "concurrent_connections": "UNVERIFIED, no published figure found",
         "data_retention_replay": "Same as helius_main.",
         "restrictions": ["Research-only by design; never route entry/exit "
                          "traffic here. Usage must be tracked separately "
                          "from helius_main."],
         "last_live_probe": "No dedicated live probe 2026-11-22; key file "
                            "presence only. Probing it would spend its "
-                           "quota — probe only via the repo's own paths "
+                           "quota, probe only via the repo's own paths "
                            "when needed.",
         "citations": ["helius.dev/docs/billing/plans (updated 2026-11-20)"],
     },
@@ -209,7 +209,7 @@ ACCOUNTS = {
                 "appended after disk keys in reserves.rpc_url_pairs()",
         "key_source": "vault connector custom.helius via helius_vault.py "
                       "(surrogate hsurr:*, api-key query-param placement)",
-        "plan": "UNVERIFIED — credential validity UNVERIFIED.",
+        "plan": "UNVERIFIED, credential validity UNVERIFIED.",
         "enabled": True,  # code appends it when the surrogate is available;
         # fail-soft to disk keys when it is not.
         "networks": ["solana-mainnet"],
@@ -234,7 +234,7 @@ ACCOUNTS = {
         "preconfirmations": SUPPORT_PAID,
         "webhooks": SUPPORT_UNVERIFIED,
         "monthly_quota": {"unit": "credits", "amount": None,
-                          "note": "UNVERIFIED — no usable key confirmed."},
+                          "note": "UNVERIFIED, no usable key confirmed."},
         "rate_limit_rps": None,
         "per_method_limits": {},
         "concurrent_connections": "UNVERIFIED",
@@ -253,13 +253,13 @@ ACCOUNTS = {
         "provider": "alchemy",
         "role": "END-STATE primary routine/live acquisition (initial "
                 "allocation, to be validated by benchmarks). ALSO carries "
-                "deep-history retrieval on Free — see note.",
+                "deep-history retrieval on Free, see note.",
         "key_source": "custom.alchemy connector (api_key, url_path_segment "
                       "/v2/{}) + $ALCHEMY_API_KEY / $HOME/alchemy/api_key "
                       "file fallback in the acquisition adapters. "
                       "NO key file exists on disk yet.",
         "plan": "Free (per connector registration; the account itself is "
-                "UNVERIFIED live because the key is rejected — see below).",
+                "UNVERIFIED live because the key is rejected, see below).",
         "enabled": True,  # adapters exist; live use BLOCKED on the key.
         "networks": ["solana-mainnet", "solana-devnet"],
         "networks_unverified": [],
@@ -271,8 +271,7 @@ ACCOUNTS = {
         "yellowstone_grpc": SUPPORT_PAID,  # usage-priced $75/TB, NOT part
         # of the free CU allowance; no monthly minimum. Free plan: no gRPC.
         "historical_archive": SUPPORT_YES,  # full archive back to genesis
-        # on Free (docs). NOTE: this corrects the initial allocation —
-        # Chainstack Developer has NO archive, so deep-history retrieval
+        # on Free (docs). NOTE: this corrects the initial allocation, # Chainstack Developer has NO archive, so deep-history retrieval
         # on the free tier can only be Alchemy (or Helius while live).
         "archive_depth": "full (genesis) per docs; UNVERIFIED by live probe",
         "enhanced_tx_api": SUPPORT_YES,  # NFT/Token/Transfers on Free;
@@ -293,18 +292,18 @@ ACCOUNTS = {
                           "pool across chains on the account. Bot burn at "
                           "current demand ~2.3-2.9M CU/mo (7.5-9.7%); "
                           "~77-97% at 10x demand."},
-        "rate_limit_rps": "UNVERIFIED — conflict: Alchemy docs say 300 CU/s "
+        "rate_limit_rps": "UNVERIFIED, conflict: Alchemy docs say 300 CU/s "
                           "account-level (10s rolling window), ~15 req/s; "
                           "secondary sources say 25 RPS. Scheduler uses "
                           "5/s (burst 10), under either figure.",
         "per_method_limits": {"throughput_cu_per_s": 300},
         "concurrent_connections": "100 WS connections, 1,000 subs/connection "
-                                  "(secondary — UNVERIFIED against Alchemy's "
+                                  "(secondary, UNVERIFIED against Alchemy's "
                                   "own docs).",
         "data_retention_replay": "Full archive on Free; WebSocket delivery "
                                  "is live-only (no replay); gap recovery "
                                  "via RPC backfill (event_backfill.py). "
-                                 "WS billing per byte delivered — rate "
+                                 "WS billing per byte delivered, rate "
                                  "UNVERIFIED (0.0002 CU/byte in prior audit "
                                  "vs 0.04 CU/byte in a secondary source; "
                                  "do not budget on either).",
@@ -331,15 +330,15 @@ ACCOUNTS = {
         "role": "END-STATE historical retrieval, event recovery, "
                 "independent verification (initial allocation). QUALIFIED "
                 "by this audit: on Developer Free, Chainstack can only do "
-                "the RECENT-read subset — it has no archive data, so "
+                "the RECENT-read subset, it has no archive data, so "
                 "deep-history retrieval stays with Alchemy (Free, full "
                 "archive) until/unless Chainstack is upgraded to Growth "
-                "($49/mo, paid — out of free-only scope).",
+                "($49/mo, paid, out of free-only scope).",
         "key_source": "CHAINSTACK_ENDPOINT env var / "
                       "$HOME/.forex-agent/chainstack/endpoint file. "
                       "NO endpoint configured; key outstanding (user "
                       "completing Cloudflare check in the live browser).",
-        "plan": "Developer Free (intended; account UNVERIFIED — no console "
+        "plan": "Developer Free (intended; account UNVERIFIED, no console "
                 "access yet).",
         "enabled": True,  # adapters exist; live use BLOCKED on the key.
         "networks": ["solana-mainnet"],
@@ -371,13 +370,13 @@ ACCOUNTS = {
         "preprocessed_transactions": SUPPORT_NO,
         "preconfirmations": SUPPORT_NO,  # Flashblocks preconfirmations are
         # a separate Chainstack product; availability on Developer
-        # UNVERIFIED — do not assume.
+        # UNVERIFIED, do not assume.
         "webhooks": SUPPORT_NO,  # No webhook product found in docs/pricing.
         "monthly_quota": {"unit": "request units", "amount": 3_000_000,
                           "note": "Developer Free, official pricing. "
                           "Services STOP at quota (no auto-overage charge "
                           "on Developer). Bot burn at current demand "
-                          "~110k RU/mo (3.7%) IF every call were 1 RU — "
+                          "~110k RU/mo (3.7%) IF every call were 1 RU, "
                           "moot for the entry path, which Chainstack "
                           "cannot serve (archive)."},
         "rate_limit_rps": 5,  # Solana Mainnet carve-out on Developer
@@ -385,7 +384,7 @@ ACCOUNTS = {
         # Chainstack's Throughput guidelines, updated 2026-11-17).
         "per_method_limits": {"getSupply": "2 RPS, paid plans only",
                               "getProgramAccounts": "paid-only (not served)",
-                              "getTokenLargestAccounts": "CONFLICT — methods "
+                              "getTokenLargestAccounts": "CONFLICT, methods "
                               "page lists no restriction; limits page says "
                               "0 RPS / Dedicated Nodes only"},
         "concurrent_connections": "500 concurrent WS connections "
@@ -402,15 +401,15 @@ ACCOUNTS = {
         "restrictions": ["BLOCKED live: no endpoint configured; key "
                          "outstanding (Cloudflare check in the live browser).",
                          "getSignaturesForAddress ALWAYS archive-billed "
-                         "(2 RU) and NOT served on Developer — Chainstack "
+                         "(2 RU) and NOT served on Developer, Chainstack "
                          "cannot be the fallback for the entry path.",
-                         "getProgramAccounts paid-only — live executor ALT "
+                         "getProgramAccounts paid-only, live executor ALT "
                          "lookup cannot run on Chainstack.",
                          "getTokenLargestAccounts: docs conflict; do not rely.",
                          "Warp fast-routing (Jito equivalent) is a paid "
                          "add-on ($0.15/tx, Growth+).",
                          "1 project / 1 node on Developer."],
-        "last_live_probe": "BLOCKED — no endpoint configured (Phase 2 probe, "
+        "last_live_probe": "BLOCKED, no endpoint configured (Phase 2 probe, "
                            "2026-11-22 ~08:55 UTC; unchanged 09:19 UTC).",
         "citations": ["chainstack.com/pricing",
                       "docs.chainstack.com/docs/request-units",
@@ -420,11 +419,11 @@ ACCOUNTS = {
     },
     "public": {
         "provider": "public",
-        "role": "tertiary fallback ONLY — never a primary. Keyless Solana "
+        "role": "tertiary fallback ONLY, never a primary. Keyless Solana "
                 "Foundation endpoint plus two alternates in logstream's "
                 "failover pool (solana.public-rpc.com, rpc.ankr.com/solana).",
         "key_source": "none (keyless)",
-        "plan": "n/a — no account, no SLA",
+        "plan": "n/a, no account, no SLA",
         "enabled": True,
         "networks": ["solana-mainnet"],
         "networks_unverified": ["solana-devnet"],
@@ -435,7 +434,7 @@ ACCOUNTS = {
         "yellowstone_grpc": SUPPORT_NO,
         "historical_archive": SUPPORT_UNVERIFIED,  # recent only in practice;
         # getTransaction 403 claim DISPROVED by live probe (HTTP 200).
-        "archive_depth": "UNVERIFIED — recent only; no published depth.",
+        "archive_depth": "UNVERIFIED, recent only; no published depth.",
         "enhanced_tx_api": SUPPORT_NO,
         "das_api": SUPPORT_NO,
         "parsed_streams": SUPPORT_NO,
@@ -452,7 +451,7 @@ ACCOUNTS = {
                           "Repo budget: 1 call/2s fleet-wide."},
         "rate_limit_rps": 10,  # 100 req/10s per IP (Solana docs).
         "per_method_limits": {"per_method": "40 req/10s"},
-        "concurrent_connections": "UNVERIFIED — public pubsub limit '5' is "
+        "concurrent_connections": "UNVERIFIED, public pubsub limit '5' is "
                                   "secondary-only.",
         "data_retention_replay": "Recent only; no replay product; gap "
                                  "recovery via RPC backfill within the "
@@ -460,7 +459,7 @@ ACCOUNTS = {
         "restrictions": ["No SLA; 429 + 403 (IP block) possible. 'Not "
                          "intended for production' (Solana docs).",
                          "getTransaction 403 claim DISPROVED 2026-11-22 "
-                         "~08:55 UTC (HTTP 200, 0.698s, single sample — "
+                         "~08:55 UTC (HTTP 200, 0.698s, single sample, "
                          "not a load guarantee)."],
         "last_live_probe": "2026-11-22 09:18:45 UTC: getSlot via reserves.rpc "
                            "answered by public fallback, slot 472487966 in "
@@ -472,7 +471,7 @@ ACCOUNTS = {
 
 # ---------------------------------------------------------------------------
 # End-state workload assignment (initial allocation, validated by the
-# Phase 2 capability audit — see the audit report §6 for the one
+# Phase 2 capability audit, see the audit report §6 for the one
 # correction: deep-history retrieval moves to Alchemy on Free because
 # Chainstack Developer has no archive).
 # ---------------------------------------------------------------------------
@@ -487,9 +486,9 @@ END_STATE_ASSIGNMENT = {
     "specialized_parsed_streams": "helius_main",  # Free-included, 1 cr/event.
     "specialized_parsed_events": "helius_main",  # Free-included, 10 cr/req.
     "specialized_laserstream_wss": "helius_main",  # standard methods, Free.
-    "specialized_laserstream_grpc": None,  # PAID (Business $499/mo) — NOT
+    "specialized_laserstream_grpc": None,  # PAID (Business $499/mo), NOT
     # in the free-only program. Revisit only on an explicit paid decision.
-    "specialized_preprocessed_tx": None,  # PAID plans only — not Free.
+    "specialized_preprocessed_tx": None,  # PAID plans only, not Free.
     "tertiary_fallback": "public",
 }
 
@@ -542,7 +541,7 @@ def supports(account, capability):
 def method_cost(provider, method):
     """(helius_credits, alchemy_CU, chainstack_RU, public) cost tuple for
     a method, or None if the method is unknown. A None element inside the
-    tuple means that provider's cost is UNVERIFIED — never assume 1."""
+    tuple means that provider's cost is UNVERIFIED, never assume 1."""
     return METHOD_COSTS.get(method)
 
 

@@ -9,7 +9,7 @@ the payload cannot price (missing signature / tx unavailable),
 post-entry deviation flagging (dq_deviation / dq_unverifiable /
 ok), dedupe + killswitch behavior on the instant path, fresh_only
 stream-wake scans, and gated-lane isolation. No network: the tx
-fetch and both quote layers are stubbed. Plain script — run
+fetch and both quote layers are stubbed. Plain script, run
 directly, not via pytest.
 """
 import json
@@ -61,7 +61,7 @@ _tmp = tempfile.mkdtemp(prefix="gradraw-ff-ledger-")
 eng.LEDGER_PATH = os.path.join(_tmp, "grad_raw_ledger.json")
 eng.ensure_ledger()
 # Fund the fixture for every planned entry at the lane's notional
-# (7 entries), whatever the current stake is — the test asserts
+# (7 entries), whatever the current stake is, the test asserts
 # entry mechanics, not the $1-era bankroll size.
 with eng._ledger_lock():
     _d = eng._read()
@@ -88,7 +88,7 @@ eng._safety = _ExplodingSafety()
 
 # ---------------- filter data stubs (2026-11-10 filter port) ----------------
 # The raw lane now gates entries on grad_select's four filters, via
-# the SHARED module — seed its in-memory index through GR._select.
+# the SHARED module, seed its in-memory index through GR._select.
 # Refresh disabled; no network. Every fixture mint is a clean,
 # fast, single-launch graduation so the fire-first mechanics under
 # test are exercised, not the filters.
@@ -160,7 +160,7 @@ class FakeFeed:
 def mig_item(mint, sig="SigFireFirst1111111111111111111111111111",
              market_id=""):
     """A migration item in the REAL recorded payload shape: venue
-    alias pump-amm, market_id empty, market_cap_sol 0 — plus the
+    alias pump-amm, market_id empty, market_cap_sol 0, plus the
     signature, the one field that prices the entry."""
     return {"mint": mint, "symbol": "FIRE",
             "source": "pumpportal-migration",
@@ -254,7 +254,7 @@ check("verify: 50% deviation -> dq_deviation + entry_dq flag",
 res = GR.scan_once(eng, feed=FakeFeed([mig_item(MINT2)]),
                    now=time.time())
 check("instant: second payload entry opened", res["opened"] == 1)
-LIVE["px"] = 8.3e-5  # 3.75% off the payload — inside tolerance
+LIVE["px"] = 8.3e-5  # 3.75% off the payload, inside tolerance
 GR._ff_verify_pending(eng, time.time() + 30)
 d = eng._read()
 ef2 = d["positions"][MINT2]["entry_features"]

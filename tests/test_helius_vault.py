@@ -6,7 +6,7 @@ authd and builds the Helius RPC URL with it as the api-key query
 parameter. The live probe on 2026-11-18 showed the swap does NOT
 produce a valid Helius key from this VM (HTTP 401 while the GitHub
 bearer control returned 200), so the bridge is NOT wired into the
-live path — these tests cover the module in isolation with a fake
+live path, these tests cover the module in isolation with a fake
 helper, and never touch the real authd socket or any raw key.
 
 Run: python3 tests/test_helius_vault.py

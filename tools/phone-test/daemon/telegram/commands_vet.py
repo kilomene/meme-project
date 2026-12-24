@@ -1,6 +1,6 @@
 """The tip-line: /vet <mint> (2026-10-10).
 
-The user hears noise about a coin — groups, X, the streets — and drops
+The user hears noise about a coin, groups, X, the streets, and drops
 the mint here. The bot cross-checks everything it knows on-chain and
 reports whether the chain agrees with the tip.
 
@@ -9,24 +9,24 @@ touches the wallet registry, never trades. It only answers the user's
 question: do my ears and the chain agree?
 
 Checks (all fail-soft; unknown is reported as unknown, never guessed):
-1. Safety — safety.check_token, the same gate the bot uses. A hard fail
+1. Safety, safety.check_token, the same gate the bot uses. A hard fail
    (honeypot / can't-sell / insider cluster) ends the verdict at
    CHAIN SAYS NO, no matter what the tip says.
-2. Smart money — tracked wallets holding/buying this mint, from the
+2. Smart money, tracked wallets holding/buying this mint, from the
    live scanner state's smart_activity plus the grades ledger,
    grade-weighted (a proven picker's buy counts more).
-3. Deployer — resolved via deployers.resolve_deployer; blacklisted =
+3. Deployer, resolved via deployers.resolve_deployer; blacklisted =
    red flag, hot (proven runner deployer) = green flag.
-4. Market — DexScreener mcap / liquidity / 24h change for context.
+4. Market, DexScreener mcap / liquidity / 24h change for context.
 
 Verdict:
-  🔴 CHAIN SAYS NO — safety hard fail. Walk away.
-  🟢 CHAIN AGREES  — safety pass + grade-weighted smart buying >= 1.0.
-  🟡 CHAIN NEUTRAL — safety pass, no smart-money signal either way.
-  ⚠️ UNVETTED      — safety report unknown/failed. The bot's own rule:
+  🔴 CHAIN SAYS NO, safety hard fail. Walk away.
+  🟢 CHAIN AGREES, safety pass + grade-weighted smart buying >= 1.0.
+  🟡 CHAIN NEUTRAL, safety pass, no smart-money signal either way.
+  ⚠️ UNVETTED, safety report unknown/failed. The bot's own rule:
                      unknown safety never earns a green.
 
-Solana mints only — the smart-money and deployer intelligence is
+Solana mints only, the smart-money and deployer intelligence is
 Solana. EVM mints get a plain "not covered yet" rather than a guess.
 """
 
@@ -167,7 +167,7 @@ def vet_mint(mint: str) -> str:
         return _vet_mint_inner(mint)
     except Exception as exc:
         logger.warning("vet_mint top-level guard: %s", exc, exc_info=True)
-        return ("⚠️ Vetting hiccup — couldn't complete the checks. "
+        return ("⚠️ Vetting hiccup, couldn't complete the checks. "
                 "Try again in a minute.")
 
 
@@ -175,7 +175,7 @@ def _vet_mint_inner(mint: str) -> str:
     mint = (mint or "").strip()
     if not _valid_mint(mint):
         if mint.startswith("0x"):
-            return ("⛔ /vet covers Solana mints only for now — the "
+            return ("⛔ /vet covers Solana mints only for now, the "
                     "smart-money and deployer intel is Solana. "
                     "EVM support is on the list.")
         return ("Usage: /vet <solana-mint-address>\n"
@@ -184,7 +184,7 @@ def _vet_mint_inner(mint: str) -> str:
 
     lines = ["🔍 Vetting `%s`" % _short(mint), ""]
 
-    # 1. Safety — the same gate the bot uses. Hard fail ends it here.
+    # 1. Safety, the same gate the bot uses. Hard fail ends it here.
     # Each check is called defensively: even a contract-violating
     # crash degrades to "unknown", never to a guess.
     try:
@@ -197,11 +197,11 @@ def _vet_mint_inner(mint: str) -> str:
                   if rep.get(k)]
     if rep.get("_error") or (score is None and not rep):
         verdict = "unvetted"
-        lines.append("⚠️ Safety: UNVETTED — no safety report "
+        lines.append("⚠️ Safety: UNVETTED, no safety report "
                      "(unknown is never a green light).")
     elif hard_fails:
         verdict = "no"
-        lines.append("🔴 Safety: HARD FAIL — %s" % ", ".join(hard_fails))
+        lines.append("🔴 Safety: HARD FAIL, %s" % ", ".join(hard_fails))
         try:
             lines.append("   score %.0f/100" % _f(score))
         except Exception:
@@ -210,7 +210,7 @@ def _vet_mint_inner(mint: str) -> str:
         verdict = "pending"
         lines.append("✅ Safety: pass (score %.0f/100)" % _f(score))
 
-    # 2. Smart money — grade-weighted.
+    # 2. Smart money, grade-weighted.
     try:
         labels, eff, _ = _smart_buyers(mint)
     except Exception:
@@ -267,28 +267,28 @@ def _vet_mint_inner(mint: str) -> str:
     # Verdict.
     lines.append("")
     if verdict == "no":
-        lines.append("🔴 **CHAIN SAYS NO** — walk away, whatever the "
+        lines.append("🔴 **CHAIN SAYS NO**, walk away, whatever the "
                      "tip said.")
     elif verdict == "unvetted":
-        lines.append("⚠️ **UNVETTED** — the chain has no safety read on "
+        lines.append("⚠️ **UNVETTED**, the chain has no safety read on "
                      "this. The bot's own rule: unknown safety never "
                      "earns a green. Your call, eyes open.")
     elif eff >= _AGREE_MIN_EFF:
-        lines.append("🟢 **CHAIN AGREES** — your ears and the chain "
+        lines.append("🟢 **CHAIN AGREES**, your ears and the chain "
                      "point the same way (safety pass + smart money "
                      "in). Still paper-only; the ledger decides.")
     else:
-        lines.append("🟡 **CHAIN NEUTRAL** — safety passes but no "
+        lines.append("🟡 **CHAIN NEUTRAL**, safety passes but no "
                      "smart-money confirmation. The tip is unconfirmed; "
                      "size like a rumor, not a conviction.")
     lines.append("")
-    lines.append("_Read-only vetting — nothing entered, alerted, or "
+    lines.append("_Read-only vetting, nothing entered, alerted, or "
                  "tracked._")
     return "\n".join(lines)
 
 
 def cmd_vet_handler(ctx, chat_id, user_id, update_id, args):
-    """/vet <mint> — the tip-line. Adapter for the telegram daemon's
+    """/vet <mint>, the tip-line. Adapter for the telegram daemon's
     handler convention (ctx, chat_id, user_id, update_id, args)."""
     try:
         mint = (args[0] if args else "").strip()
@@ -297,7 +297,7 @@ def cmd_vet_handler(ctx, chat_id, user_id, update_id, args):
         logger.warning("vet handler failed: %s", exc, exc_info=True)
         try:
             ctx.send(chat_id,
-                     "⚠️ Vetting hiccup — try again in a minute.", None)
+                     "⚠️ Vetting hiccup, try again in a minute.", None)
         except Exception:
             pass
     try:

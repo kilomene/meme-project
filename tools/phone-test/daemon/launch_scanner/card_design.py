@@ -8,13 +8,13 @@ Design philosophy:
 - Runners scream. Duds whisper.
 
 Card format:
-    🟢 $TOKEN — 2.4x RUNNER
+    🟢 $TOKEN, 2.4x RUNNER
     💰 $0.0042 → $0.0101
     📊 MC $850K · Liq $42K · 45 buyers
     ⚡ 8m old · 24b/4s · 🧠 2 smart in
     🛡️ Clean
     ⛓ Solana · degen-feed
-    ⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven
+    ⚡ Fast decay, take profit aggressively, never let a 2x ride back to breakeven
     [📋 Copy CA] [📍 I bought this]
 
 Phase 0 (Signal Refinery): every card carries a chain + source tag. The
@@ -50,13 +50,13 @@ def status_tag(is_runner: bool = False, is_fresh: bool = False,
                multiple: float = 0) -> str:
     """Status tag for the headline."""
     if is_runner and multiple >= 2.0:
-        return f"— {multiple:.1f}x RUNNER"
+        return f", {multiple:.1f}x RUNNER"
     if has_smart:
-        return "— 🧠 SMART MONEY"
+        return ", 🧠 SMART MONEY"
     if is_fresh:
-        return "— ⚡ FRESH"
+        return ", ⚡ FRESH"
     if is_steady:
-        return "— 📊 STEADY"
+        return ", 📊 STEADY"
     return ""
 
 def fmt_price(p: float) -> str:
@@ -110,7 +110,7 @@ def build_card(
     # Empty = omitted (chain doesn't expose it or the lookup failed).
     supply: str = "",
     # Ticker saturation line, pre-rendered by saturation.saturation_line()
-    # ("🎭 7th $PEPE today — ..."). Empty = omitted (count < 2, non-Solana
+    # ("🎭 7th $PEPE today, ..."). Empty = omitted (count < 2, non-Solana
     # card, or the census lookup failed soft).
     saturation: str = "",
 ) -> str:
@@ -125,16 +125,16 @@ def build_card(
                      is_steady, multiple)
 
     lines = []
-    # Line 1: DECISION — color + symbol + status
+    # Line 1: DECISION, color + symbol + status
     lines.append(f"{color} ${symbol} {tag}".strip())
 
-    # Line 2: MONEY — entry → current (the numbers that matter)
+    # Line 2: MONEY, entry → current (the numbers that matter)
     if entry_price > 0 and current_price > 0:
         lines.append(f"💰 {fmt_price(entry_price)} → {fmt_price(current_price)}")
     elif current_price > 0:
         lines.append(f"💰 {fmt_price(current_price)}")
 
-    # Line 3: CONTEXT — can I get in and out?
+    # Line 3: CONTEXT, can I get in and out?
     ctx = []
     if mcap > 0:
         ctx.append(f"MC {fmt_mc(mcap)}")
@@ -147,7 +147,7 @@ def build_card(
     if ctx:
         lines.append("📊 " + " · ".join(ctx))
 
-    # Line 4: CONVICTION — why should I care?
+    # Line 4: CONVICTION, why should I care?
     conv = []
     if age_min > 0:
         if age_min < 60:
@@ -161,15 +161,15 @@ def build_card(
     if conv:
         lines.append("⚡ " + " · ".join(conv))
 
-    # Line 5: SAFETY — one word
+    # Line 5: SAFETY, one word
     safety_clean = safety.lower() in ("clean", "passed", "ok", "safe")
     lines.append(f"🛡️ {'Clean' if safety_clean else safety}")
 
-    # Line 5b: LP-LOCK — EVM runner feeds only (Solana/HL pass "")
+    # Line 5b: LP-LOCK, EVM runner feeds only (Solana/HL pass "")
     if lp_lock:
         lines.append(lp_lock)
 
-    # Line 5c: TICKER SATURATION — Solana pump.fun cards only
+    # Line 5c: TICKER SATURATION, Solana pump.fun cards only
     if saturation:
         lines.append(saturation)
 
@@ -190,10 +190,10 @@ def build_card(
                        "ethereum": "Ethereum",
                        "hyperliquid": "Hyperliquid"}.get(chain_key,
                                                          chain_key.title())
-        exit_hint = {"solana": "⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven",
-                     "base": "⚡ Fast decay — take profit aggressively, never let a 2x ride back to breakeven",
-                     "ethereum": "🐢 ETH decays slowest — let the runner portion breathe",
-                     "hyperliquid": "📋 Listing event — trade the listing, not a meme runner"}.get(chain_key, "")
+        exit_hint = {"solana": "⚡ Fast decay, take profit aggressively, never let a 2x ride back to breakeven",
+                     "base": "⚡ Fast decay, take profit aggressively, never let a 2x ride back to breakeven",
+                     "ethereum": "🐢 ETH decays slowest, let the runner portion breathe",
+                     "hyperliquid": "📋 Listing event, trade the listing, not a meme runner"}.get(chain_key, "")
     tag_bits = [chain_label]
     if source:
         tag_bits.append(str(source)[:32])
@@ -209,7 +209,7 @@ def build_card(
     lines.append(f"`{mint}`")
 
     # Tap nudge: the user's taps are the measurement loop
-    lines.append("_tap 📍 if you buy — it trains your feed_")
+    lines.append("_tap 📍 if you buy, it trains your feed_")
 
     return "\n".join(lines)
 
@@ -221,7 +221,7 @@ def build_runner_update(
     current_price: float,
     peak_price: float = 0,
 ) -> str:
-    """Compact runner update card — for coins that are moving."""
+    """Compact runner update card, for coins that are moving."""
     multiple = current_price / entry_price if entry_price > 0 else 0
     peak_mult = peak_price / entry_price if peak_price > 0 and entry_price > 0 else 0
 
@@ -235,7 +235,7 @@ def build_runner_update(
         emoji = "📊"
 
     lines = [
-        f"{emoji} ${symbol} — {multiple:.1f}x",
+        f"{emoji} ${symbol}, {multiple:.1f}x",
         f"💰 {fmt_price(entry_price)} → {fmt_price(current_price)}",
     ]
     if peak_mult > multiple:

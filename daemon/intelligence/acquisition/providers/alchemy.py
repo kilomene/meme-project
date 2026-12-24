@@ -2,7 +2,7 @@
 
 END-STATE primary routine/live acquisition (initial allocation, to
 be validated by benchmarks) + deep-history retrieval on Free (full
-archive back to genesis — the evidence-based correction: Chainstack
+archive back to genesis, the evidence-based correction: Chainstack
 Developer has no archive data).
 
 Facts (capability audit 2026-11-22, from Alchemy's own docs):
@@ -15,18 +15,17 @@ Facts (capability audit 2026-11-22, from Alchemy's own docs):
 
 LIVE STATUS (corrected 2026-11-22 ~02:02 PST): live verification
 from this VM is NOT possible through the surrogate helpers, and the
-keys may be wrong after all — do NOT declare them correct until a
+keys may be wrong after all, do NOT declare them correct until a
 path-segment test proves it. What changed: the query-param swap
 was PROVEN working (Helius vault getHealth returned HTTP 200,
 result ok), superseding the Nov 18 BLOCKED status for that
-placement — which narrows the problem to the url_path_segment swap
+placement, which narrows the problem to the url_path_segment swap
 (Alchemy + Chainstack), still UNPROVEN. Alchemy's surrogate never
 changed (ad0ba3 both times), so its stored value likely never
 changed; Chainstack's value DID change and still 401s, so either
 the path-segment swap is broken or the Chainstack node/key is
 inactive or wrong. Next checks are console-side (Chainstack node
-active; Alchemy key from a Solana-enabled app, just the key) —
-not another re-entry loop. Live verification is DEFERRED to the
+active; Alchemy key from a Solana-enabled app, just the key), not another re-entry loop. Live verification is DEFERRED to the
 AGT target, where the key will be a real env/file value. This
 adapter is verified here with mocked transport + recorded fixtures
 only.

@@ -1,9 +1,9 @@
-# Feed Resilience — study notes
+# Feed Resilience, study notes
 
 ## Core ideas (teach-back)
 
 APIs under load do not fail politely. They rate-limit you, ban you briefly, drop large responses, and go
-flaky — and the natural instinct, "just retry", often makes every one of those worse. This lab builds
+flaky, and the natural instinct, "just retry", often makes every one of those worse. This lab builds
 the small state machines that survive hostile APIs, and proves their behaviour with an injected clock
 and a call-counting fake transport. No real HTTP happens anywhere.
 
@@ -17,7 +17,7 @@ tests can step across a 35-second cooldown instantly and exactly.
 `{"ok": True, "payload": payload}`. This is what turns "we made zero calls during cooldown" from an
 assertion into a measurement: read the counter.
 
-**The FloodGuard.** When an API answers 429 (rate limited), the failed call is not the problem — *every
+**The FloodGuard.** When an API answers 429 (rate limited), the failed call is not the problem, *every
 subsequent call during the ban window* deepens the punishment. So on `on_rate_limited(retry_after)`, the
 guard parks **all** mutating calls until `now + retry_after + buffer_s`, with a default buffer of 5.0s.
 While parked, `try_send` returns `None` *without touching the transport at all*. Queued work waits; it
@@ -29,7 +29,7 @@ ban.
 
 Cooldown state must survive a restart: `export_state()` / `FloodGuard.restore(clock, state)` persist
 `parked_until` (and the buffer). A daemon that restarts mid-ban with a fresh, unparked guard would
-immediately resume hammering the API that just banned it — the restart would re-commit the offence. A
+immediately resume hammering the API that just banned it, the restart would re-commit the offence. A
 state dict missing `parked_until` raises `ValueError`.
 
 **Token buckets, per key.** `RateBucket(capacity, refill_per_s, clock)` holds tokens that refill with
@@ -84,7 +84,7 @@ try_acquire(n):  if tokens >= n: tokens −= n, return True
                  else: return False
 ```
 
-The `min(capacity, ...)` cap means idle time banks at most one bucket's worth of burst — never more.
+The `min(capacity, ...)` cap means idle time banks at most one bucket's worth of burst, never more.
 Fail-closed inputs: non-positive capacity, negative refill, or non-positive `n` raise `ValueError`.
 
 ### Backoff with seeded jitter
@@ -113,7 +113,7 @@ half_open:  allow() = True (probe traffic)
             record_success -> closed, failures = 0
 ```
 
-Note the implementation shape: `state` is a property — an internally-`open` breaker *reports*
+Note the implementation shape: `state` is a property, an internally-`open` breaker *reports*
 `half_open` once the timeout has elapsed, without a background timer. A failure during half-open is the
 safe outcome: one probe failed, so the endpoint is presumed still down and the full timeout restarts.
 
@@ -129,17 +129,17 @@ gzip_roundtrip_size(data) = (len(data), len(gzip.compress(data)))
 From `demo.py`, one continuous walk-through:
 
 1. Before any 429: `try_send('hello')` succeeds, transport `calls=1`. 2.
-  `on_rate_limited(retry_after=30)` with buffer 5: `parked=True, remaining=35s` — the 30 + 5 arithmetic
+  `on_rate_limited(retry_after=30)` with buffer 5: `parked=True, remaining=35s`, the 30 + 5 arithmetic
   is the whole parking rule in one line. 3. During cooldown: `try_send('blocked')` returns `None` and
-  `calls` is **still 1**. Zero new calls — proven by the counter, not by the guard's self-report. 4.
+  `calls` is **still 1**. Zero new calls, proven by the counter, not by the guard's self-report. 4.
   `clock.advance(36)`: `parked=False`, the next send succeeds, `calls=2`.
 
 Then the other machines:
 
 - Dual keys, each bucket capacity 2: main acquires `True, True`, third main acquire `False`, discovery
-  still `True` — independence in one line.
+  still `True`, independence in one line.
 - Seeded backoff delays (defaults, seed 7): `[0.91, 1.65,
-  4.3, 6.29, 16.29]` — growing, capped-ward, and identical on every run.
+  4.3, 6.29, 16.29]`, growing, capped-ward, and identical on every run.
 - Circuit breaker after 3
   failures: `state=open, allow=False`.
 - Headers for a large response: `{'Accept-Encoding': 'gzip',
@@ -178,14 +178,13 @@ Then the other machines:
 
 - Every component, default, and threshold above (buffer 5.0s, gzip threshold 50,000 bytes, breaker
   threshold 3 / timeout 30.0s, backoff defaults and seed 7) is from `resilience.py`. [S]
-- Test coverage
-  — 43 tests passing, including zero-calls-during-cooldown by counter, cooldown restore across a
-  simulated restart, and dual-key independence — is the README's test-suite account. [S]
+- Test coverage, 43 tests passing, including zero-calls-during-cooldown by counter, cooldown restore across a
+  simulated restart, and dual-key independence, is the README's test-suite account. [S]
 - The demo
   figures (remaining 35s, calls frozen at 1, backoff list, 10,000 → 45 bytes) are the README's captured
   output. [S]
-- The live-bot parallels — Telegram FloodGuard parking all mutating calls with state
-  restored after restart, Helius dual keys, and the dropped-large-response egress lesson — are the
+- The live-bot parallels, Telegram FloodGuard parking all mutating calls with state
+  restored after restart, Helius dual keys, and the dropped-large-response egress lesson, are the
   README's mirroring claims. [M]
 - The clock-skew rationale for the +5s buffer is reasoned here and
   matches the README's self-exam framing. [R]

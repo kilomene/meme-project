@@ -4,7 +4,7 @@
 Run as an AGT deployment with secrets injection (deploy payload "secrets":
 ["alchemy-api-key", "chainstack-api-key"]). The phone injects them as
 ALCHEMY_API_KEY / CHAINSTACK_API_KEY env vars. This script NEVER prints a
-key value — only the HTTP status and the getHealth result per provider.
+key value, only the HTTP status and the getHealth result per provider.
 
 Usage on the phone (deployment start command):
     python3 key_test.py

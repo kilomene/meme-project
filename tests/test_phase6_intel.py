@@ -2,7 +2,7 @@
 funder clustering, blacklist proposals (proposal-only), wallet-proposal
 decay, and the private-data-never-in-repo guarantee.
 
-No network — all RPC is faked. Nothing here touches the real
+No network, all RPC is faked. Nothing here touches the real
 ~/.forex-agent runtime files: every path constant is patched to /tmp.
 """
 

@@ -2,8 +2,8 @@
 
 Subscribes to the FREE streams at ``wss://pumpportal.fun/api/data``:
 
-* ``subscribeNewToken`` — every new pump.fun token creation
-* ``subscribeMigration`` — pump.fun -> PumpSwap / Raydium migrations
+* ``subscribeNewToken``, every new pump.fun token creation
+* ``subscribeMigration``, pump.fun -> PumpSwap / Raydium migrations
 
 The trade streams (``subscribeTokenTrade`` / ``subscribeAccountTrade``)
 went PAID in May 2026 (API key + wallet required) and are NEVER
@@ -16,7 +16,7 @@ is absorbed by exponential backoff and the scanner keeps working on the
 existing discovery sources. A dead PumpPortal feed never raises into
 the scan cycle.
 
-PumpPortal enforces a strict one-connection rule — the feed holds ONE
+PumpPortal enforces a strict one-connection rule, the feed holds ONE
 connection per daemon life and backs off exponentially on reconnect
 (never reconnect-spam; hourly bans are the penalty for hammering).
 
@@ -40,13 +40,13 @@ logger = logging.getLogger("forex_agent.daemon.launch_scanner.pumpportal")
 
 PUMPPORTAL_WS_URL = "wss://pumpportal.fun/api/data"
 
-# Free streams only. Trade streams went paid in May 2026 — they are
+# Free streams only. Trade streams went paid in May 2026, they are
 # listed here as an explicit deny list so a future edit can't silently
 # subscribe to a paid endpoint.
 FREE_METHODS = ("subscribeNewToken", "subscribeMigration")
 PAID_METHODS = ("subscribeTokenTrade", "subscribeAccountTrade")
 
-# A server that REFUSES the handshake is not a flapping socket — it is
+# A server that REFUSES the handshake is not a flapping socket, it is
 # a closed endpoint (ban / outage). Retrying it on the normal ladder
 # (10s doubling to 600s) looks like reconnect spam and can extend the
 # ban. A refused handshake waits one hour before the next attempt, and
@@ -61,8 +61,8 @@ TXT_MIGRATE = "migrate"  # graduation to PumpSwap / Raydium
 
 def _is_handshake_failure(exc: BaseException) -> bool:
     """True when the server refused the connection during the WebSocket
-    handshake — "connection closed during handshake" or a "websocket
-    handshake rejected" — as opposed to a healthy connection that
+    handshake, "connection closed during handshake" or a "websocket
+    handshake rejected", as opposed to a healthy connection that
     dropped mid-stream. A refusal is a possible ban; a drop is not."""
     return "handshake" in str(exc).lower()
 
@@ -82,7 +82,7 @@ def _f(value: Any) -> float:
 
 
 def _mint(value: Any) -> str:
-    """A mint must be a non-empty string — never stringify garbage."""
+    """A mint must be a non-empty string, never stringify garbage."""
     return value.strip() if isinstance(value, str) and value.strip() else ""
 
 
@@ -90,8 +90,7 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Normalize one ``subscribeNewToken`` event into a candidate dict.
 
     The same normalized shape as ``sources.py`` candidates so the event
-    flows into the existing ``_consider`` / scoring pipeline as data —
-    through the normal safety gates and scoring; nothing bypasses.
+    flows into the existing ``_consider`` / scoring pipeline as data, through the normal safety gates and scoring; nothing bypasses.
     Returns None for anything that isn't a well-formed creation event
     (never raises).
     """
@@ -110,7 +109,7 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # units (6 decimals), vSolInBondingCurve is SOL. Consumers
         # must not mix the two scales. state_from_event is True
         # only when the event is complete (mint + curve + both
-        # reserves present and positive) — an incomplete event
+        # reserves present and positive), an incomplete event
         # never claims trusted state.
         vtok = _f(payload.get("vTokensInBondingCurve"))
         vsol = _f(payload.get("vSolInBondingCurve"))
@@ -130,7 +129,7 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "signature": _s(payload.get("signature")),
                 "market_cap_sol": _f(payload.get("marketCapSol")),
                 # 2026-11-16 (units fix): PumpPortal sends initialBuy in
-                # LAMPORTS, not SOL — median observed 40,000,000 (= 0.04
+                # LAMPORTS, not SOL, median observed 40,000,000 (= 0.04
                 # SOL); the field was stored raw, so every consumer that
                 # compared it against a SOL-scale bar (the flash
                 # pre-gate's 1.0 SOL, dossiers' MIN_INITIAL_BUY_SOL)
@@ -153,7 +152,7 @@ def parse_new_token(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 # Venue normalization (2026-10-23 repair): live PumpPortal migration
 # payloads name the PumpSwap venue "pump-amm" (82 of 84 real migration
-# items recorded that day) — NOT "pumpswap". The un-normalized value
+# items recorded that day), NOT "pumpswap". The un-normalized value
 # failed every downstream venue whitelist, so stream detection folded
 # ZERO candidates while the GT backfill carried all entries. Unknown
 # venues pass through lowercased so consumers still fail closed.
@@ -179,8 +178,7 @@ def parse_migration(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     trades on a real venue (PumpSwap or Raydium). The venue lands in
     ``extra["migration_pool"]`` so tracking can note it (see the
     PumpSwap graduation coverage: a coin that graduates keeps being
-    tracked post-migration). Returns None for anything malformed —
-    never raises.
+    tracked post-migration). Returns None for anything malformed, never raises.
     """
     try:
         if not isinstance(payload, dict):
@@ -195,7 +193,7 @@ def parse_migration(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # when it names the mint and the venue. It does NOT claim
         # price completeness: real migration payloads carry
         # market_cap_sol == 0 (762 recorded, 2026-10-23), so no
-        # price is ever derived from this event — only the venue,
+        # price is ever derived from this event, only the venue,
         # the pool id, and the migration signature.
         state_from_event = bool(mint and pool)
         return {
@@ -233,7 +231,7 @@ class PumpPortalFeed:
 
     Exactly one connection is ever held: ``_run`` loops ``_serve``
     (one connect + subscribe + recv loop) with exponential backoff
-    between attempts — base doubling to the cap, with jitter, so a
+    between attempts, base doubling to the cap, with jitter, so a
     flapping endpoint can never look like reconnect spam.
     """
 
@@ -326,14 +324,14 @@ class PumpPortalFeed:
         """Wait before the next reconnect attempt after a failure.
 
         A refused handshake (possible server ban) waits the long
-        backoff and does NOT consume the normal ladder — a repeat
+        backoff and does NOT consume the normal ladder, a repeat
         refusal waits the full hour again. A mid-stream drop uses the
         normal exponential backoff.
         """
         if _is_handshake_failure(exc):
             logger.warning(
                 "pumpportal server refused the handshake (possible "
-                "ban) — reconnecting in %.0fs", HANDSHAKE_BACKOFF_S)
+                "ban), reconnecting in %.0fs", HANDSHAKE_BACKOFF_S)
             return HANDSHAKE_BACKOFF_S
         logger.warning("pumpportal connection failed: %s", exc)
         return self._next_backoff()
@@ -353,7 +351,7 @@ class PumpPortalFeed:
             if wait is None:
                 # _serve returned cleanly without the stop flag (the
                 # recv loop only exits on stop, so this should not
-                # happen) — treat it as a plain drop.
+                # happen), treat it as a plain drop.
                 wait = self._next_backoff()
             logger.warning("pumpportal reconnecting in %.0fs "
                            "(attempt backoff)", wait)
@@ -361,7 +359,7 @@ class PumpPortalFeed:
                 break
 
     def _subscribe(self, ws: Any) -> None:
-        """Subscribe the FREE streams only — never a trade stream."""
+        """Subscribe the FREE streams only, never a trade stream."""
         self._subscribed = []
         for method in FREE_METHODS:
             if method in PAID_METHODS:
@@ -421,7 +419,7 @@ class PumpPortalFeed:
             with self._lock:
                 self._dropped += 1
             if self._dropped == 1 or self._dropped % 100 == 0:
-                logger.warning("pumpportal queue full — dropped %d events",
+                logger.warning("pumpportal queue full, dropped %d events",
                                self._dropped)
         else:
             logger.warning("pumpportal %s %s %s",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Graduation SELECT lane (2026-10-24, user-ordered): grad_raw's
 spray, filtered ONLY by the selection rules with external
-large-sample evidence — head-to-head against grad_raw (the control).
+large-sample evidence, head-to-head against grad_raw (the control).
 
 Why this lane exists: grad_raw (buy EVERY graduation, no filters)
 is the only profitable lane on the book (+$120.15 on 2026-10-23,
@@ -10,31 +10,30 @@ filter we ever ran lost money. But the published large-sample
 literature names a small set of selection effects that are NOT our
 inventions, and none of them has ever been measured on our paper:
 
-1. SERIAL DEPLOYERS — tokens whose deployer launched >= 3 tokens
+1. SERIAL DEPLOYERS, tokens whose deployer launched >= 3 tokens
    in the trailing 24h: median return -80.2% at T+10min (Aporius,
    n=6,817). REJECT when the deployer's trailing-24h launch count
    >= 3. A launch is counted from the P4 recorder's birth log
-   (PumpPortal create events carry the creator in extra.trader) —
-   NOT from the serial-rugger registry, which is outcome-based
+   (PumpPortal create events carry the creator in extra.trader), NOT from the serial-rugger registry, which is outcome-based
    (it counts dead/rugged outcomes, not launches). The creator
    falls back to the bonding curve's create-transaction signer
    when the birth record is missing. Counts are the recorder's
    census: a deployer with >= 3 CAPTURED launches is definitively
    serial (the filter's precision does not depend on coverage);
    coverage_start is journaled on every decision for audit.
-2. FAST CURVE, FEW TRADES — the strongest positive predictor in
+2. FAST CURVE, FEW TRADES, the strongest positive predictor in
    the literature (Marino, 655,770 tokens): fast SOL accumulation
    through FEW trades. Operationalized exactly, from free data:
    the token's bonding curve (PDA of the mint) is paginated via
    getSignaturesForAddress; curve_trades = total signature count
    on the curve account (create + buys/sells + migrate; each swap
-   is one signature — a documented proxy for curve trades), and
+   is one signature, a documented proxy for curve trades), and
    time-to-graduate (TTG) = migration instant - blockTime of the
    curve's OLDEST signature (the create tx). PASS requires
    TTG <= 3600s AND curve_trades <= 250 (implied average fill
    >= 85 SOL / 250 = 0.34 SOL/trade at the canonical ~85 SOL
    curve completion). Fail-closed: unknown inputs reject.
-3. CANONICAL POOLS ONLY — the 2026-10-23 fee audit: canonical
+3. CANONICAL POOLS ONLY, the 2026-10-23 fee audit: canonical
    PumpSwap pools (created by the pump.fun migration) follow the
    tiered fee schedule; non-canonical flat-fee (0.30%) pools are
    third-party creations. A PumpPortal migration event IS the
@@ -42,10 +41,9 @@ inventions, and none of them has ever been measured on our paper:
    construction; a GeckoTerminal backfill row passes only when
    its pool address equals the pool in the recorder's migration
    record for that mint. Unknown -> reject.
-4. COPYCAT TICKERS — skip when the same ticker has already
+4. COPYCAT TICKERS, skip when the same ticker has already
    launched >= 3 times in the trailing 24h, counted from the
-   ticker-saturation tally (UTC day buckets today+yesterday —
-   the tally's own census of the launch firehose; the candidate
+   ticker-saturation tally (UTC day buckets today+yesterday, the tally's own census of the launch firehose; the candidate
    itself is subtracted when the tally watermark has passed its
    creation). Stale tally (> 30 min) -> reject (fail-closed).
 
@@ -173,7 +171,7 @@ def _preregistration():
             "daily_entry_cap": None,
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — this lane tests "
+            "safety_gate": "NONE (by design, this lane tests "
                            "evidence-selection, not safety-gating)",
             "veto": "NONE",
             "filters": {
@@ -241,7 +239,7 @@ def register_trial():
 def seed_checkpoint(engine):
     """Anchor the lane in the tamper-evident verdict ledger with a
     kind=checkpoint record at 0 closes (momentum/watcher pattern).
-    Once only — a flag in the lane ledger prevents re-seeding on
+    Once only, a flag in the lane ledger prevents re-seeding on
     every boot. Never raises."""
     try:
         with engine._ledger_lock():
@@ -291,7 +289,7 @@ def _recorder_dir():
 
 def _index_paths(now):
     """Recorder event files for yesterday + today (UTC), including
-    rotated .N siblings — the trailing-24h window lives there."""
+    rotated .N siblings, the trailing-24h window lives there."""
     out = []
     try:
         rdir = _recorder_dir()
@@ -315,7 +313,7 @@ def _index_absorb(item, kind):
             return
         if kind == "birth":
             if mint in _INDEX["by_mint"]:
-                return      # first record wins — the same birth
+                return      # first record wins, the same birth
                             # arrives via the live feed AND the
                             # recorder file; counting it twice
                             # would double-count the launch.
@@ -341,7 +339,7 @@ def _index_absorb(item, kind):
 def note_items(items):
     """Fold raw feed items (the trader daemon's on_items stream:
     pumpportal-new births + pumpportal-migration rows) into the
-    index immediately — no waiting for the recorder's flush.
+    index immediately, no waiting for the recorder's flush.
     Never raises."""
     try:
         with _INDEX_LOCK:
@@ -450,9 +448,8 @@ def _curve_stats(curve_addr):
     "oldest_sig": str|None, "capped": bool, "exhausted": bool}.
     trades is EXACT when the pagination exhausts; when the count
     passes CURVE_TRADES_MAX we stop early (capped=True, trades is
-    a lower bound > max — all the filter needs). oldest_sig is
-    the curve's CREATE transaction ONLY when exhausted=True —
-    callers must not treat it as the creation tx otherwise. Any
+    a lower bound > max, all the filter needs). oldest_sig is
+    the curve's CREATE transaction ONLY when exhausted=True, callers must not treat it as the creation tx otherwise. Any
     RPC failure returns trades=None (unknown) with a diagnostic
     "reason" string (empty_curve_addr, no_reserves,
     non_list_result, not_exhausted, exception). Never raises."""
@@ -636,7 +633,7 @@ def _evaluate(engine, cand, now, values):
     # -- Filter 1 fallback: creator from the curve's create tx -----
     # Only valid now: an uncapped, fully-paginated curve makes
     # oldest_sig the CREATE transaction (a capped pagination's
-    # oldest sig is just some mid-curve trade — never used).
+    # oldest sig is just some mid-curve trade, never used).
     if not creator:
         if stats.get("exhausted") and stats.get("oldest_sig"):
             creator = _creator_from_oldest_tx(
@@ -812,7 +809,7 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("grad_select scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+                           "killswitch, no entries (exits still run)")
             return out
     except Exception:
         pass
@@ -1075,7 +1072,7 @@ def account_state(engine):
 # One Telegram card per grad_select position the moment its paper ladder
 # banks leg A (50% at 2x). NOTIFICATION ONLY: this section never touches
 # entries, exits, filters, stakes, or killswitch state, and every failure
-# here logs and returns — the trading loop never breaks on a card.
+# here logs and returns, the trading loop never breaks on a card.
 #
 # Dedup: CONFIRM_CARDS_JOURNAL maps mint -> sent record. The first run
 # backfills every already-done leg-A mint as pre-existing (no flood of
@@ -1168,7 +1165,7 @@ def render_confirmation_card(pos, fresh=None):
     mult = _leg_a_mult(pos)
     entry_px = float(pos.get("entry_price") or 0)
     lines = [
-        "✅ 2x CONFIRMED — grad_select",
+        "✅ 2x CONFIRMED, grad_select",
         "%s" % symbol,
         "`%s`" % mint,
         "💰 Paper leg banked: 50%% at %.2fx" % mult,
@@ -1181,7 +1178,7 @@ def render_confirmation_card(pos, fresh=None):
             _wat_ts(pos.get("entry_ts")), _wat_ts(time.time())),
         "✔ Passed evidence filters: serial-deployer, fast-curve, "
         "canonical-pool, copycat checks",
-        "⚠️ No safety audit on this lane — evidence filters only, "
+        "⚠️ No safety audit on this lane, evidence filters only, "
         "not a safety pass.",
         "This is a confirmation, not an entry: paper entered at "
         "graduation; a manual buy now starts near 2x.",
@@ -1370,18 +1367,18 @@ def maybe_confirmation_cards(engine, now=None):
 # ENTRY CARDS (user-ordered 2026-10-29, "build what's necessary now")
 #
 # One Telegram card per grad_select position the moment paper ENTERS
-# at graduation — the closest a manual trader can get to paper's
+# at graduation, the closest a manual trader can get to paper's
 # entry. Confirmation cards (2x) cost the trader half the move; entry
 # cards cost only his own reaction delay plus real slippage.
 # NOTIFICATION ONLY: this section never touches entries, exits,
 # filters, stakes, or killswitch state, and every failure here logs
-# and returns — the trading loop never breaks on a card.
+# and returns, the trading loop never breaks on a card.
 #
 # Dedup: ENTRY_CARDS_JOURNAL maps mint -> sent record. The first run
 # backfills every mint already in positions or closes as pre-existing
 # (no flood of stale entry cards for old positions).
 # Scan is positions-ONLY, by design: a position that opens AND closes
-# between 30s checks is never carded — it is already dead, and
+# between 30s checks is never carded, it is already dead, and
 # carding it would send the trader into a closed trade. Its 2x, if
 # any, is still caught by the confirmation checker's closes scan.
 # A failed send leaves the mint unjournaled, so the next run retries
@@ -1407,7 +1404,7 @@ def render_entry_card(pos, fresh=None):
     liq = fresh.get("liq") or snap.get("liquidity")
     entry_px = float(pos.get("entry_price") or 0)
     lines = [
-        "🚀 ENTRY — grad_select",
+        "🚀 ENTRY, grad_select",
         "%s" % symbol,
         "`%s`" % mint,
     ]
@@ -1421,10 +1418,10 @@ def render_entry_card(pos, fresh=None):
         "canonical-pool, copycat checks",
         "📏 Paper stake $25 · ladder: 50%% at 2x, 25%% at 3x, rest on "
         "trail, −50%% stop, 24h stop",
-        "⚠️ No safety audit on this lane — evidence filters only, "
+        "⚠️ No safety audit on this lane, evidence filters only, "
         "not a safety pass.",
         "This is an entry signal, not a confirmation: paper entered "
-        "at graduation; price moves fast — your entry price will "
+        "at graduation; price moves fast, your entry price will "
         "differ from paper's.",
     ]
     return "\n".join(lines)

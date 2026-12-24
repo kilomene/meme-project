@@ -1,16 +1,15 @@
 """Entry-timing measurement: detection latency, first sighting -> first card.
 
-Measurement only — never trades, never gates, never touches the broker.
+Measurement only, never trades, never gates, never touches the broker.
 For each candidate coin we record:
 
-  first_seen_ts — first observation of the mint/pool in the scanner
+  first_seen_ts, first observation of the mint/pool in the scanner
                   (``LaunchScanner._consider``, where ``state["seen"]``
                   gets its ``first_ts`` entry).
-  first_card_ts — first emitted card that reaches the user: an instant
+  first_card_ts, first emitted card that reaches the user: an instant
                   card (``launch.early``, ``launch.detected``,
                   ``launch.lowcap_runner``, ``momentum.alert``) OR a
-                  digest item flushed by ``_flush_early_digest`` —
-                  whichever first.
+                  digest item flushed by ``_flush_early_digest``, whichever first.
   detection_latency_min = (first_card_ts - first_seen_ts) / 60.0
 
 Per-coin state follows the milestones tracker pattern: bounded and kept
@@ -20,7 +19,7 @@ rolling window of the last N carded coins (N =
 surfaced in the funnel summary and the read-only ``/latency`` command.
 
 Coins seen before this module deployed have no ``first_seen_ts``: their
-latency is recorded as unknown (``None``) — never a crash, never a fake
+latency is recorded as unknown (``None``), never a crash, never a fake
 zero. The journal path (``latency_min`` on the card event payloads, a
 nullable optional field in the event schemas) carries the same value per
 coin in the signal journal.
@@ -92,7 +91,7 @@ def record_first_seen(state: Dict[str, Any], degen: Any, mint: str,
     """Record the first observation of a mint/pool. Idempotent per mint.
 
     Returns True when the coin is now tracked. A coin that already has a
-    first-seen keeps it — the FIRST observation is the latency baseline.
+    first-seen keeps it, the FIRST observation is the latency baseline.
     """
     try:
         if not enabled(degen) or not isinstance(state, dict):
@@ -151,7 +150,7 @@ def record_first_card(state: Dict[str, Any], degen: Any, mint: str,
                       assume_seen: bool = False) -> Optional[float]:
     """Record the first user-visible card for a mint; return its latency.
 
-    Idempotent: the FIRST card wins — an instant card and a later digest
+    Idempotent: the FIRST card wins, an instant card and a later digest
     flush for the same mint keep the instant card's time, and vice versa.
     Returns latency in minutes, or ``None`` when the coin was never
     recorded as first-seen (pre-deploy coins -> unknown, never a crash,
@@ -169,7 +168,7 @@ def record_first_card(state: Dict[str, Any], degen: Any, mint: str,
         coins = _coins(state)
         rec = coins.get(mint)
         if rec is not None and rec.get("first_card_ts"):
-            # Already carded — the first card keeps its latency.
+            # Already carded, the first card keeps its latency.
             return rec.get("latency_min")
         if rec is None:
             rec = {

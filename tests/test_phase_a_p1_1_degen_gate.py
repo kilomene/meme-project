@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase A regression (P1-1, 2026-11-22): LaunchScanner._paper_enter
 must consult the killswitch gate when the daemon runs as
-`python3 -m daemon.launch_scanner` — i.e. with repo-root-only
+`python3 -m daemon.launch_scanner`, i.e. with repo-root-only
 sys.path, where the bare `import killswitch` raised
 ModuleNotFoundError and fail-closed EVERY degen paper entry (live
 log: KILLSWITCH GATE ERROR, 2026-11-21 21:02 + 21:56). The gate now
@@ -38,7 +38,7 @@ def main():
     try:
         import killswitch  # noqa: F401
         raise AssertionError(
-            "bare 'import killswitch' works here — setup does not "
+            "bare 'import killswitch' works here, setup does not "
             "reproduce the daemon (P1-1 would pass vacuously)")
     except ModuleNotFoundError:
         pass

@@ -1,5 +1,5 @@
 """
-Broker abstraction — the containment vessel for all broker integrations.
+Broker abstraction, the containment vessel for all broker integrations.
 
 BrokerAdapter is the ONLY seam through which core ever touches a broker.
 Provider-specific code lives under broker/<provider>/; everything else
@@ -83,7 +83,7 @@ def is_own_position(magic: Optional[int]) -> bool:
 @dataclass
 class AccountInfo:
     balance: float
-    equity: float  # balance AND equity — daily-loss math uses equity
+    equity: float  # balance AND equity, daily-loss math uses equity
     currency: str = ""
     margin: float = 0.0
     free_margin: float = 0.0
@@ -185,7 +185,7 @@ class OrderRequest:
 @dataclass
 class OrderResult:
     """Broker-confirmed fill. submit_order() returns this ONLY after the
-    broker confirms the trade — never a provisional/local fill."""
+    broker confirms the trade, never a provisional/local fill."""
     ticket: int
     symbol: str
     direction: str
@@ -226,7 +226,7 @@ class BrokerHealth:
 # ---------------------------------------------------------------------------
 
 class BrokerAdapter(abc.ABC):
-    """Pure interface — no broker imports here, ever."""
+    """Pure interface, no broker imports here, ever."""
 
     @abc.abstractmethod
     def connect(self, creds: dict) -> None:
@@ -246,8 +246,8 @@ class BrokerAdapter(abc.ABC):
 
     @abc.abstractmethod
     def candles(self, symbol: str, timeframe: str, count: int = 200) -> List[Candle]:
-        """CLOSED candles only, oldest -> newest. The adapter — not the
-        caller — is responsible for excluding the forming candle."""
+        """CLOSED candles only, oldest -> newest. The adapter, not the
+        caller, is responsible for excluding the forming candle."""
 
     @abc.abstractmethod
     def positions(self) -> List[Position]:

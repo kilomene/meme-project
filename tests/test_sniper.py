@@ -201,12 +201,12 @@ class SniperLineTest(unittest.TestCase):
     def test_format(self):
         r = {"score": 72.5, "reasons": ["HOT fingerprint", "2 smart buys"]}
         self.assertEqual(sniper.sniper_line(r),
-                         "🎯 sniper 72.5 — HOT fingerprint + 2 smart buys")
+                         "🎯 sniper 72.5, HOT fingerprint + 2 smart buys")
 
     def test_empty_reasons(self):
         r = {"score": 50.0, "reasons": []}
         self.assertEqual(sniper.sniper_line(r),
-                         "🎯 sniper 50.0 — quality-passed")
+                         "🎯 sniper 50.0, quality-passed")
 
     def test_none_result(self):
         self.assertEqual(sniper.sniper_line(None), "")
@@ -264,7 +264,7 @@ class SniperWiringTest(unittest.TestCase):
     def test_below_threshold_goes_to_rescore_registry(self):
         # Miss-catch rebuild (2026-10-09): zero signals -> score 0 < 50
         # at birth is structural (no data yet), so the coin registers
-        # for re-score at +5/+15 min instead of the digest queue — same
+        # for re-score at +5/+15 min instead of the digest queue, same
         # bar, fairer trial. NOT instant, even with cap room.
         cfg = self._cfg()
         state = self._state()
@@ -283,7 +283,7 @@ class SniperWiringTest(unittest.TestCase):
 
     def test_rescore_disabled_falls_back_to_digest(self):
         # Belt-and-braces: if the re-score knob is off, the old digest
-        # path is the fallback — still never silent.
+        # path is the fallback, still never silent.
         cfg = self._cfg(sniper_rescore_enabled=False)
         state = self._state()
         self._consider(cfg, state, self._coin("MINTLOW2"), self._pass())
@@ -296,7 +296,7 @@ class SniperWiringTest(unittest.TestCase):
         cfg = self._cfg(sniper_tier_threshold=0.0)  # everything tiers
         state = self._state()
         self._consider(cfg, state, self._coin("MINTTOP1"), self._pass())
-        # Staged mid-cycle — nothing published yet.
+        # Staged mid-cycle, nothing published yet.
         self.assertEqual(self.published, [])
         self.assertEqual(len(state.get("sniper_pending") or []), 1)
         self.sc._flush_sniper_pending(cfg, state)

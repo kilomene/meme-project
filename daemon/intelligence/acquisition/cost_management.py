@@ -1,6 +1,6 @@
 """Cost management layer (Phase 9, spec §12).
 
-Wraps — never rewrites — ``provider_usage`` (the §7 usage store)
+Wraps, never rewrites, ``provider_usage`` (the §7 usage store)
 and ``usage_tracker`` (the §7 usage manager). Goal: maximise useful
 intelligence per unit of provider cost, NOT maximise API usage.
 
@@ -10,7 +10,7 @@ What lives here:
   family from the per-account store (accounts have separate quotas;
   this layer never merges them for enforcement, only aggregates
   them for reporting).
-- Per-provider cost accounting in the provider's OWN unit — Helius
+- Per-provider cost accounting in the provider's OWN unit, Helius
   credits, Alchemy compute units (CU), Chainstack request units
   (RU). Every cost figure traces to ``METHOD_COSTS`` in
   ``provider_capabilities`` (single source). NO credit-conversion
@@ -18,7 +18,7 @@ What lives here:
   interchangeable, so costs are never summed across providers.
 - WebSocket bandwidth tracking WHERE MEASURABLE: bytes are recorded
   only when the transport reports them; otherwise the event is
-  recorded as ``unmeasured`` — never invented.
+  recorded as ``unmeasured``, never invented.
 - Request caching: accounted for via the ROUTER's cache
   (``provider_router.ResponseCache``). This module builds NO second
   cache; a cache hit is recorded in the journal as ``cached`` and
@@ -33,7 +33,7 @@ What lives here:
 - Batch-request accounting (``record_batch``): saved cost = N x
   per-call cost minus the batch cost.
 - Priority-based processing: nonessential work is shed FIRST,
-  essential work is NEVER stopped — reusing the tracker policy
+  essential work is NEVER stopped, reusing the tracker policy
   (warn 80% / stop nonessential 95%).
 - AUTOMATIC SUPPRESSION of low-value requests (see
   ``LOW_VALUE_DEFINITION``). ``pre_call_check`` is the pre-call
@@ -42,12 +42,12 @@ What lives here:
   edit the router.
 
 Budgets come from ``provider_capabilities``; a budget with
-``amount=None`` is UNENFORCED and recorded as such — never assumed
+``amount=None`` is UNENFORCED and recorded as such, never assumed
 infinite, never assumed zero.
 
 Sidecar file (under FOREX_AGENT_HOME, atomic replace,
 flock-guarded, same pattern as ``UsageStore``):
-- ``acquisition_cost_accounting.json`` — WS bytes, dedup/batch/
+- ``acquisition_cost_accounting.json``, WS bytes, dedup/batch/
   incremental/filtered-subscription savings, and a bounded log of
   suppressed pre-call checks. The usage store + journal remain the
   authoritative record of serviced requests; this file only holds
@@ -95,20 +95,20 @@ COST_UNIT = {"helius": "credits", "alchemy": "compute units",
              "chainstack": "request units", "public": None}
 
 # ---------------------------------------------------------------------------
-# Low-value definition (spec §12, explicit — this is the suppression
+# Low-value definition (spec §12, explicit, this is the suppression
 # rule the whole layer enforces):
 #
 # - LOW-VALUE = P3/background-priority work: research, batch scans,
 #   dossiers, backfill refresh, and any other work that is neither
 #   entry/exit-critical nor card safety. At >= 80% of ANY enforced
 #   provider budget, background work is suppressed (first on the
-#   account that crossed 80%, then globally — a strained fleet sheds
+#   account that crossed 80%, then globally, a strained fleet sheds
 #   background everywhere, because background on a healthy account
 #   still competes for the same shared scheduler/transport).
 # - At >= 95% of a provider's budget, ALL nonessential work
 #   (deployer + background) on that account is stopped (the §7
 #   tracker policy, reused here, not re-implemented).
-# - ESSENTIAL work — critical entry/exit + card safety — is NEVER
+# - ESSENTIAL work, critical entry/exit + card safety, is NEVER
 #   low-value and is NEVER suppressed by this layer. Exhausting an
 #   essential budget is an operator decision, not an automatic drop.
 # ---------------------------------------------------------------------------
@@ -116,7 +116,7 @@ LOW_VALUE_DEFINITION = (
     "Low-value requests are P3/background-priority work (research, "
     "batch scans, dossiers, backfill refresh) and, at the 95% stop "
     "threshold, ALL nonessential work (deployer + background). "
-    "Essential work — critical entry/exit and card safety — is never "
+    "Essential work, critical entry/exit and card safety, is never "
     "low-value and is never suppressed. Background is suppressed at "
     "80% of any enforced provider budget; all nonessential work is "
     "stopped at 95% of the serving account's budget."
@@ -136,7 +136,7 @@ def method_cost(provider, method):
     """Per-call cost of ``method`` on ``provider`` in that provider's
     own unit (Helius credits / Alchemy CU / Chainstack RU), from
     ``METHOD_COSTS``. Returns None when the method is unknown or the
-    cost is UNVERIFIED for that provider — never assume 1, never
+    cost is UNVERIFIED for that provider, never assume 1, never
     assume 0."""
     costs = caps.method_cost(provider, method)
     if costs is None:
@@ -233,7 +233,7 @@ class CostManager:
     def provider_counters(self):
         """Per-provider-family aggregates (requests/ok/errors/cost in
         the provider's own unit/cached) summed across that family's
-        accounts. Enforcement NEVER uses these aggregates — budgets
+        accounts. Enforcement NEVER uses these aggregates, budgets
         are per account; this is reporting only."""
         summary = self.tracker.summary()
         out = {}
@@ -266,7 +266,7 @@ class CostManager:
         """Estimated cost of ``calls`` x ``method`` on ``provider``.
 
         Returns {"provider", "method", "calls", "cost", "unit",
-        "verified"} — ``cost`` is None and ``verified`` False when
+        "verified"}, ``cost`` is None and ``verified`` False when
         the method cost is UNVERIFIED for that provider. No rate is
         invented: the only source is METHOD_COSTS."""
         unit_cost = method_cost(provider, method)
@@ -413,7 +413,7 @@ class CostManager:
                   events=1, subscription=None):
         """Record WebSocket traffic. ``bytes_received`` is recorded
         ONLY when the transport reports it; pass None when it does
-        not and the events are counted as ``unmeasured`` — a byte
+        not and the events are counted as ``unmeasured``, a byte
         count is never invented. Returns the updated sidecar record
         for the account."""
         def _do(data):
@@ -435,7 +435,7 @@ class CostManager:
     def record_dedup(self, account, provider, method, workload,
                      count=1):
         """Count ``count`` deduplicated requests (identical request
-        already in flight / already answered — no provider call
+        already in flight / already answered, no provider call
         made). Saved cost = per-call METHOD_COSTS cost x count, or
         unknown when the method cost is UNVERIFIED. Returns the
         updated sidecar record for the account."""
@@ -483,7 +483,7 @@ class CostManager:
         would have cost ``full_cost`` (provider units, METHOD_COSTS
         or measured); the incremental fetch cost
         ``incremental_cost``. Saved cost = full - incremental
-        (floored at 0 — an incremental fetch that costs more than
+        (floored at 0, an incremental fetch that costs more than
         the full one saves nothing and is recorded as such)."""
         saved = max(0, full_cost - incremental_cost)
 
@@ -527,7 +527,7 @@ class CostManager:
         """Saved cost from router cache hits, read from the request
         journal: a cached line spent 0 and avoided one call at the
         METHOD_COSTS cost of its method. Returns per-account
-        {"cached_requests", "saved_cost", "saved_unknown"} — saved
+        {"cached_requests", "saved_cost", "saved_unknown"}, saved
         is unknown for methods whose cost is UNVERIFIED on that
         provider. The cache itself lives in the router; this only
         accounts for it."""

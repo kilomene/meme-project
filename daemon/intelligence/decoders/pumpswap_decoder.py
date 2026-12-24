@@ -26,7 +26,7 @@ for instructions and ``sha256("event:<Name>")[:8]`` for events; every
 discriminator used here was checked against the IDL's explicit
 arrays and/or fixture bytes. The Anchor event-emission self-CPI
 prefix ``EMIT_DISC`` is an observed constant (see the pumpfun
-decoder docstring — it is NOT ``sha256("global:emit")``).
+decoder docstring, it is NOT ``sha256("global:emit")``).
 
 Deployed-program notes (all fixture-verified, 2026-11-22):
 * ``BuyEvent`` / ``SellEvent`` bodies carry one trailing u64
@@ -70,7 +70,7 @@ Every decoded event carries: signature, slot, block time (when
 available), program id, instruction info, relevant account
 addresses, decoded event type, raw or referenced transaction data,
 decoder version, validation status. Where a transaction cannot be
-decoded confidently it is marked unknown/unverified — an event is
+decoded confidently it is marked unknown/unverified, an event is
 never invented. Assets are identified by mint address and canonical
 account relationships, never by ticker symbol or token name.
 """
@@ -111,7 +111,7 @@ DECODER_VERSION = "1.0.0"
 DECODER_NAME = "pumpswap_decoder"
 
 # Canonical Solana program IDs / mints (Phase 2, D-04): the single
-# source of truth is daemon/solana_ids.py — never redefine these
+# source of truth is daemon/solana_ids.py, never redefine these
 # literals here. WSOL_MINT in this file used to be the USDC mint
 # (``EPjFWdd5...``); the correct wSOL mint is ``So111...1112``.
 try:
@@ -492,7 +492,7 @@ def _decode_args(layout, reader):
     """Decode instruction args per a layout list.
 
     Returns (fields, notes, truncated). A short read at an Option*
-    field (or later) is EOF-tolerant — the missing trailing option
+    field (or later) is EOF-tolerant, the missing trailing option
     fields default to None and truncated stays False. A short read
     at a required field sets truncated True.
     """
@@ -543,7 +543,7 @@ def decode_instruction(data, accounts=None):
     when supplied it is attached verbatim and, for known
     instructions, also mapped to IDL account names under
     ``named_accounts``. Unknown discriminators yield
-    instruction_name "unknown" and validation "unknown" — never an
+    instruction_name "unknown" and validation "unknown", never an
     invented instruction.
     """
     out = {"program_id": PUMPSWAP_PROGRAM_ID,

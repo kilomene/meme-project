@@ -1,4 +1,4 @@
-"""Tests for rigor.py — freeze, embargo, plateau, deflation, look-ahead."""
+"""Tests for rigor.py, freeze, embargo, plateau, deflation, look-ahead."""
 import math
 from types import MappingProxyType
 
@@ -363,7 +363,7 @@ def test_plateau_tie_and_the_exact_80_percent_boundary():
     # Threshold inclusivity, with a best of 1.0 so 0.8 * best is exactly
     # float(0.8): a neighbour AT 0.8 qualifies, one at 0.7999 does not.
     # (With best=0.10 the float threshold is 0.08000000000000002 > 0.08,
-    # so a literal-0.08 neighbour would fail — decimal intuition misleads.)
+    # so a literal-0.08 neighbour would fail, decimal intuition misleads.)
     assert plateau_region({10: 0.7999, 20: 1.0, 30: 0.8}) == [20, 30]
 
 

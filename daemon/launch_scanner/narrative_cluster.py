@@ -1,19 +1,19 @@
-"""Narrative clustering — MEASUREMENT/DISPLAY ONLY (safe batch 2).
+"""Narrative clustering, MEASUREMENT/DISPLAY ONLY (safe batch 2).
 
 Deepens the existing narrative work: instead of one coin's tag, track
 WHICH narrative clusters are heating across recent coins. A cluster
 is heating when >= cluster_min_coins (default 5) coins sharing a tag
 appeared within window_hours (default 24).
 
-Coins are registered via ``note_coin(mint, symbol, name)`` — tagging
+Coins are registered via ``note_coin(mint, symbol, name)``, tagging
 reuses ``narratives.classify_narrative`` (substring taxonomy, stdlib).
 ``heating()`` returns per-tag {count, median_move} where median_move
 comes from caller-provided peak multiples (milestone tracker) when
-available — count-only when not. Never invented.
+available, count-only when not. Never invented.
 
 DISPLAY ONLY: a "🏷️ narrative: <tag> 🔥" line on cards when the
 coin's own tag is heating. Never scores entries, never gates.
-Pure local computation — no network, no secrets.
+Pure local computation, no network, no secrets.
 
 Runtime state: ``<home>/launch_scanner/narrative_cluster.json``
 (0600, atomic, bounded 2000 coins, 7-day TTL). Never raises.
@@ -155,7 +155,7 @@ def heating(degen: Any, now: Optional[float] = None,
     """Heating narrative clusters, hottest first. Never raises.
 
     peaks: optional {mint: peak_multiple} (milestone tracker). Without
-    it, clusters report count only and median_move is None — never
+    it, clusters report count only and median_move is None, never
     invented.
     """
     try:
@@ -203,7 +203,7 @@ def card_line(degen: Any, mint: str, symbol: Any, name: Any,
     """'🏷️ narrative: <tag> 🔥' when the coin's own tag is heating.
 
     Registers the coin as a side effect (pure observation). Returns
-    None when disabled, on error, or when no tag is heating — never
+    None when disabled, on error, or when no tag is heating, never
     gates.
     """
     try:

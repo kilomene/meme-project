@@ -4,16 +4,16 @@ The wallet SECRET is never a config value, never logged, never stored
 in the repo, and never leaves the operator's own machine/VPS. Providers
 below only *read* a key at runtime, transiently, from one of:
 
-  * NullKeyProvider — always None. Paper mode needs no key; this is
+  * NullKeyProvider, always None. Paper mode needs no key; this is
     the default.
-  * EnvKeyProvider  — MEMECOIN_PRIVATE_KEY_<CHAIN> (e.g.
+  * EnvKeyProvider, MEMECOIN_PRIVATE_KEY_<CHAIN> (e.g.
     MEMECOIN_PRIVATE_KEY_BASE), falling back to MEMECOIN_PRIVATE_KEY.
-  * FileKeyProvider — a file path; REFUSES to load unless the file is
+  * FileKeyProvider, a file path; REFUSES to load unless the file is
     a regular file owned by the current user with mode 0600 or stricter
     (no group/other permission bits at all). Missing file -> None.
 
 Hard rules, enforced here:
-  * Key material never appears in logs, exceptions, or repr — providers
+  * Key material never appears in logs, exceptions, or repr, providers
     describe only *where* a key would come from ("set"/"unset",
     "present"/"missing"), never the value.
   * The key is consulted transiently (truthiness only) and never stored
@@ -55,7 +55,7 @@ class WalletKeyProvider(abc.ABC):
 
 
 class NullKeyProvider(WalletKeyProvider):
-    """Always None — paper mode needs no key."""
+    """Always None, paper mode needs no key."""
 
     def get_key(self, chain_name: str) -> Optional[str]:
         return None
@@ -104,7 +104,7 @@ class FileKeyProvider(WalletKeyProvider):
     _KEY_NAMES = ("MEMECOIN_PRIVATE_KEY", "PRIVATE_KEY", "KEY")
 
     def __init__(self, path: str):
-        # Only the path is stored — never key material.
+        # Only the path is stored, never key material.
         self._path = Path(path).expanduser()
 
     def _check_permissions(self) -> None:
@@ -117,12 +117,12 @@ class FileKeyProvider(WalletKeyProvider):
         if not stat.S_ISREG(st.st_mode):
             raise BrokerError(
                 CREDENTIALS_INVALID,
-                f"wallet key file {p} is not a regular file — refusing to load")
+                f"wallet key file {p} is not a regular file, refusing to load")
         if st.st_mode & 0o177:
             raise BrokerError(
                 CREDENTIALS_INVALID,
                 f"wallet key file {p} has permissions "
-                f"{oct(stat.S_IMODE(st.st_mode))} (group/other accessible) — "
+                f"{oct(stat.S_IMODE(st.st_mode))} (group/other accessible), "
                 f"must be 0600 or stricter; refusing to load")
         try:
             euid = os.geteuid()
@@ -131,13 +131,13 @@ class FileKeyProvider(WalletKeyProvider):
         if euid is not None and st.st_uid != euid:
             raise BrokerError(
                 CREDENTIALS_INVALID,
-                f"wallet key file {p} is not owned by the current user — "
+                f"wallet key file {p} is not owned by the current user, "
                 f"refusing to load")
 
     @classmethod
     def _parse(cls, text: str) -> Optional[str]:
         stripped = text.strip()
-        # JSON keypair (e.g. solana-keygen array) — accept even with
+        # JSON keypair (e.g. solana-keygen array), accept even with
         # whitespace, since json.dump emits spaces after commas.
         if stripped[:1] in ("[", '"'):
             try:
@@ -167,7 +167,7 @@ class FileKeyProvider(WalletKeyProvider):
         try:
             text = self._path.read_text(encoding="utf-8")
         except OSError as exc:
-            # Never echo file contents — only the failure.
+            # Never echo file contents, only the failure.
             raise BrokerError(CREDENTIALS_INVALID,
                               f"wallet key file {self._path} could not be "
                               f"read: {type(exc).__name__}")

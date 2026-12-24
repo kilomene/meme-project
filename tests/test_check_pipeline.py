@@ -160,7 +160,7 @@ p = _pipe(CP.ConfiguredCheck(_Unavailable(), required=False,
 check("unavailable best-effort -> proceeds",
       p.reason(CAND, reads_chain=False) is None)
 
-# 8. Exception: failure kind only — the exception text never
+# 8. Exception: failure kind only, the exception text never
 # surfaces in the reason.
 p = _pipe(CP.ConfiguredCheck(_Boom(), named=False))
 r = p.reason(CAND, reads_chain=False)

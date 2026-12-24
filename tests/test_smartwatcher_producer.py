@@ -3,7 +3,7 @@
 
 scripts/smart-watcher used to publish a hardcoded score=85 to the
 signal bus, the paper mirror and degen_outcomes.json, and never
-published buys/sells/age or the hitting wallets — so 30/36 CEO closes
+published buys/sells/age or the hitting wallets, so 30/36 CEO closes
 carried fake entry features (score=85.0/buys=0/age=0.0). The watcher
 measures NO total signal score; it fires on convergence (>=2
 independent wallet groups) plus the runner-gate tape. These tests

@@ -1,25 +1,25 @@
-"""Personal alert filters — per-chat overlays on the global gates.
+"""Personal alert filters, per-chat overlays on the global gates.
 
 A filter can only TIGHTEN or reshape what this chat receives; it can
 never weaken a global safety gate. The scanner already enforces the
 standing gates (known safety report, no hard fails, min score) before
-an event is ever published — events reaching the telegram daemon have
+an event is ever published, events reaching the telegram daemon have
 passed them. These filters sit on top:
 
-* ``min_score`` — personal minimum safety score; events below it are
+* ``min_score``, personal minimum safety score; events below it are
   skipped for this chat.
-* ``lane`` — momentum lane preference: "lowcap" | "established" |
+* ``lane``, momentum lane preference: "lowcap" | "established" |
   "both" (default "both"). Only affects ``momentum.alert`` events.
-* ``quiet`` — quiet hours {"start": h, "end": h} in Africa/Lagos
+* ``quiet``, quiet hours {"start": h, "end": h} in Africa/Lagos
   (UTC+1, no DST). Signal cards during quiet hours are queued and
   delivered as ONE digest when quiet ends. Safety-critical events
   (kill switch, health, trades, positions) are never filtered or
-  queued — see SIGNAL_EVENTS for the exact set.
+  queued, see SIGNAL_EVENTS for the exact set.
 
 Filters live in the telegram daemon's own persisted state under
 ``state["personal_filters"][<chat_id>]``. Command handlers mutate the
 live state dict (``ctx.security.state``); the daemon's cycle-end save
-persists it — handlers must NOT call ``save_daemon_state`` themselves,
+persists it, handlers must NOT call ``save_daemon_state`` themselves,
 or the cycle-end save would clobber their write.
 """
 
@@ -163,8 +163,7 @@ def event_passes(event: Dict[str, Any], flt: Dict[str, Any]) -> bool:
             if ev == "launch.early_digest":
                 # Tiered digests carry items_safe / items_fresh; legacy
                 # journal events carry a single items list. Filter every
-                # tier list in place. `count` stays the total queued —
-                # the honest "showing X of Y" footer is computed from
+                # tier list in place. `count` stays the total queued, # the honest "showing X of Y" footer is computed from
                 # the rendered lists, not from count.
                 kept_total = 0
                 for key in ("items_safe", "items_fresh"):
@@ -235,7 +234,7 @@ def queue_quiet(state: Dict[str, Any], item: Dict[str, Any]) -> None:
 
 def format_quiet_digest(items: List[Dict[str, Any]]) -> str:
     """One card summarizing everything held during quiet hours."""
-    lines = ["🌙 QUIET-HOURS DIGEST — %d signal%s held"
+    lines = ["🌙 QUIET-HOURS DIGEST, %d signal%s held"
              % (len(items), "" if len(items) == 1 else "s"),
              "Sent now that quiet hours ended. Nothing was traded."]
     for it in items:
@@ -249,5 +248,5 @@ def format_quiet_digest(items: List[Dict[str, Any]]) -> str:
         mint = it.get("mint")
         if mint:
             lines.append("  CA: %s" % mint)
-    lines.append("⚠️ Verify before acting — these are UNCONFIRMED signals.")
+    lines.append("⚠️ Verify before acting, these are UNCONFIRMED signals.")
     return "\n".join(lines)

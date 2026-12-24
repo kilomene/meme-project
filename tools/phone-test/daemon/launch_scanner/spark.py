@@ -126,7 +126,7 @@ def detect_ignition(token):
     buy_sell_ratio, txn_accel (optional), top10_pct (optional).
 
     Returns (ignited: bool, reasons: list, metrics: dict).
-    All thresholds must pass (AND logic) — selectivity is the edge.
+    All thresholds must pass (AND logic), selectivity is the edge.
     """
     reasons = []
     metrics = {}

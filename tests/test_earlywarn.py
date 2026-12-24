@@ -5,7 +5,7 @@ The warning lane must:
   * NEVER warn on can't-exit coins (honeypot / cannot-sell / sell tax),
   * print the exact dangers on the card (never hide them),
   * respect the per-coin cooldown and the hourly rate limit,
-  * publish ONLY {"event": "degen.warning"} — no trades, no broker.
+  * publish ONLY {"event": "degen.warning"}, no trades, no broker.
 
 The insider tracker must measure without ever raising, and must never
 change any gate on its own (v1 = measurement + display only).
@@ -377,7 +377,7 @@ if __name__ == "__main__":
 
 class MomentumHoldWarnsIntegrationTest(unittest.TestCase):
     """End-to-end: a momentum runner held at score 1 emits exactly one
-    degen.warning (UNCONFIRMED) — and nothing else."""
+    degen.warning (UNCONFIRMED), and nothing else."""
 
     def test_held_score1_coin_warns(self):
         from unittest.mock import patch as _patch

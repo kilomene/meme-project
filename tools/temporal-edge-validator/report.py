@@ -19,7 +19,7 @@ def describe_window(v):
 
 def build_report(results_list):
     lines = []
-    lines.append("TEMPORAL EDGE VALIDATOR — backtest report (paper only)")
+    lines.append("TEMPORAL EDGE VALIDATOR, backtest report (paper only)")
     lines.append("=" * 56)
     for res in results_list:
         sym = res["symbol"]
@@ -37,7 +37,7 @@ def build_report(results_list):
         lines.append(
             f"Cost drag: the average hourly trade nets "
             f"{drag['mean_net_per_trade']:+.3%} after costs "
-            f"(t={drag['t_stat']:.1f}, n={drag['n']}) — reliably negative. "
+            f"(t={drag['t_stat']:.1f}, n={drag['n']}), reliably negative. "
             f"Every naive window starts here.")
         lines.append(
             f"Permutation check (gross returns, no cost drag): best window "
@@ -48,7 +48,7 @@ def build_report(results_list):
         val = res["validated_on_test"]
         if not disc:
             lines.append("RESULT: no window survived corrected discovery. "
-                         "No edge found — Kelly says bet 0.")
+                         "No edge found, Kelly says bet 0.")
         else:
             lines.append(f"Discovered on train: {len(disc)} window(s).")
             for v in val:
@@ -58,19 +58,19 @@ def build_report(results_list):
                 lines.append(
                     f"  {describe_window(v)}: train-implied edge -> test "
                     f"expectancy {exp:+.3%} per trade, win rate "
-                    f"{v['win_rate']:.1%}, n={v['n']} — {status}")
+                    f"{v['win_rate']:.1%}, n={v['n']}, {status}")
         k = res.get("kelly")
         if k and k["half_kelly"]:
             lines.append(f"Position sizing: half-Kelly on best window = "
                          f"{k['half_kelly']:.2%} of equity per trade "
                          f"({k['candidate']}).")
         elif disc:
-            lines.append("Position sizing: no positive Kelly fraction — "
+            lines.append("Position sizing: no positive Kelly fraction, "
                          "edge too thin to size.")
     lines.append("")
     lines.append("Method: hourly windows (long/short), weekday windows, "
                  "0.2% costs, Bonferroni correction, permutation null. "
-                 "Paper only — no real money, no exchange account.")
+                 "Paper only, no real money, no exchange account.")
     return "\n".join(lines)
 
 
@@ -100,7 +100,7 @@ def main(argv):
             with open(os.path.join(HERE, f)) as fh:
                 results.append(json.load(fh))
     if not results:
-        print("no results_*.json found — run validator.py first")
+        print("no results_*.json found, run validator.py first")
         sys.exit(1)
     report = build_report(results)
     print(report)

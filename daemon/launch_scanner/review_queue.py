@@ -5,7 +5,7 @@ build, piece 1, 2026-11-21).
 Borderline (WEAK-conviction) candidates go here INSTEAD of
 entering: the queue is the sentinel that watches what the
 conviction bar refused, so the bar can be judged on what it
-saved — not on silence.
+saved, not on silence.
 
 Each lane gets ``<HOME>/review_queue/<lane>_review.jsonl`` (one
 JSON record per line, bounded to the newest 200 per lane). A
@@ -18,7 +18,7 @@ Contract:
     per-file flock, same pattern as lessons.py, so a crash or
     reboot never leaves a torn jsonl behind.
   * Idempotent per (mint, entry decision ts): enqueueing the same
-    mint twice merges (never duplicates) — a candidate is
+    mint twice merges (never duplicates), a candidate is
     evaluated once, its verdict cached on the watchlist row.
   * Home resolution: ``home`` passed explicitly wins; otherwise
     FOREX_AGENT_HOME at call time; otherwise ~/.forex-agent.

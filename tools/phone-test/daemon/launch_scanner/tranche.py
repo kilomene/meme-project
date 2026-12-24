@@ -159,7 +159,7 @@ def _preregistration():
             "max_grad_age_s": MAX_GRAD_AGE_S,
             "bankroll_start": BANKROLL_START,
             "runner_rule_applies": False,
-            "safety_gate": "NONE (by design — this lane tests exits, "
+            "safety_gate": "NONE (by design, this lane tests exits, "
                            "not safety-gating)",
             "veto": "NONE",
             "filters": "grad_select's four evidence filters, "
@@ -198,7 +198,7 @@ def make_engine():
     # Chase guard (2026-10-31, tightened same night from 600s to
     # 120s): never buy a candidate that waited more than 2 minutes
     # since first sighting. Today's ledger: prompt entries (<60s)
-    # won, delayed entries lost across every wait kind — slot waits
+    # won, delayed entries lost across every wait kind, slot waits
     # (lane full, 1284 max-open skips), quote waits (40 no-quote +
     # 39 no-pool-address skips on the 60-300s bucket alone) and
     # evaluation waits. Prompt entries decide in ~13s, so 120s keeps
@@ -374,13 +374,13 @@ def _scan_once(engine, feed, gt_rows, out, now, on_items=None,
     try:
         if engine._ks.is_halted(LANE):
             logger.warning("tranche scan: lane halted by "
-                           "killswitch — no entries (exits still run)")
+                           "killswitch, no entries (exits still run)")
             return out
     except Exception:
         pass
     if _sel is None:
         logger.warning("tranche scan: grad_select evaluator missing "
-                       "— no entries (fail-closed)")
+                       ", no entries (fail-closed)")
         return out
 
     if not fresh_only and _raw is not None:
@@ -552,7 +552,7 @@ def verdict_report(engine, end=None):
     """The pre-registered verdict readout for this lane: raw
     expectancy, ex-top-1 expectancy, and the same-window
     head-to-head vs grad_select (grad_select closes whose
-    close_ts falls inside this lane's lifetime — the meaningful
+    close_ts falls inside this lane's lifetime, the meaningful
     comparison, since both lanes share entries and differ only
     in exits). Read-only. Never raises."""
     try:
@@ -622,9 +622,9 @@ def maybe_verdict_report(engine):
                     "n_closes": len(closes),
                     "expectancy": round(exp, 6),
                     "net_usd": round(sum(pnls), 4),
-                    "action": ("HALT — deadline expectancy <= 0"
+                    "action": ("HALT, deadline expectancy <= 0"
                                if halt else
-                               "SURVIVED — deadline expectancy > 0"),
+                               "SURVIVED, deadline expectancy > 0"),
                     "trigger": ("deadline-no-closes" if not closes
                                 else "deadline"),
                     "sample_closes": VERDICT_SAMPLE_CLOSES,

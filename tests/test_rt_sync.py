@@ -1,4 +1,4 @@
-"""Realtime sync layer (rt_sync.py) — watched set, tape, price_fn,
+"""Realtime sync layer (rt_sync.py), watched set, tape, price_fn,
 exit-eval triggering. No network: stats come from fixtures/stubs."""
 
 import json

@@ -1,4 +1,4 @@
-"""Mimic-edge lane — TWAP exit, -25% stop, 60min hold, launch
+"""Mimic-edge lane, TWAP exit, -25% stop, 60min hold, launch
 filter, engine policy, killswitch registration, roster/watchdog
 wiring. Plain script: run with the repo venv python (never
 pytest). Uses a temp FOREX_AGENT_HOME so no live ledger,

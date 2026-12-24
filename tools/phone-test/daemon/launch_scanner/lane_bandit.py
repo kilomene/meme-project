@@ -6,7 +6,7 @@ Which lane gets to trade? Instead of vibes, use the math.
 Each lane (stacker, steady, degen_v2, main, nadir) is a bandit arm with a
 Beta(wins+1, losses+1) posterior. Before each entry opportunity, sample
 from each arm's posterior and favor the lane that's actually winning.
-[VERIFIED] Zhu et al., arXiv 1911.05309 — regret bounds: performs nearly
+[VERIFIED] Zhu et al., arXiv 1911.05309, regret bounds: performs nearly
 as well as the best fixed lane in hindsight.
 
 Design (from 2026-10-15 AI-tools research):
@@ -15,9 +15,9 @@ Design (from 2026-10-15 AI-tools research):
 - Time decay: old observations fade (half-life 14 days) so a lane
   that was good in September doesn't coast on stale glory in October.
 - Shadow mode FIRST: log what it would allocate for 50+ closes before
-  it gates anything. The kill switch keeps its veto always — the bandit
+  it gates anything. The kill switch keeps its veto always, the bandit
   allocates opportunity, the kill switch can still say no.
-- Cold start: uniform Beta(1,1) — new lanes get exploration automatically.
+- Cold start: uniform Beta(1,1), new lanes get exploration automatically.
 
 Kill criteria: can't separate lanes after 150 closes -> kill it,
 keep kill-switch-only.

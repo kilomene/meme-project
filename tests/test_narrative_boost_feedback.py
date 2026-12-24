@@ -208,7 +208,7 @@ class TestFeedbackAnalyze(unittest.TestCase):
 
     def test_boost_shrink_proposal(self):
         recs = []
-        # hot entries: 8 coins, 1 runner (12.5%) — noise
+        # hot entries: 8 coins, 1 runner (12.5%), noise
         recs.append(_rec(60, 3.0, heat=1.6))
         for i in range(7):
             recs.append(_rec(60, 1.1, heat=1.6))

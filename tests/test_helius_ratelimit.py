@@ -1,7 +1,7 @@
 """Tests for the shared Helius rate-limit guard.
 
 2026-11-17 (pacing fix): the legacy in-process guard below is
-unchanged, but smartmoney/deployers no longer gate on it — they
+unchanged, but smartmoney/deployers no longer gate on it, they
 take tokens from the fleet-wide pacer (helius_ratelimit.SharedPacer),
 which also mirrors outcomes into the shared guard file. The four
 RPC tests at the bottom drive the pacer (temp home per test, so no
@@ -28,7 +28,7 @@ def _expire_pacer_cooldown(bucket):
 
     Also expires the guard mirror: in production the pacer mirrors
     the same `until` into helius_guard.json (set_cooldown), so the
-    two lapse together — expiring only the pacer file would leave
+    two lapse together, expiring only the pacer file would leave
     a stale guard cooldown no real run can produce, and the
     auto-shed (which reads the guard) would rightly block."""
     import json

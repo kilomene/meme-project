@@ -31,7 +31,7 @@ CFG = {
     "challenge": {"window": 30, "min_trades": 10, "halt": True},
     "nadir":     {"window": 30, "min_trades": 10, "halt": True},
     # Degen-card paper mirror lanes (2026-10-17): card -> paper parity.
-    # A halted mirror stops opening paper positions ONLY — cards keep
+    # A halted mirror stops opening paper positions ONLY, cards keep
     # firing; the user's lane is never touched by the mirror's halt.
     "degen_mirror": {"window": 30, "min_trades": 15, "halt": True},
     "base_mirror":  {"window": 30, "min_trades": 15, "halt": True},
@@ -44,13 +44,13 @@ CFG = {
     "ceo":          {"window": 30, "min_trades": 15, "halt": True},
     # Graduation test lane (2026-10-21, user-ordered measurement of the
     # "buy at graduation" strategy): PRE-REGISTERED verdict sample of
-    # 100 closes — no halt evaluation before 100 closes exist, then a
+    # 100 closes, no halt evaluation before 100 closes exist, then a
     # negative expectancy over the sample halts the lane. grad.py also
     # enforces the exact <= 0 boundary via halt_lane() at the moment
     # the 100th close lands, and records the verdict in its ledger.
     "grad":         {"window": 100, "min_trades": 100, "halt": True},
     # Graduation RAW lane (2026-10-23, user-ordered): the friend's
-    # exact game — buys EVERY graduation with NO safety gate and NO
+    # exact game, buys EVERY graduation with NO safety gate and NO
     # veto, so his coins are a subset and can't be missed. Same
     # pre-registered verdict as grad: 100 closes, expectancy <= 0
     # halts permanently. grad_raw.py enforces the boundary in-ledger.
@@ -62,8 +62,7 @@ CFG = {
     # the exact boundary in-ledger via halt_lane() at close #100.
     "momentum":     {"window": 100, "min_trades": 100, "halt": True},
     # Watcher paper lane (2026-10-23, trading-arm build): $1 paper
-    # shots on smart-watcher convergence fires (watcher_lane.py) —
-    # the trading arm for the one signal source with winner receipts
+    # shots on smart-watcher convergence fires (watcher_lane.py), # the trading arm for the one signal source with winner receipts
     # in the outcome data. Same pre-registered verdict shape as
     # grad/grad_raw/momentum: 100 closes, expectancy <= 0 halts
     # permanently; watcher_lane.py enforces the exact boundary
@@ -119,11 +118,10 @@ CFG = {
     # permanently; head-to-head vs live tranche same-window.
     "tranche_protect": {"window": 100, "min_trades": 100, "halt": True},
     # Paper-LIVE lane (2026-11-02, user-ordered): a $10 PAPER
-    # account simulating live trading — tranche_protect's package
+    # account simulating live trading, tranche_protect's package
     # (grad_select entries + staged/protect exits + buyback) at
     # $1 stakes, MAX_OPEN 10. Same verdict shape: 100 closes OR
-    # 7 days, expectancy <= 0 halts permanently. PAPER ONLY —
-    # no real money, no real SOL, no real profit.
+    # 7 days, expectancy <= 0 halts permanently. PAPER ONLY, # no real money, no real SOL, no real profit.
     "paper_live":   {"window": 100, "min_trades": 100, "halt": True},
     # Live10 demo mirror (2026-11-02, user-ordered): the $10 demo
     # account split $2.50 x 4 live lanes (select, tranche,
@@ -135,21 +133,20 @@ CFG = {
     # spray with ONLY the hard stop tightened to -25% (halt window
     # was 89% stop-outs). Same verdict shape: 100 closes,
     # expectancy <= 0 halts permanently; head-to-head vs the
-    # halted raw lane's drain window is NOT a fair comparison —
-    # judge on its own expectancy + ex-top-1.
+    # halted raw lane's drain window is NOT a fair comparison, # judge on its own expectancy + ex-top-1.
     "raw_tight":    {"window": 100, "min_trades": 100, "halt": True},
     # Mimic lane (2026-11-01, user-ordered): the traced outside
-    # bot's launch game on paper — unfiltered launch spray from the
+    # bot's launch game on paper, unfiltered launch spray from the
     # PumpPortal new-token stream, live-quote entries, 120s launch
     # window + chase guard. Same verdict shape: 100 closes,
     # expectancy <= 0 halts permanently; exits are the provisional
     # standard ladder until the whales' real sells are read.
     "mimic":        {"window": 100, "min_trades": 100, "halt": True},
     # Mimic-EDGE lane (2026-11-01, user-ordered redesign): the
-    # full copied edge — TWAP sequenced-sell exit (64 slices,
+    # full copied edge, TWAP sequenced-sell exit (64 slices,
     # ~5min), -25% stop on the unsold remainder, 60min max hold,
     # and launch filtering (copycat ticker / serial deployer,
-    # >=3 in 24h rejected — grad_select's evidence filters
+    # >=3 in 24h rejected, grad_select's evidence filters
     # adapted to launches; the outside bot's own launch filter
     # is still unknown). Same verdict shape: 100 closes,
     # expectancy <= 0 halts permanently. Supersedes mimic v1.
@@ -157,7 +154,7 @@ CFG = {
     "mimic_edge":   {"window": 100, "min_trades": 100, "halt": True},
     # Mimic-EDGE2 lane (2026-11-02, user-ordered thorough fix of
     # edge's three limits): edge's design with ONLY the exit rate
-    # changed — TWAP 64 slices at 4/poll (~80s) + 8/poll below
+    # changed, TWAP 64 slices at 4/poll (~80s) + 8/poll below
     # 0.90x (edge's ~5min window decayed completes to ~0.93x and
     # stops gapped to 0.16x). Same verdict shape: 100 closes,
     # expectancy <= 0 halts permanently. Supersedes mimic_edge.
@@ -186,14 +183,14 @@ def _load() -> Dict:
         # Corrupt/torn file: NEVER invent a blank state over real
         # halt history, and never overwrite the evidence. Leave
         # the file in place, scream once per process, and refuse
-        # every load until a human restores it from backup — so
+        # every load until a human restores it from backup, so
         # is_halted stays True (fail-closed) on every call, not
         # just the first. A rename-on-first-load design would let
         # the very next call see "no file" and silently resume
         # trading on a blank state.
         if not _WARNED_CORRUPT:
             _WARNED_CORRUPT = True
-            print("KILLSWITCH STATE CORRUPT — %s left in place, "
+            print("KILLSWITCH STATE CORRUPT, %s left in place, "
                   "refusing to load until a human restores it "
                   "from backup: %s" % (STATE_FILE, e),
                   file=sys.stderr, flush=True)

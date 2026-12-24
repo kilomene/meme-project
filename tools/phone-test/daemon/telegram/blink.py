@@ -4,7 +4,7 @@ Telegram cannot animate text, so "blinking" is implemented as message
 edits: every BLINK_POLL_S the daemon re-reads the coin's mcap and edits
 the card's first line, alternating the status emoji between on (green/red)
 and off (black). With the chat open the card visibly pulses. Edits are
-silent — Telegram never re-notifies on edit.
+silent, Telegram never re-notifies on edit.
 
 State machine per tracked card (mcap in USD):
   LIVE (green): mcap >= card mcap                      -> pulse green
@@ -31,7 +31,7 @@ logger = logging.getLogger("forex_agent.daemon.telegram.blink")
 # -- tuning -----------------------------------------------------------------
 # 2026-10-10: calmed after the Telegram flood-limit incident (bot hit
 # 429s; card edits every 60s on 20 cards were part of the volume).
-# Feature untouched — just gentler.
+# Feature untouched, just gentler.
 BLINK_POLL_S = 120.0       # re-read mcap + toggle blink phase this often
 BLINK_TTL_S = 4 * 3600.0   # stop pulsing cards older than this
 BLINK_MAX = 12             # max concurrently pulsing cards (oldest evicted)
@@ -125,7 +125,7 @@ def fetch_stats(mint: str, chain: str = "solana",
                 timeout: float = 15.0) -> Tuple[float, Optional[float], Optional[float]]:
     """(mcap_usd, m5_pct, h1_pct) via DexScreener (keyless).
 
-    (0.0, None, None) on any failure — the caller keeps the last state.
+    (0.0, None, None) on any failure, the caller keeps the last state.
     """
     global _last_call_ts
     gap = _MIN_CALL_GAP_S - (time.time() - _last_call_ts)
@@ -225,8 +225,7 @@ def poll(state: Dict[str, Any], client, now: Optional[float] = None) -> Dict[str
     """One pulse cycle: re-read mcaps, toggle phases, edit cards.
 
     Returns counters; never raises (per-card failures are isolated).
-    During a Telegram flood cooldown the whole cycle is skipped —
-    cards keep their last state instead of being dropped one by one.
+    During a Telegram flood cooldown the whole cycle is skipped, cards keep their last state instead of being dropped one by one.
     """
     now = now or time.time()
     try:

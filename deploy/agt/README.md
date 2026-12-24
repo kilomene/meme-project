@@ -1,4 +1,4 @@
-# AGT deployment package — meme-project paper bot
+# AGT deployment package, meme-project paper bot
 
 Phase 13 **finalize** (2026-11-22). This package is the deployable
 AGT deployment for the paper bot: the skeleton's known limits that
@@ -29,10 +29,9 @@ Two AGT facts govern this package:
 - **AGT has no cron / scheduled jobs** (verified from AGT source:
   zero "cron" in the Kotlin code). The bot's hourly backup, 30-min
   self-audit, 5-min watchdog, and 429-watch run as loops inside the
-  deployment — see `scheduler.py`.
+  deployment, see `scheduler.py`.
 - **The AGT vault injects secrets as env vars only.** The VM's
-  file-based reads and vault-surrogate bridges do not work on AGT —
-  see `secrets_mapping.md`.
+  file-based reads and vault-surrogate bridges do not work on AGT, see `secrets_mapping.md`.
 
 Visual monitoring runs through the XFCE add-on (view-only live link)
 plus this package's own status dashboard over the tunnel.
@@ -46,7 +45,7 @@ plus this package's own status dashboard over the tunnel.
 | `credentials.py` | Env-var credential resolution + fail-closed startup check + runtime file bridge for file-only readers. Never logs values. |
 | `scheduler.py` | In-deployment scheduler: loop equivalents for all 19 enabled bot cron jobs; 7 disabled jobs listed, not scheduled. The hourly backup job runs `scripts/forex-backup` then `backup_verify.py --verify-latest`. `--list`, `--dry-run`, `--once <job>`, `--run`. |
 | `status_server.py` | Read-only HTTP dashboard (127.0.0.1:8765): bot status, balances (void-excluded Live10 total with the raw total labelled beside it), open positions, recent trades, realized PnL, exposure, discovery activity, risk assessments, execution failures, RPC/provider health, killswitch status, scheduler state, deployment version, voided closes. Every field carries its source; fields with no source are `unimplemented`, never faked. |
-| `voided_closes.py` + `voided_closes.json` | The void list. Two voided 91GG closes (grad_raw 510.0x +$12,724.31, tranche 525.1x +$13,102.68 — bad exit prices, not wins). Applied at read time; the live ledgers are never edited. |
+| `voided_closes.py` + `voided_closes.json` | The void list. Two voided 91GG closes (grad_raw 510.0x +$12,724.31, tranche 525.1x +$13,102.68, bad exit prices, not wins). Applied at read time; the live ledgers are never edited. |
 | `backup_verify.py` | Backup verification (checksum, no credential material, ledgers parse, killswitch shadow, DB integrity) + off-phone export manifest. Run by the hourly backup job and by `healthcheck.sh`. |
 | `restore_drill.py` | The restore drill, runnable against a scratch home (never the live home). Records pass/fail per step and writes a drill report. |
 | `live_benchmarks.md` | Phase 10 UNMEASURED items + the exact AGT procedures to measure them. Nothing re-measured here. |
@@ -55,7 +54,7 @@ plus this package's own status dashboard over the tunnel.
 | `healthcheck.sh` | Operator health check: supervisor/heartbeat freshness, dashboard `/health`, killswitch parse, DB tables, 429 spike, backup age, backup-verify report, disk space. Read-only. |
 | `secrets_mapping.md` | Every live credential: env name, purpose, file fallback, which readers are env-first vs file-only. |
 | `storage_budget.md` | What ships (repo, 107 MB) vs what does not (395 MB backtest dataset, 1.4 GB DB + 8.7 GB WAL, 25 GB backups); DB/WAL growth policy. |
-| `backup_recovery.md` | Hourly backup + verify, what is never backed up, the manual off-phone export (no automated off-phone copy exists yet — see below), restore procedure + restore drill (run 2026-11-22, all steps pass). |
+| `backup_recovery.md` | Hourly backup + verify, what is never backed up, the manual off-phone export (no automated off-phone copy exists yet, see below), restore procedure + restore drill (run 2026-11-22, all steps pass). |
 | `upgrade_rollback.md` | Upgrade (redeploy from `main`) and rollback (code, then state) procedures, with the version record and dry-run verification. |
 
 ## Deploy (operator steps)
@@ -65,7 +64,7 @@ plus this package's own status dashboard over the tunnel.
    branch `main`, start command `bash deploy/agt/start.sh`, port
    8765.
 2. Set the vault secrets in the AGT app: `HELIUS_API_KEY` and
-   `TELEGRAM_BOT_TOKEN` (required — the deployment refuses to start
+   `TELEGRAM_BOT_TOKEN` (required, the deployment refuses to start
    without them). Optional: `HELIUS_API_KEY_DISCOVERY`,
    `ALCHEMY_API_KEY`, `CHAINSTACK_ENDPOINT`, `HELIUS_ALERT_CHAT_ID`.
    See `secrets_mapping.md`.
@@ -82,18 +81,18 @@ owns the daemons, the scheduler runs the recurring jobs, the
 dashboard serves live state, and the backup loop snapshots state
 hourly. The development agent's computer does not need to remain
 online. (Chat delivery of the daily recap / CEO weekly / weekly
-review stays with the main agent — those jobs are `agent-only` in
+review stays with the main agent, those jobs are `agent-only` in
 the scheduler and their underlying figures are served by the
 dashboard.)
 
-## Known limits (finalize — what is fixed, what is on-phone)
+## Known limits (finalize, what is fixed, what is on-phone)
 
-Fixed in this pass (2026-11-22, all tested — see Tests below):
+Fixed in this pass (2026-11-22, all tested, see Tests below):
 
 - **Voided 91GG phantom:** the dashboard no longer reports the
   raw Live10 total as the headline. `voided_closes.json` voids
   the two 91GG closes (grad_raw +$12,724.31, tranche
-  +$13,102.68 — bad exit prices, not wins); the dashboard
+  +$13,102.68, bad exit prices, not wins); the dashboard
   subtracts the funded $5,241.07 from the tranche Live10
   balance/net and shows raw vs void-excluded totals side by side,
   labelled. Live10 total is now $9,095.86 void-excluded (raw
@@ -105,15 +104,14 @@ Fixed in this pass (2026-11-22, all tested — see Tests below):
   the supervisor (the AGT prefix python). Proven with a fake
   prefix in tests.
 - **Supervisor spawn proven:** the spawn path is proven in a
-  scratch home with a scratch proc dir and a one-daemon roster —
-  no live daemon is adopted, the spawned daemon runs under the
+  scratch home with a scratch proc dir and a one-daemon roster, no live daemon is adopted, the spawned daemon runs under the
   scratch home.
 - **Restore drill run:** `restore_drill.py` ran against a scratch
   home with all 10 steps passing (see `backup_recovery.md`). The
   drill found and now handles a real layout quirk: the backup
   archive stores `local.db` at its root and `heartbeat.json` at
   its root, while the live home expects `storage/local.db` and
-  `run/heartbeat.json` — a naive restore would start on a fresh
+  `run/heartbeat.json`, a naive restore would start on a fresh
   empty database.
 - **Backup verify:** the hourly backup job now runs
   `backup_verify.py --verify-latest` after every backup
@@ -131,7 +129,7 @@ Fixed in this pass (2026-11-22, all tested — see Tests below):
   the launch_scanner monolith. Full `veto_check()` is NOT
   callable from the reader (relative imports resolve only inside
   the monolith; it writes veto journals; its bundle step walks
-  live RPC) — the wiring plan is in the module docstring.
+  live RPC), the wiring plan is in the module docstring.
 - **Deployment version:** `start.sh` writes
   `agt_version.json` (git SHA when the checkout has one) and the
   dashboard reports it. Strategy/model versions still have no
@@ -140,16 +138,16 @@ Fixed in this pass (2026-11-22, all tested — see Tests below):
 Still on-phone (procedures below; nothing here is a substitute):
 
 - **2h full soak** (supervisor + scheduler + traders running 2h
-  on the phone) — procedure below. A dashboard-only 2h soak was
+  on the phone), procedure below. A dashboard-only 2h soak was
   started from the VM against a scratch home (no live state) as
   a stability smoke signal; it does not prove the deployment.
-- **Phone-reboot "running" check** — procedure below.
-- **Live Alchemy/Chainstack verification** — keys must reach a
+- **Phone-reboot "running" check**, procedure below.
+- **Live Alchemy/Chainstack verification**, keys must reach a
   vault on the phone first (Phoenix route in progress, AgentLink
   msg 429bbb91, awaiting reply; bearer/query placements from the
-  VM are exhausted — all 401). Until then Helius stays the live
+  VM are exhausted, all 401). Until then Helius stays the live
   leg.
-- **Live benchmarks (Phase 10, UNMEASURED here)** — procedures
+- **Live benchmarks (Phase 10, UNMEASURED here)**, procedures
   in `live_benchmarks.md`.
 - **Off-phone backup is MANUAL:** there is still no automated
   off-phone copy on AGT (no Drive credential in the AGT vault,
@@ -178,7 +176,7 @@ Still on-phone (procedures below; nothing here is a substitute):
   is a chat message the main agent composes. The dashboard serves
   the numbers they would use.
 
-## Phone reboot — "running" status check (on-phone procedure)
+## Phone reboot, "running" status check (on-phone procedure)
 
 After the phone reboots, AGT restarts the deployment under its
 supervisor. The operator (or an agent job on the phone) checks,
@@ -219,15 +217,15 @@ backups run hourly and verify, and no daemon storm-holds.
    in storm-hold; at least two hourly backups verified; no new
    killswitch halts attributable to the deployment (halts on
    negative expectancy are the killswitch working, not a soak
-   failure — record them as such).
+   failure, record them as such).
 5. If the soak fails: keep the logs, stop the deployment, and
-   report the failing check with its log lines — do not "fix
+   report the failing check with its log lines, do not "fix
    forward" on the phone without a snapshot (see
    `upgrade_rollback.md`).
 
 ## Tests
 
-`tests/test_agt_packaging.py` (plain script, venv python — 129
+`tests/test_agt_packaging.py` (plain script, venv python, 129
 checks, 0 failed, 0 skipped). Covers: manifest validity, env-only
 credential startup (missing credential fails closed), scheduler
 enumeration completeness vs the 19 enabled bot cron jobs, dashboard

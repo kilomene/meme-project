@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 9 tests — cost management + usage report (spec §12).
+"""Phase 9 tests, cost management + usage report (spec §12).
 
 Plain script, no network. Covers: per-method costs from
 METHOD_COSTS only (no invented rates; UNVERIFIED -> None);

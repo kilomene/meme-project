@@ -3,7 +3,7 @@
 to $FOREX_AGENT_HOME/veto_log.jsonl on every veto, attributed by lane.
 
 Background: veto.py documented this log since 2026-10-16 but the file
-never existed in production — the write was only reachable on a real
+never existed in production, the write was only reachable on a real
 veto, and every live caller was halted, killed, or calling in a
 degraded mode; the bare `except: pass` also hid any write failure.
 These tests pin the fixed behavior: a synthetic veto lands a line at

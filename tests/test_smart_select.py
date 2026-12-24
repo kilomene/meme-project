@@ -6,13 +6,13 @@ test lane that fixes the smart-money design flaws (watcher v1/v2
 were both KILLED following smart-watcher buys blindly):
   * killswitch registration (smart_select 100/100/halt);
   * engine isolation + policy ($1, $100 bankroll, MAX_OPEN 20,
-    no daily cap, 1800s window, STANDARD ladder — 30% trail,
-    24h time stop — NOT moon's) and the other lane modules
+    no daily cap, 1800s window, STANDARD ladder, 30% trail,
+    24h time stop, NOT moon's) and the other lane modules
     untouched (grad_select still $25, grad still gated);
   * pre-registered verdict terms (100 closes, filters, ladder);
   * the canonical filter is HONEST for smart fires: a fire with
     no migration record rejects unknown_canonical (no
-    migration-event bypass — build_candidate never uses the
+    migration-event bypass, build_candidate never uses the
     "pumpportal-migration" source);
   * the real four filters, through the real evaluate_candidate:
     pass, serial_deployer, slow_curve, copycat_ticker,
@@ -29,7 +29,7 @@ were both KILLED following smart-watcher buys blindly):
     head vs grad_select on per-$1 expectancy (closes without
     entry_notional_usd are skipped, never guessed).
 No network: the price layer, the filter index, curve stats, and
-saturation are all stubbed. Plain script — run directly, not
+saturation are all stubbed. Plain script, run directly, not
 via pytest.
 """
 import json
@@ -52,8 +52,8 @@ from daemon.launch_scanner import killswitch as KS
 # CRITICAL: smart_select imports grad_select FLAT (sys.path has
 # daemon/launch_scanner first), while this test imports it via the
 # package path. Those are two DIFFERENT module objects. The filter
-# fixtures MUST be installed on SS._sel — the module the lane
-# actually calls — or every stub silently misses. Same for the
+# fixtures MUST be installed on SS._sel, the module the lane
+# actually calls, or every stub silently misses. Same for the
 # killswitch: each isolated grad engine carries its own _ks
 # reference (flat killswitch), so state isolation is set per
 # engine below, not only on the package KS.
@@ -374,7 +374,7 @@ finally:
 
 # filter-fail scan: consider must NEVER be called, for ANY reason.
 # NOTE (2026-10-28 deferred-evaluation fix): unknown_canonical is
-# NO LONGER a rejection — a pre-graduation fire parks (see the
+# NO LONGER a rejection, a pre-graduation fire parks (see the
 # dedicated block below). The five genuine filter failures below
 # still go straight to dead_mints.
 orig_eval = SEL.evaluate_candidate
